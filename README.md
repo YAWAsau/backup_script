@@ -28,7 +28,7 @@ Android 應用與資料備份工具，提供原生 App 介面、本地備份及 
 - **雙介面風格與原生繁簡**：支援 Material 3／Miuix 雙風格、深淺色、自訂桌布與液態玻璃；內建純 Rust OpenCC（`s2twp`／`tw2sp`）即時切換繁體／簡體地區用詞。
 - **懸浮窗與跨版本接回**：提供系統懸浮窗即時進度與 Rust 權威 ETA；退至背景或跨版本重開皆可安全接回進行中的工作，並自動封存異常診斷包。
 
-目前版本：**v1417**。本次新增與修復見 [發行說明](RELEASE_NOTES.md) 或 [GitHub Releases](https://github.com/YAWAsau/backup_script/releases/latest)。
+目前版本：**v1419**。本次新增與修復見 [發行說明](RELEASE_NOTES.md) 或 [GitHub Releases](https://github.com/YAWAsau/backup_script/releases/latest)。
 
 ## 開始使用
 

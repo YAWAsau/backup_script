@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal val nativeHomeIconLabels=mapOf(
@@ -199,17 +200,22 @@ internal val nativeHomeIconLabels=mapOf(
                 val sleepPctLabel=sleepRow?.optString("value")?.let{ v ->
                     Regex("""(\d+(?:\.\d+)?)\s*%""").find(v)?.groupValues?.get(1)?.let{"$it%"}
                 }
-                val shortVersion=versionRow?.optString("value")?.let{ v ->
-                    Regex("""v\d+""",RegexOption.IGNORE_CASE).find(v)?.value ?: v
-                }.orEmpty()
+                val shortVersion="v${BuildConfig.PROJECT_BUILD}"
+                val updateScope=rememberCoroutineScope()
                 NativeComponentCard(if(material)"material" else "miuix",card,ink,
                     materialContainer=if(material)colors!!.surfaceBright else Color.Unspecified){
                     Column(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                             BasicText(NativeLanguage.text(context,"執行狀態"),style=nativeTextStyle(color=muted,fontSize=13.sp,fontWeight=FontWeight.Medium,scale=scale),maxLines=1)
-                            if(shortVersion.isNotEmpty()){
-                                BasicText(shortVersion,style=nativeTextStyle(color=muted,fontSize=12.sp,fontWeight=FontWeight.Medium,scale=scale).copy(fontFamily=FontFamily.Monospace),maxLines=1)
-                            }
+                            BasicText(
+                                shortVersion,
+                                modifier=Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { updateScope.launch { ApkReleaseFeed.checkNowWithToast(context) } }
+                                    .padding(horizontal=6.dp,vertical=2.dp),
+                                style=nativeTextStyle(color=muted,fontSize=12.sp,fontWeight=FontWeight.Medium,scale=scale).copy(fontFamily=FontFamily.Monospace),
+                                maxLines=1
+                            )
                         }
                         if(uptimeRow!=null||sleepPctLabel!=null){
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(14.dp)){

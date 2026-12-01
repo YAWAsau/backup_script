@@ -4,8 +4,8 @@
     "dex/app/build.gradle.kts": "cc9d1191675b5dfcea5211f7f82d8e20878ac3fd7632d2553445b8e28f9f4299",
     "dex/hiddenapi/build.gradle.kts": "b9a7deb0012a6652129216e7be999b655e9ea72e4f14d1f548d5ca76859c05b9",
     "dex/gradle/libs.versions.toml": "fecdc1f27f05f36be17036ab1e15dc6e4f63c4e7c0804a203d90fd994cc733fb",
-    "rust/Cargo.toml": "95fd54f9a5d4ed2e12eaeb8f6792f090124f23323e3c7d53afd6cc3dd42b0b1c",
-    "rust/Cargo.lock": "81b5a1045d221ca393e3e1e269bae5cd9a880887a498c651fac4cd2f37dbad05"
+    "rust/Cargo.toml": "b7c5f2f75e9272287562fa8ba329da3bf09ad3aa01a1877f20dfffcb5e1e8689",
+    "rust/Cargo.lock": "a4e84626735a5dfbcdb70996f05a8af9a5340cb07987903ba0bfa2a713343601"
   },
   "entries": [
     {

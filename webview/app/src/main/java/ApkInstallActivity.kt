@@ -47,6 +47,12 @@ class ApkInstallActivity : androidx.activity.ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val targetBuild = intent.getIntExtra("build", 0)
+        val releaseUrl = intent.getStringExtra("url")
+        val apiAddress = intent.getStringExtra("address")
+        if (targetBuild <= BuildConfig.PROJECT_BUILD || releaseUrl.isNullOrBlank() || apiAddress.isNullOrBlank()) {
+            returnHome()
+            return
+        }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { returnHome() }
         })
@@ -142,11 +148,11 @@ class ApkInstallActivity : androidx.activity.ComponentActivity() {
         message("正在結束後端並封存日誌…")
         worker.submit {
             try {
-                val release = ApkRelease(intent.getIntExtra("build", 0), "", requireNotNull(intent.getStringExtra("url")))
+                val release = ApkRelease(targetBuild, "", releaseUrl)
                 val download = UpdateDownload(applicationContext, release)
                 val id = intent.getLongExtra("download", -1)
                 download.validate()
-                val address = requireNotNull(intent.getStringExtra("address"))
+                val address = apiAddress
                 val ticket = org.json.JSONObject(NativeApi(address).use { it.post("prepare-apk-update", "") })
                 val session = ticket.getString("session")
                 val supervisor = ticket.getInt("supervisor")

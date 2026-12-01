@@ -11,7 +11,12 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +106,53 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
     }
 }
 
+@Composable private fun UpdateActionButton(
+    label:String,
+    style:String,
+    foreground:Color,
+    accent:Color,
+    uiScale:Float,
+    primary:Boolean=false,
+    enabled:Boolean=true,
+    modifier:Modifier=Modifier,
+    onClick:()->Unit
+) {
+    if(LocalNativeMaterial.current) {
+        val shape=RoundedCornerShape(14.dp)
+        val textStyle=nativeTextStyle(fontSize=15.sp,fontWeight=if(primary)FontWeight.SemiBold else FontWeight.Medium,scale=uiScale)
+        if(primary) {
+            Button(onClick=onClick,enabled=enabled,shape=shape,modifier=modifier.heightIn(min=48.dp)) {
+                Text(label,style=textStyle)
+            }
+        } else {
+            FilledTonalButton(
+                onClick=onClick,
+                enabled=enabled,
+                shape=shape,
+                colors=ButtonDefaults.filledTonalButtonColors(
+                    containerColor=MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor=MaterialTheme.colorScheme.onSurface
+                ),
+                modifier=modifier.heightIn(min=48.dp)
+            ) {
+                Text(label,style=textStyle)
+            }
+        }
+    } else {
+        NativeDialogButton(
+            label=label,
+            style=style,
+            foreground=foreground,
+            background=accent,
+            textStyle=nativeTextStyle(fontSize=15.sp,fontWeight=if(primary)FontWeight.SemiBold else FontWeight.Medium,scale=uiScale),
+            enabled=enabled,
+            modifier=modifier,
+            primary=primary,
+            onClick=onClick
+        )
+    }
+}
+
 @Composable internal fun UpdateDownloadControls(
     update:ApkRelease,
     style:String,
@@ -172,12 +224,12 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
                 if(transfer.status==DownloadManager.STATUS_PAUSED){
                     BasicText(label("下載已暫停，等待系統繼續"),style=nativeTextStyle(color=muted,fontSize=13.sp,scale=uiScale))
                 }
-                NativeDialogButton(
+                UpdateActionButton(
                     label=label("背景下載"),
                     style=style,
                     foreground=foreground,
-                    background=accent,
-                    textStyle=nativeTextStyle(fontSize=15.sp,scale=uiScale),
+                    accent=accent,
+                    uiScale=uiScale,
                     modifier=Modifier.fillMaxWidth(),
                     onClick=onDismiss
                 )
@@ -190,21 +242,21 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
                     style=nativeTextStyle(color=okColor,fontSize=13.sp,fontWeight=FontWeight.Medium,scale=uiScale)
                 )
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    NativeDialogButton(
+                    UpdateActionButton(
                         label=label("稍後安裝"),
                         style=style,
                         foreground=foreground,
-                        background=accent,
-                        textStyle=nativeTextStyle(fontSize=15.sp,scale=uiScale),
+                        accent=accent,
+                        uiScale=uiScale,
                         modifier=Modifier.weight(1f),
                         onClick=onDismiss
                     )
-                    NativeDialogButton(
+                    UpdateActionButton(
                         label=label("立即安裝"),
                         style=style,
                         foreground=foreground,
-                        background=accent,
-                        textStyle=nativeTextStyle(fontSize=15.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),
+                        accent=accent,
+                        uiScale=uiScale,
                         enabled=!submitting,
                         modifier=Modifier.weight(1.35f),
                         primary=true
@@ -233,21 +285,21 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 if(failed)BasicText(label("下載失敗")+" ("+transfer.reason+")",style=nativeTextStyle(color=errorColor,fontSize=13.sp,scale=uiScale))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    NativeDialogButton(
+                    UpdateActionButton(
                         label=label("稍後再說"),
                         style=style,
                         foreground=foreground,
-                        background=accent,
-                        textStyle=nativeTextStyle(fontSize=15.sp,scale=uiScale),
+                        accent=accent,
+                        uiScale=uiScale,
                         modifier=Modifier.weight(1f),
                         onClick=onDismiss
                     )
-                    NativeDialogButton(
+                    UpdateActionButton(
                         label=label(if(failed)"重新下載" else "下載更新"),
                         style=style,
                         foreground=foreground,
-                        background=accent,
-                        textStyle=nativeTextStyle(fontSize=15.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),
+                        accent=accent,
+                        uiScale=uiScale,
                         enabled=!submitting,
                         modifier=Modifier.weight(1.35f),
                         primary=true
@@ -272,12 +324,12 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
                     color=accent,
                     trackColor=foreground.copy(alpha=0.12f)
                 )
-                NativeDialogButton(
+                UpdateActionButton(
                     label=label("稍後再說"),
                     style=style,
                     foreground=foreground,
-                    background=accent,
-                    textStyle=nativeTextStyle(fontSize=15.sp,scale=uiScale),
+                    accent=accent,
+                    uiScale=uiScale,
                     modifier=Modifier.fillMaxWidth(),
                     onClick=onDismiss
                 )
