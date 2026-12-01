@@ -193,7 +193,7 @@ package = "spin"
 [dev-dependencies]
 crossbeam-channel = "0.5.5"
 crossbeam-utils = "0.8.10"
-rand = "0.8.3"
+rand = "0.9.5"
 waker-fn = "1.1.0"
 
 [dev-dependencies.async-std]
@@ -212,8 +212,7 @@ version = "^0.3"
 features = ["std"]
 
 [dev-dependencies.getrandom]
-version = "0.2.15"
-features = ["js"]
+version = "0.3.4"
 
 [dev-dependencies.tokio]
 version = "^1.16.1"
@@ -221,3 +220,8 @@ features = [
     "rt",
     "macros",
 ]
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies.getrandom]
+version = "0.3.4"
+features = ["wasm_js"]
+default-features = false

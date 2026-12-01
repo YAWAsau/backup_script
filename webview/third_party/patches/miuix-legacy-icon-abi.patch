@@ -1,0 +1,42 @@
+diff --git a/miuix-core/src/commonMain/kotlin/top/yukonga/miuix/kmp/icon/MiuixIcons.kt b/miuix-core/src/commonMain/kotlin/top/yukonga/miuix/kmp/icon/MiuixIcons.kt
+index 81ce638..084abd8 100644
+--- a/miuix-core/src/commonMain/kotlin/top/yukonga/miuix/kmp/icon/MiuixIcons.kt
++++ b/miuix-core/src/commonMain/kotlin/top/yukonga/miuix/kmp/icon/MiuixIcons.kt
+@@ -8,4 +8,26 @@ object MiuixIcons {
+      * Variable symbol icon family backed by built-in continuous-weight outlines.
+      */
+     object Symbol
++
++    // ABI for the legacy icon vectors used by the SpeedBackup themes.
++
++    /**
++     * Glass icon family, independent of the original extended icons.
++     *
++     * Icons use a 28 dp canvas to preserve the native symbol size with room for the full outline.
++     */
++    object Glass {
++        object Light
++        object Normal
++        object Regular
++        object Medium
++        object Demibold
++    }
++
++    object Basic
++    object Light
++    object Normal
++    object Regular
++    object Medium
++    object Demibold
+ }
+--- a/build-logic/src/main/kotlin/module.publication.gradle.kts
++++ b/build-logic/src/main/kotlin/module.publication.gradle.kts
+@@ -26,7 +26,7 @@
+         if (v.isNullOrBlank()) "-rc" else "-rc$v"
+     }
+ 
+-    else -> "-${getGitHashShort()}-sb1-SNAPSHOT"
++    else -> "-${getGitHashShort()}-sb2-SNAPSHOT"
+ }
+ 
+ group = BuildConfig.LIBRARY_ID

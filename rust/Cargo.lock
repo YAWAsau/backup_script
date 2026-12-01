@@ -10,7 +10,7 @@ source = "git+https://github.com/smol-rs/fastrand?rev=7a1cc2c69ebde6cb3442809213
 [[package]]
 name = "flume"
 version = "0.12.0"
-source = "git+https://github.com/zesterer/flume?rev=6bb48467b47ebbc85794c6b6072614d086bdf930#6bb48467b47ebbc85794c6b6072614d086bdf930"
+source = "git+https://github.com/zesterer/flume?rev=aa0e9dc3ee0134799fb2ad4b5ca60a34d2660359#aa0e9dc3ee0134799fb2ad4b5ca60a34d2660359"
 dependencies = [
  "spin",
 ]
@@ -18,7 +18,7 @@ dependencies = [
 [[package]]
 name = "if-addrs"
 version = "0.15.0"
-source = "git+https://github.com/messense/if-addrs?rev=2221caa52575fa8774609885a050febcce17ad93#2221caa52575fa8774609885a050febcce17ad93"
+source = "git+https://github.com/messense/if-addrs?rev=69a4c62714d93dec5c694d4762b5f266a5a65b8d#69a4c62714d93dec5c694d4762b5f266a5a65b8d"
 dependencies = [
  "libc",
  "windows-sys",
@@ -32,7 +32,7 @@ source = "git+https://github.com/dtolnay/itoa?rev=9339ca99a43c550b5ee36e2afe524d
 [[package]]
 name = "libc"
 version = "0.2.191"
-source = "git+https://github.com/rust-lang/libc?rev=ccc2ff4aaab962f7fde7b8edda7379c045b1ca12#ccc2ff4aaab962f7fde7b8edda7379c045b1ca12"
+source = "git+https://github.com/rust-lang/libc?rev=50654291e5983661bda8261b57225f06787df6a6#50654291e5983661bda8261b57225f06787df6a6"
 
 [[package]]
 name = "lock_api"
@@ -50,8 +50,8 @@ source = "git+https://github.com/rust-lang/log?rev=75fcb86da1cce3b9476c58c911482
 
 [[package]]
 name = "mdns-sd"
-version = "0.21.7"
-source = "git+https://github.com/keepsimple1/mdns-sd?rev=8eb02e58c27b423095fac14796896841a28efd16#8eb02e58c27b423095fac14796896841a28efd16"
+version = "0.22.0"
+source = "git+https://github.com/keepsimple1/mdns-sd?rev=534eeb8629a41abfd17b50610505e73e0f0618af#534eeb8629a41abfd17b50610505e73e0f0618af"
 dependencies = [
  "fastrand",
  "flume",
@@ -68,8 +68,8 @@ source = "git+https://github.com/BurntSushi/memchr?rev=bd6068c30e9074a90c285e479
 
 [[package]]
 name = "mio"
-version = "1.2.4"
-source = "git+https://github.com/tokio-rs/mio?rev=5e2b24a46287dfe06ad025b6ff5b997497bdb606#5e2b24a46287dfe06ad025b6ff5b997497bdb606"
+version = "1.2.5"
+source = "git+https://github.com/tokio-rs/mio?rev=101e5b7c92b1b5f8abc0ba3eb81b264943e13e37#101e5b7c92b1b5f8abc0ba3eb81b264943e13e37"
 dependencies = [
  "libc",
  "log",
@@ -80,7 +80,7 @@ dependencies = [
 [[package]]
 name = "proc-macro2"
 version = "1.0.107"
-source = "git+https://github.com/dtolnay/proc-macro2?rev=8058872fd1eacdd6b13d3cd78c5637f0dd0c0120#8058872fd1eacdd6b13d3cd78c5637f0dd0c0120"
+source = "git+https://github.com/dtolnay/proc-macro2?rev=3bb0ff897740ffc1e54ac6afb155bf7a58fc2f0d#3bb0ff897740ffc1e54ac6afb155bf7a58fc2f0d"
 dependencies = [
  "unicode-ident",
 ]
@@ -88,7 +88,7 @@ dependencies = [
 [[package]]
 name = "quote"
 version = "1.0.47"
-source = "git+https://github.com/dtolnay/quote?rev=27be8db3c8eb07e7ccd83c2e695d5297c2466253#27be8db3c8eb07e7ccd83c2e695d5297c2466253"
+source = "git+https://github.com/dtolnay/quote?rev=ce5be8628e876aae92a8fd6dcaa30ed3957450bf#ce5be8628e876aae92a8fd6dcaa30ed3957450bf"
 dependencies = [
  "proc-macro2",
 ]
@@ -101,7 +101,7 @@ source = "git+https://github.com/bluss/scopeguard?rev=bb988222848d39b0b9037b29da
 [[package]]
 name = "serde"
 version = "1.0.229"
-source = "git+https://github.com/serde-rs/serde?rev=aa7913ad0211fef960df68e7812a6211145a888c#aa7913ad0211fef960df68e7812a6211145a888c"
+source = "git+https://github.com/serde-rs/serde?rev=5be4690236e16d8a16d80f76703e59091ac3be2e#5be4690236e16d8a16d80f76703e59091ac3be2e"
 dependencies = [
  "serde_core",
 ]
@@ -109,7 +109,7 @@ dependencies = [
 [[package]]
 name = "serde_core"
 version = "1.0.229"
-source = "git+https://github.com/serde-rs/serde?rev=aa7913ad0211fef960df68e7812a6211145a888c#aa7913ad0211fef960df68e7812a6211145a888c"
+source = "git+https://github.com/serde-rs/serde?rev=5be4690236e16d8a16d80f76703e59091ac3be2e#5be4690236e16d8a16d80f76703e59091ac3be2e"
 dependencies = [
  "serde_derive",
 ]
@@ -117,7 +117,7 @@ dependencies = [
 [[package]]
 name = "serde_derive"
 version = "1.0.229"
-source = "git+https://github.com/serde-rs/serde?rev=aa7913ad0211fef960df68e7812a6211145a888c#aa7913ad0211fef960df68e7812a6211145a888c"
+source = "git+https://github.com/serde-rs/serde?rev=5be4690236e16d8a16d80f76703e59091ac3be2e#5be4690236e16d8a16d80f76703e59091ac3be2e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -127,7 +127,7 @@ dependencies = [
 [[package]]
 name = "serde_json"
 version = "1.0.154"
-source = "git+https://github.com/serde-rs/json?rev=8c535a260ce561eaab4111aafc29038eb9f77ff3#8c535a260ce561eaab4111aafc29038eb9f77ff3"
+source = "git+https://github.com/serde-rs/json?rev=f51fa15a7015c7d02817a46d2db44c899a0016e8#f51fa15a7015c7d02817a46d2db44c899a0016e8"
 dependencies = [
  "itoa",
  "memchr",
@@ -149,7 +149,7 @@ dependencies = [
 [[package]]
 name = "socket2"
 version = "0.6.5"
-source = "git+https://github.com/rust-lang/socket2?rev=8b8b96fdaa1301698fd2b6f4de188635df4a8bd1#8b8b96fdaa1301698fd2b6f4de188635df4a8bd1"
+source = "git+https://github.com/rust-lang/socket2?rev=7934914a2347fcd08b4470618697a5f55ddb953a#7934914a2347fcd08b4470618697a5f55ddb953a"
 dependencies = [
  "libc",
  "windows-sys",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "speedbackup-native-rs"
-version = "1208.0.0"
+version = "1417.0.0"
 dependencies = [
  "if-addrs",
  "mdns-sd",
@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "syn"
 version = "3.0.10"
-source = "git+https://github.com/dtolnay/syn?rev=97ec37dda8a893a460066da694fd1eb7cb30538a#97ec37dda8a893a460066da694fd1eb7cb30538a"
+source = "git+https://github.com/dtolnay/syn?rev=0e5da63adb976a8b6abe9aa23c20b2eac43af239#0e5da63adb976a8b6abe9aa23c20b2eac43af239"
 dependencies = [
  "proc-macro2",
  "quote",

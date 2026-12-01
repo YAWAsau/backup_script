@@ -122,6 +122,35 @@ fn identity(pid: u32) -> String {
         })
         .unwrap_or_default()
 }
+pub(crate) fn target_key(conf: &Path) -> String {
+    let Ok(raw) = super::runtime_conf::read(conf) else { return String::new(); };
+    target_key_from_text(&raw)
+}
+pub(crate) fn target_key_from_text(raw: &str) -> String {
+    let Ok(fields) = super::web_settings::parse_runtime(raw) else { return String::new(); };
+    let map: BTreeMap<_, _> = fields.into_iter().map(|f| (f.key, f.value)).collect();
+    let keys = [
+        "backup_location",
+        "remote_type",
+        "remote_address_mode",
+        "remote_smb_identity",
+        "remote_webdav_identity",
+        "smb_url",
+        "smb_remote_user",
+        "webdav_url",
+        "webdav_remote_user",
+        "Output_path",
+        "Compression_method",
+        "user",
+        "Backup_suffix",
+    ];
+    let relevant: Vec<_> = keys.iter().map(|k| (*k, map.get(*k))).collect();
+    serde_json::to_vec(&relevant)
+        .ok()
+        .and_then(|bytes| super::sha256_reader_hex(bytes.as_slice()).ok())
+        .unwrap_or_default()
+}
+
 fn connection(conf: &Path) -> io::Result<(String, String, bool)> {
     let fields = super::web_settings::parse_runtime(&super::runtime_conf::read(conf)?)?;
     let map: BTreeMap<_, _> = fields.into_iter().map(|f| (f.key, f.value)).collect();
@@ -255,7 +284,7 @@ fn atomic(dir: &Path, v: &Value) -> io::Result<()> {
 }
 fn safe_reason(reason: &str) -> &str {
     match reason {
-        "account_missing"|"password_missing"|"discovery_unconfigured"|"no_lan"|"auth_failed"|"account_unavailable"|"access_denied"|"share_missing"|"share_required"|"path_missing"|"timeout"|"protocol_error"|"server_error"|"rate_limited"|"discovery_failed"|"invalid_address"|"invalid_config"|"local_error"|"monitor_stopped"|"config_changed"|"connection_failed" => reason,
+        "account_missing"|"password_missing"|"discovery_unconfigured"|"no_lan"|"wrong_lan"|"auth_failed"|"account_unavailable"|"access_denied"|"share_missing"|"share_required"|"path_missing"|"timeout"|"protocol_error"|"server_error"|"rate_limited"|"discovery_failed"|"invalid_address"|"invalid_config"|"local_error"|"monitor_stopped"|"config_changed"|"connection_failed" => reason,
         _ => "connection_failed",
     }
 }
@@ -353,7 +382,8 @@ pub fn snapshot(conf: &Path, dir: &Path) -> Value {
         else {safe_reason(state["reason"].as_str().unwrap_or("connection_failed"))};
     let reason=display_reason(reason,&wifi);
     let network=network_display(&wifi,state["route"].as_str(),status=="ready");
-    json!({"smbDialect":if status=="ready"&&protocol=="smb"{state["smbDialect"].as_str().unwrap_or("")}else{""},"autoDiscovery":auto_discovery,"lanAvailable":alive&&lan,"protocol":protocol,"status":status,"reason":reason,"network":network,"wifi":wifi,"daemons":super::daemon_health::snapshot(dir,alive),"generation":state["generation"].as_u64().unwrap_or(0)})
+    let tkey=target_key(conf);
+    json!({"smbDialect":if status=="ready"&&protocol=="smb"{state["smbDialect"].as_str().unwrap_or("")}else{""},"autoDiscovery":auto_discovery,"lanAvailable":alive&&lan,"protocol":protocol,"status":status,"reason":reason,"targetKey":tkey,"network":network,"wifi":wifi,"daemons":super::daemon_health::snapshot(dir,alive),"generation":state["generation"].as_u64().unwrap_or(0)})
 }
 pub fn event(dir: &Path, message: &str) -> io::Result<()> {
     private(dir)?;
@@ -362,13 +392,42 @@ pub fn event(dir: &Path, message: &str) -> io::Result<()> {
     s.send_to(message.as_bytes(), dir.join("control"))?;
     Ok(())
 }
+// LAN transfers with a manual IPv4 destination record the route neighbour seen
+// before the first byte. A fresh route must resolve that neighbour before an
+// authenticated probe. ICMP here is only used to populate the neighbour table.
+fn original_peer_matches(conf: &Path, dir: &Path) -> bool {
+    let pin = match fs::read_to_string(dir.join("transfer-peer")) {
+        Ok(pin) => pin,
+        Err(e) => return e.kind() == io::ErrorKind::NotFound,
+    };
+    let fields: Vec<_> = pin.split_whitespace().collect();
+    let [owner, birth, host, interface, mac] = fields.as_slice() else {return false;};
+    if owner.parse::<u32>().ok().is_some_and(|pid|identity(pid) != *birth) {return true;}
+    let Some(route) = route_key(conf) else {return false;};
+    let mut parts = route.split('|').filter_map(|v|v.split_once('='));
+    if !parts.clone().any(|v|v == ("dev", *interface)) {return false;}
+    let hop = parts.find(|v|v.0=="via").map_or(*host,|v|v.1);
+    if hop.parse::<std::net::Ipv4Addr>().is_err() {return false;}
+    let neighbour = || fs::read_to_string("/proc/net/arp").unwrap_or_default().lines().any(|line|{
+        let cols: Vec<_> = line.split_whitespace().collect();
+        cols.len() >= 6 && cols[0]==hop && cols[2] != "0x0" && cols[3].eq_ignore_ascii_case(mac) && cols[5]==*interface
+    });
+    if neighbour() {return true;}
+    let _ = std::process::Command::new("/system/bin/ping").args(["-I",interface,"-c","1","-W","1",hop])
+        .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    neighbour()
+}
 struct ProbeWorker(std::sync::Arc<super::command_lifecycle::CancelEvent>);
 impl Drop for ProbeWorker {fn drop(&mut self){self.0.store(true,std::sync::atomic::Ordering::Release);}}
-fn begin_probe(conf:&Path,dir:&Path,generation:u64)->io::Result<ProbeWorker>{
+fn begin_probe(conf:&Path,dir:&Path,generation:u64,recovering:bool)->io::Result<ProbeWorker>{
     let cancel=std::sync::Arc::new(super::command_lifecycle::CancelEvent::new()?);
     let flag=cancel.clone();let conf=conf.to_owned();let dir=dir.to_owned();
     std::thread::Builder::new().name("remote-probe".into()).spawn(move||{
-        let result=super::remote_probe::probe_with_dialect(&conf,Some(&flag));
+        let result = if original_peer_matches(&conf, &dir) {
+            super::remote_probe::probe_for_health(&conf,Some(&flag),recovering)
+        } else {
+            Err("wrong_lan".into())
+        };
         let(status,reason)=match result{Ok(dialect)=>("ready",dialect),Err(reason)=>("offline",reason)};
         // Completion cannot be dropped on a full control queue. A bounded blocking
         // send is event driven and the owner continues draining while probes run.
@@ -414,6 +473,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
     let mut generation = 1u64;
     let mut busy = false;
     let mut active_generation=None;
+    let mut recovering = false;
     let mut worker:Option<ProbeWorker>=None;
     let mut pending = false;
     let mut paused = false;
@@ -423,7 +483,25 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
     let (initial_status, initial_reason, initial_probe)=connection_check(&protocol,conf,lan);
     let mut reason = initial_reason.to_string();
     let mut status = initial_status;
-    let publish = |key: &str, protocol: &str, status: &str, generation: u64, reason: &str, route: Option<&str>| {
+    let mut loss_announced = false;
+    let mut publish = |key: &str, protocol: &str, status: &str, generation: u64, reason: &str, route: Option<&str>| {
+        let active = dir.join("transfer-active").is_file();
+        let offline = status == "offline" && matches!(reason, "no_lan" | "no_lan_cellular" | "wrong_lan");
+        let notice = if active && !loss_announced && offline {
+            loss_announced = true;
+            Some("\n區域網路已中斷，等待原遠端位置重新連線。\n")
+        } else if active && loss_announced && status == "ready" {
+            loss_announced = false;
+            Some("\n遠端連線檢查已通過。\n")
+        } else {
+            if !active { loss_announced = false; }
+            None
+        };
+        if let (Some(message), Some(path)) = (notice, std::env::var_os("SPEEDBACKUP_WEB_PROGRESS_FIFO")) {
+            if let Ok(mut fifo) = fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK | speedbackup_native_rs::O_NOFOLLOW_NATIVE).open(path) {
+                let _ = fifo.write_all(message.as_bytes());
+            }
+        }
         atomic(
             dir,
             &json!({"key":key,"protocol":protocol,"status":status,"smbDialect":if status=="ready"&&protocol=="smb"{super::remote_probe::dialect_name(reason)}else{""},"reason":if status=="offline"{safe_reason(reason)}else{""},"generation":generation,"pid":pid,"start":start,"route":route}),
@@ -431,7 +509,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
     };
     publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
     if initial_probe {
-        worker=Some(begin_probe(conf,dir,generation)?);
+        worker=Some(begin_probe(conf,dir,generation,recovering)?);
         active_generation=Some(generation);
         busy = true;
         probe_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
@@ -580,6 +658,20 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
                         if !keep_ready_on_resume(status,s,unchanged){status=s;reason=r.into();}
                         pending=p;
                     }
+                    ["recover", requester] if requester.parse::<u128>().is_ok() => {
+                        let ack = dir.join(format!("transfer-{}",requester));
+                        let Ok(mut reply) = fs::OpenOptions::new().write(true).open(ack) else {continue;};
+                        if writeln!(reply, "{}", generation + 1).is_err() {continue;}
+                        recovering = true;
+                        // The confirmed transfer owns a recovery request even if the
+                        // menu has paused its idle probes. Supersede stale results.
+                        paused = false;
+                        if let Some(worker) = &worker { worker.0.store(true, std::sync::atomic::Ordering::Release); }
+                        generation += 1;
+                        lan = available_network(dir);
+                        let (s,r,p) = connection_check(&protocol,conf,lan);
+                        status=s; reason=r.into(); pending=p;
+                    }
                     ["refresh"] if !paused => {
                         // Local handshakes are independent of an in-flight remote probe.
                         let _=fs::write(dir.join("daemon-refresh"),b"refresh");
@@ -617,6 +709,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
                             } else {
                                 "offline"
                             };
+                            if status == "ready" { recovering = false; }
                             publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
                         }
                     }
@@ -628,7 +721,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
             pending = false;
             busy = true;
             probe_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-            worker=Some(begin_probe(conf,dir,generation)?);
+            worker=Some(begin_probe(conf,dir,generation,recovering)?);
             active_generation=Some(generation);
         }
         publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
@@ -646,7 +739,11 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
         }
     }
 }
-pub fn stream(mut tcp: UnixStream, conf: PathBuf, dir: PathBuf) -> io::Result<()> {
+pub fn stream(tcp: UnixStream, conf: PathBuf, dir: PathBuf) -> io::Result<()> {
+    stream_with(tcp,conf,dir,|_|{})
+}
+pub(super) fn stream_with(mut tcp: UnixStream, conf: PathBuf, dir: PathBuf, project:impl Fn(&mut Value)) -> io::Result<()> {
+    let mut pending=Vec::new();
     let mut events = UnixStream::connect(dir.join("events"))?;
     tcp.set_write_timeout(Some(std::time::Duration::from_secs(3)))?;
     tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
@@ -681,20 +778,107 @@ pub fn stream(mut tcp: UnixStream, conf: PathBuf, dir: PathBuf) -> io::Result<()
                 last["status"]=json!("offline");
                 if last["reason"].as_str().unwrap_or("").is_empty(){last["reason"]=json!("monitor_stopped");}
             }
+            project(&mut last);
             writeln!(tcp, "{}", last)?;
             return Ok(());
         }
-        tcp.write_all(&b[..n])?;
+        pending.extend_from_slice(&b[..n]);
+        let mut consumed=0;
+        while let Some(end)=pending[consumed..].iter().position(|b|*b==b'\n'){
+            let mut value:Value=serde_json::from_slice(&pending[consumed..consumed+end])?;
+            project(&mut value);
+            writeln!(tcp,"{value}")?;
+            consumed+=end+1;
+        }
+        pending.drain(..consumed);
+        if pending.len()>1024*1024{return Err(io::Error::other("invalid health event length"));}
         tcp.flush()?;
     }
 }
+// Pin the selected backup location and credentials across a transfer. Only a
+// tracked server may change authority, and only within its saved protocol/path.
+fn transfer_target(conf: &Path) -> io::Result<(String, String)> {
+    let fields = super::web_settings::parse_runtime(&super::runtime_conf::read(conf)?)?;
+    let mut map: BTreeMap<_, _> = fields.into_iter().map(|f| (f.key, f.value)).collect();
+    let protocol = map.get("remote_type").cloned().unwrap_or_default();
+    if !matches!(protocol.as_str(), "webdav" | "smb") || map.get("backup_location").is_some_and(|v| v == "local") {
+        return Err(error("remote location changed"));
+    }
+    let url_key = format!("{protocol}_url");
+    let url = map.get(&url_key).cloned().ok_or_else(|| error("missing URL"))?;
+    let (scheme, rest) = url.split_once("://").ok_or_else(|| error("invalid URL"))?;
+    if map.get("remote_address_mode").is_some_and(|v| v == "auto") {
+        let identity = map.get(&format!("remote_{protocol}_identity")).ok_or_else(|| error("missing server identity"))?;
+        if identity.is_empty() { return Err(error("empty server identity")); }
+        map.insert(url_key.clone(), format!("{scheme}:///{}", rest.split_once('/').map_or("", |v| v.1)));
+    }
+    let keys = ["backup_location", "remote_type", "remote_address_mode", "Output_path", "Compression_method", "user", "Backup_suffix"];
+    let mut values: Vec<_> = keys.iter().map(|k| map.get(*k)).collect();
+    for k in [url_key, format!("remote_{protocol}_identity"), format!("{protocol}_remote_user"), format!("{protocol}_remote_pass")] {
+        values.push(map.get(&k));
+    }
+    Ok((super::sha256_reader_hex(serde_json::to_vec(&values)?.as_slice())?, url))
+}
+
+fn await_transfer(conf: &Path, dir: &Path, pinned: &str) -> io::Result<()> {
+    private(dir)?;
+    let socket = UnixStream::connect(dir.join("events"))?;
+    let mut lines = BufReader::new(socket).lines();
+    let mut random = [0u8;16];
+    fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let request = format!("recover {}", u128::from_le_bytes(random));
+    let ack = dir.join(format!("transfer-{}", u128::from_le_bytes(random)));
+    let _file = fs::OpenOptions::new().write(true).create_new(true).open(&ack)?;
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup { fn drop(&mut self) { let _ = fs::remove_file(&self.0); } }
+    let _cleanup = Cleanup(ack.clone());
+    let mut failed_checks = 0;
+    let mut last_failure = None;
+    event(dir, &request)?;
+    while let Some(line) = lines.next().transpose()? {
+        let state: Value = serde_json::from_str(&line)?;
+        let (key, url) = transfer_target(conf)?;
+        if key != pinned { return Err(error("backup destination changed")); }
+        let generation = state["generation"].as_u64().ok_or_else(||error("missing generation"))?;
+        let Some(request_generation) = fs::read_to_string(&ack)?.trim().parse::<u64>().ok() else { continue; };
+        if generation < request_generation { continue; }
+        let live = snapshot(conf,dir);
+        if state["status"] == "ready" && live["status"] == "ready" && live["generation"] == generation
+            && transfer_target(conf)? == (key,url.clone()) {
+            println!("{url}");
+            return Ok(());
+        }
+        if state["status"] == "offline" && state["lanAvailable"] == true {
+            match state["reason"].as_str().unwrap_or("") {
+                "account_missing" | "password_missing" | "auth_failed" | "access_denied" | "invalid_config" | "path_missing" | "protocol_error" | "share_required" | "share_missing" | "account_unavailable" | "invalid_address" | "discovery_unconfigured" => return Err(error("server verification rejected")),
+                "timeout" | "connection_failed" | "server_error" | "discovery_failed" if last_failure != Some(generation) => {
+                    last_failure = Some(generation);
+                    failed_checks += 1;
+                    if failed_checks >= 3 {return Err(error("server unavailable after verification attempts"));}
+                    event(dir, &request)?;
+                }
+                "no_lan" | "no_lan_cellular" | "wrong_lan" => {}
+                _ if last_failure != Some(generation) => return Err(error("server verification unavailable")),
+                _ => {}
+            }
+        }
+    }
+    Err(error("health event stream closed"))
+}
+
 fn network_events(dir: &Path) -> io::Result<()> {
     let events = UnixStream::connect(dir.join("events"))?;
     let mut previous=String::new();
     for line in BufReader::new(events).lines() {
         let value:Value=serde_json::from_str(&line?)?;
-        let current=json!([value["protocol"],value["status"],value["generation"]]).to_string();
-        if current!=previous {println!("NETLINK_OVERRUN");io::stdout().flush()?;previous=current;}
+        let available = value["lanAvailable"].as_bool();
+        let current = json!([available, value["generation"], value["targetKey"]]).to_string();
+        if current != previous {
+            let state = match available { Some(true) => "up", Some(false) => "down", None => "unknown" };
+            println!("LAN_UPDATE {state}");
+            io::stdout().flush()?;
+            previous = current;
+        }
     }
     Err(error("health event stream closed"))
 }
@@ -709,9 +893,26 @@ pub fn command(args: &[String]) -> i32 {
                 )?;
                 Ok(0)
             }
+            Some("transfer-state") if args.len() == 4 => {
+                let (key,url) = transfer_target(Path::new(&args[1]))?;
+                if key != args[3] {return Err(error("destination changed"));}
+                let view = snapshot(Path::new(&args[1]),Path::new(&args[2]));
+                if view["status"] != "ready" {return Ok(1);}
+                println!("{url}"); Ok(0)
+            }
+            Some("transfer-key") if args.len() == 2 => {
+                println!("{}", transfer_target(Path::new(&args[1]))?.0); Ok(0)
+            }
+            Some("await-transfer") if args.len() == 4 => {
+                await_transfer(Path::new(&args[1]), Path::new(&args[2]), &args[3])?; Ok(0)
+            }
             Some("network-events") if args.len() == 2 => {
-                network_events(Path::new(&args[1]))?;
-                Ok(0)
+                use std::os::unix::process::CommandExt;
+                let closed = network_events(Path::new(&args[1]));
+                eprintln!("LAN health subscription ended: {closed:?}; using netlink");
+                println!("LAN_UPDATE unknown");
+                io::stdout().flush()?;
+                Err(std::process::Command::new(std::env::current_exe()?).arg("netwatch").exec())
             }
             Some("event") if args.len() == 3 => {
                 event(Path::new(&args[1]), &args[2])?;
@@ -872,5 +1073,27 @@ pub fn command(args: &[String]) -> i32 {
         for previous in ["checking","offline","local"]{assert!(!super::keep_ready_on_resume(previous,"checking",true));}
         assert!(!super::keep_ready_on_resume("ready","checking",false));
         assert!(!super::keep_ready_on_resume("ready","offline",true));
+    }
+    #[test] fn target_key_changes_on_server_account_or_dir(){
+        let dir=std::env::temp_dir().join(format!("sb_tkey_test_{}",std::process::id()));
+        let _=std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conf=dir.join("backup_settings.conf");
+        std::fs::write(&conf,"backup_location=remote\nremote_type=webdav\nwebdav_url=https://nas.local/dav\nwebdav_remote_user=alice\nCompression_method=zstd\nuser=0\nBackup_suffix=\n").unwrap();
+        let k1=super::target_key(&conf);
+        assert!(!k1.is_empty());
+        // Different server
+        std::fs::write(&conf,"backup_location=remote\nremote_type=webdav\nwebdav_url=https://nas2.local/dav\nwebdav_remote_user=alice\nCompression_method=zstd\nuser=0\nBackup_suffix=\n").unwrap();
+        let k2=super::target_key(&conf);
+        assert_ne!(k1,k2);
+        // Different account
+        std::fs::write(&conf,"backup_location=remote\nremote_type=webdav\nwebdav_url=https://nas.local/dav\nwebdav_remote_user=bob\nCompression_method=zstd\nuser=0\nBackup_suffix=\n").unwrap();
+        let k3=super::target_key(&conf);
+        assert_ne!(k1,k3);
+        // Different backup directory/suffix
+        std::fs::write(&conf,"backup_location=remote\nremote_type=webdav\nwebdav_url=https://nas.local/dav\nwebdav_remote_user=alice\nCompression_method=zstd\nuser=0\nBackup_suffix=_work\n").unwrap();
+        let k4=super::target_key(&conf);
+        assert_ne!(k1,k4);
+        let _=std::fs::remove_dir_all(&dir);
     }
 }

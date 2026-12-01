@@ -132,7 +132,7 @@ fn attribute(file: &File, name: &[u8]) -> io::Result<Option<Vec<u8>>> {
     value.truncate(n as usize);
     Ok(Some(value))
 }
-fn preserve_stage(old: &File, stage: &File, mode: u32) -> io::Result<()> {
+pub(super) fn preserve_stage(old: &File, stage: &File, mode: u32) -> io::Result<()> {
     let m = old.metadata()?;
     if unsafe { fchown(stage.as_raw_fd(), m.uid(), m.gid()) } != 0 {
         return Err(io::Error::last_os_error());

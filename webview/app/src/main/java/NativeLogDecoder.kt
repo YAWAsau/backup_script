@@ -5,7 +5,12 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 
 /** Incremental UTF-8 and terminal escape parser; no HTML interpretation. */
-internal class NativeLogDecoder(private val log:(String,List<Run>)->Unit,private val progress:(String)->Unit,startOffset:Long=0){
+internal class NativeLogDecoder(private val log:(String,List<Run>)->Unit,private val progress:(String)->Unit,startOffset:Long=0,skipIconTail:Boolean=false){
+    private val iconPrefix="WEBUI_EVENT OVERLAY_ICON\t"
+    // The producer permits 64 KiB of Base64, plus the package name and envelope.
+    private val maxIconRecord=65536+512
+    private var iconRecord=false
+    private var discardIcon=skipIconTail
     var position:Long=startOffset;private set
     data class Run(var text:String,val color:Long,val weight:Int)
     private val decoder=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)
@@ -18,13 +23,13 @@ internal class NativeLogDecoder(private val log:(String,List<Run>)->Unit,private
     private var cr=false
     private var color=0L
     private var bold=false
-    fun reset(startOffset:Long=0){position=startOffset;decoder.reset();carry=ByteArray(0);line=StringBuilder();runs.clear();escape="";osc=false;cr=false;color=0;bold=false}
+    fun reset(startOffset:Long=0){iconRecord=false;discardIcon=false;position=startOffset;decoder.reset();carry=ByteArray(0);line=StringBuilder();runs.clear();escape="";osc=false;cr=false;color=0;bold=false}
     fun bytes(bytes:ByteArray,end:Boolean=false){
         val input=ByteBuffer.wrap(carry+bytes);val out=CharBuffer.allocate(input.remaining()+2)
         decoder.decode(input,out,end);carry=ByteArray(input.remaining()).also{input.get(it)}
         if(end)decoder.flush(out)
         out.flip();consume(out.toString())
-        if(end){flush();decoder.reset();carry=ByteArray(0)}
+        if(end){if(!iconRecord && !discardIcon)flush() else {line.setLength(0);iconRecord=false;discardIcon=false};decoder.reset();carry=ByteArray(0)}
     }
     private fun flush(){if(line.isNotBlank())log(line.toString(),runs.map{Run(it.text.toString(),it.color,it.weight)});line=StringBuilder();runs=mutableListOf()}
     private fun rgb(r:Int,g:Int,b:Int)=0xff000000L or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
@@ -39,6 +44,16 @@ internal class NativeLogDecoder(private val log:(String,List<Run>)->Unit,private
     }
     private fun consume(text:String){for(ch in text){
         position+=when{ch.isHighSurrogate()->4L;ch.isLowSurrogate()->0L;ch.code<128->1L;ch.code<2048->2L;else->3L}
+        if(discardIcon || iconRecord){
+            if(ch=='\n'){
+                // The event callback also advances the visible row's archive cursor.
+                log(if(discardIcon)iconPrefix else line.toString(),emptyList())
+                discardIcon=false;iconRecord=false;line.setLength(0);cr=false
+            }else if(!discardIcon && ch!='\r'){
+                if(line.length<maxIconRecord)line.append(ch) else {line.setLength(0);discardIcon=true}
+            }
+            continue
+        }
         if(osc){if(ch=='\u0007'||(escape=="\u001b"&&ch=='\\')){osc=false;escape=""}else escape=if(ch=='\u001b')ch.toString() else "";continue}
         if(escape.isNotEmpty()){
             escape+=ch
@@ -50,7 +65,11 @@ internal class NativeLogDecoder(private val log:(String,List<Run>)->Unit,private
         if(ch=='\n'){flush();cr=false;continue}
         if(cr){line=StringBuilder();runs=mutableListOf();cr=false}
         if(ch=='\b'){if(line.isNotEmpty())line.deleteCharAt(line.length-1);runs.lastOrNull()?.let{if(it.text.isNotEmpty())it.text.deleteCharAt(it.text.length-1);if(it.text.isEmpty())runs.removeAt(runs.lastIndex)};continue}
-        if(ch=='\t'||ch>=' '){line.append(ch);val last=runs.lastOrNull();val weight=if(bold)700 else 400;if(last!=null&&last.color==color&&last.weight==weight)last.text.append(ch) else runs.add(WorkingRun(StringBuilder().append(ch),color,weight));if(line.length>8192||runs.size>24)flush()}
+        if(ch=='\t'||ch>=' '){line.append(ch)
+            if(ch=='\t'&&line.length==iconPrefix.length&&line.startsWith(iconPrefix)){
+                iconRecord=true;runs.clear();continue
+            }
+            val last=runs.lastOrNull();val weight=if(bold)700 else 400;if(last!=null&&last.color==color&&last.weight==weight)last.text.append(ch) else runs.add(WorkingRun(StringBuilder().append(ch),color,weight));if(line.length>8192||runs.size>24)flush()}
     }}
 }
 

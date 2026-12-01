@@ -1,0 +1,34 @@
+Official Cargo cache policy (Windows)
+
+Run rust/build.ps1 for full Android release + test compilation.
+Run rust/cargo.ps1 check --locked --offline --target aarch64-linux-android for development.
+From other Cargo.toml directories, run cargo-managed.ps1 <cargo arguments>.
+Manual cleanup: python rust/cache.py --gc
+
+Managed root: %LOCALAPPDATA%/SpeedBackup/CargoCache
+Budget: 20 GiB TOTAL across marked project caches, not per project.
+Retention: 7 days since last managed invocation.
+Cleanup runs before and after managed invocations, under a shared exclusive lease.
+Expired caches and then oldest caches are removed. A single oversized cache can also be removed after the build.
+-Clean reuses the same project cache name after cleaning it, rather than allocating a new GUID directory.
+Validated staging directories are removed after the native process exits. Final published binaries remain outside the cache.
+New managed native out-history snapshots retain only the newest three; unmarked old backups are not removed.
+All managed builds are serialized to protect caches during compilation and publication.
+Only marked project directories under the managed root may be removed; reparse points and unmarked directories are refused/preserved.
+If other Rust processes are active, cleanup is deferred. An in-progress build can temporarily exceed the budget.
+This is a retention limit at managed invocation boundaries, NOT an operating-system disk quota or a daily scheduled task.
+No automatic cleanup occurs while no managed command runs. Use --gc to request a sweep.
+Interrupted builds may leave data until the next invocation; existing Rust processes cause cleanup to be deferred.
+
+Local rust/.cargo/config.toml and the installed user ~/.cargo/config.toml reduce dev/test debug information to line-tables-only and disable incremental compilation.
+Release settings are unchanged. The tradeoff is less variable-level debugging and potentially slower edit/recompile cycles.
+The user-global config affects ordinary Cargo invocations as well; capacity/age control ONLY applies to the managed entry points.
+Direct cargo, other scripts with custom CARGO_TARGET_DIR, CI/WSL/other accounts and old extracted source ZIPs are not automatically managed.
+No cargo.exe replacement, Cargo fork, global target-dir redirect, registry cleanup, or TEMP-wide deletion is installed.
+Official Cargo is resolved by rustup which cargo in the selected project, preserving toolchain overrides.
+
+The installed Battery Observer and Mount Windows wrappers use the shared manager in the retained SpeedBackup source directory.
+Keep the complete retention directory layout when using those wrappers.
+Existing release APKs, ZIPs and signing keys are not rebuilt or changed by this maintenance update.
+
+An activity marker protects orphan child builds after the outer manager exits. An ambiguous interrupted launch fails closed until inspected; Ctrl+C keeps the lease until the child finishes.

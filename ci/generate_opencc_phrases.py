@@ -89,7 +89,7 @@ def main():
         fields += '    static final int[] ' + prefix + '_SEGMENT = ' + row(segmentation) + ';\n'
         fields += '    static final int[][] ' + prefix + '_CHAIN = ' + matrix(chain) + ';\n'
     packed = base64.b64encode(zlib.compress(binary, 9)).decode('ascii')
-    target = ROOT / 'dex/app/src/main/java/com/xayah/dex/OpenCcPhraseData.java'
+    target = ROOT / 'webview/app/src/main/java/com/xayah/dex/OpenCcPhraseData.java'
     # Keep a valid existing stream even if the host's zlib encodes it differently.
     # The semantic comparison is against the complete uncompressed trie.
     if target.exists():
@@ -110,10 +110,29 @@ final class OpenCcPhraseData {
     source = source.replace('    static final String[] CHUNKS', fields + '    static final String[] CHUNKS')
     source += ''.join('        "' + chunk + '",\n' for chunk in chunks)
     source += '    };\n}\n'
+    rust_bin = ROOT / 'rust/src/opencc_phrases.zlib'
+    rust_tables = ROOT / 'rust/src/opencc_tables.rs'
+    compressed_bytes = base64.b64decode(packed)
+    def rust_row(values):
+        return '&[' + ', '.join(map(str, values)) + ']'
+    def rust_matrix(values):
+        return '&[' + ', '.join(rust_row(v) for v in values) + ']'
+    rust_src = '// Generated from pinned Apache-2.0 OpenCC dictionaries. Do not edit by hand.\n'
+    rust_src += f'pub const UNCOMPRESSED_BYTES: usize = {len(binary)};\n'
+    for name, (normalization, segmentation, chain) in profiles.items():
+        prefix = name.upper()
+        rust_src += f'pub const {prefix}_NORMALIZE: &[&[usize]] = {rust_matrix(normalization)};\n'
+        rust_src += f'pub const {prefix}_SEGMENT: &[usize] = {rust_row(segmentation)};\n'
+        rust_src += f'pub const {prefix}_CHAIN: &[&[usize]] = {rust_matrix(chain)};\n'
     if '--check' in sys.argv:
         assert target.read_bytes() == source.encode('utf-8'), 'Stale OpenCC phrase data'
+        assert rust_tables.read_bytes() == rust_src.encode('utf-8'), 'Stale Rust OpenCC tables'
+        assert rust_bin.exists() and zlib.decompress(rust_bin.read_bytes()) == binary, 'Stale Rust OpenCC binary'
     else:
         target.write_text(source, encoding='utf-8', newline='\n')
+        rust_tables.write_text(rust_src, encoding='utf-8', newline='\n')
+        if not (rust_bin.exists() and zlib.decompress(rust_bin.read_bytes()) == binary):
+            rust_bin.write_bytes(compressed_bytes)
     print(f'OpenCC s2twp/tw2sp: {len(dictionaries)} tries, raw={len(binary)}, base64={len(packed)} bytes')
 
 

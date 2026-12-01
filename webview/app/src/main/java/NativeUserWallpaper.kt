@@ -255,7 +255,7 @@ internal object NativeUserWallpaper {
         if(NativeUserWallpaper.bitmap!=null){
             for((key,label,value) in listOf(Triple("transparency",NativeLanguage.text(context,"壁紙透明度"),NativeUserWallpaper.transparency),Triple("blur",NativeLanguage.text(context,"壁紙模糊度"),NativeUserWallpaper.blur),Triple("dim",if(wallpaperText.red>.5f)NativeLanguage.text(context,"壁紙壓暗") else NativeLanguage.text(context,"壁紙提亮"),NativeUserWallpaper.dim))){
                 CompositionLocalProvider(LocalNativeSettingIcon provides when(key){"transparency"->"glass-transparency";"blur"->"glass-blur";else->"glass-light"}) {
-                Column(Modifier.padding(horizontal=if(LocalNativeMaterial.current)16.dp else 0.dp)) {
+                Column(Modifier.padding(horizontal=if(LocalNativeMaterial.current)16.dp else 0.dp,vertical=if(LocalNativeMaterial.current)8.dp else 0.dp)) {
                     val summary=when(key){"transparency"->"調整壁紙與預設背景的混合比例。";"blur"->"柔化壁紙細節，讓前方文字更容易閱讀。";else->if(wallpaperText.red>.5f)"降低壁紙亮度，提升淺色文字的對比。" else "提高壁紙亮度，提升深色文字的對比。"}
                     NativeSliderLabel(label,"$value%",style.copy(color=text.copy(alpha=if(NativeUserWallpaper.enabled)1f else .4f)),NativeLanguage.text(context,summary))
                     NativeMiuixSlider(label,value.toFloat(),enabled&&NativeUserWallpaper.enabled&&!NativeUserWallpaper.busy,NativeUserWallpaper.enabled&&!NativeUserWallpaper.busy,accent,{NativeUserWallpaper.adjust(context,key,it.toInt())},{},{NativeUserWallpaper.commit(context)})

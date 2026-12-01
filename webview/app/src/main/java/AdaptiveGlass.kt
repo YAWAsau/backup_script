@@ -89,7 +89,8 @@ private val adaptiveCache=object:LinkedHashMap<String,Float>(64,.75f,true){
 
 @Composable internal fun rememberAdaptiveGlass(light:Boolean,identity:String):AdaptiveGlass {
     val controls=GlassMaterial.LocalControls.current
-    val active=GlassMaterial.LocalActive.current
+    // API 33+ adapts in the shader and never performs the gated CPU readback.
+    val active=!isRuntimeShaderSupported()&&GlassMaterial.LocalActive.current
     val reduced=GlassMaterial.LocalReducedMotion.current
     val layer=rememberGraphicsLayer()
     val config=androidx.compose.ui.platform.LocalConfiguration.current

@@ -83,13 +83,12 @@ def dex_strings(data):
         yield "".join(chars)
 
 
-def verify_dex_apk(path, expected):
+def verify_dex_signer(path, expected):
     require(isinstance(expected, str)
             and re.fullmatch(r"[0-9a-f]{64}", expected),
-            "Invalid expected APK_SHA")
+            "Invalid expected certificate digest")
     # Consume every entry so malformed entries cannot be hidden after a match.
     found = False
     for value in dex_strings(path.read_bytes()):
         found |= value == expected
-    require(found, f"{path}: compiled DEX APK_SHA differs from embedded APK; "
-            "build APK, then Dex, then Rust")
+    require(found, f"{path}: compiled DEX is missing the host certificate digest")

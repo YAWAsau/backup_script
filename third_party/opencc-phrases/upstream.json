@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/BYVoid/OpenCC",
-  "commit": "fae2a0a911c30764e669a7d8b0591cd8e852934a",
+  "commit": "5dc4bf3d06d413a4e0e3325ff9009826ba159334",
   "license": "Apache-2.0",
   "files": {
     "CJK_Compatibility_Ideographs.txt": "e9623acec48d384f99d37d2760bd14a00b6d0cddad7707290dbb0b8c97a2904a",
@@ -12,7 +12,7 @@
     "scripts/generate_st_phrases_from_regional_phrases.py": "94b214bec33ae0034e303a2d009f690649962c133ef39411999f2ce271fa9b32",
     "scripts/reverse.py": "2f1cdfff49f3af85e9f1f88fa92be936b21e83ac3ec72d0ffca214b49630bec9",
     "STCharacters.txt": "a0ca1601c70648cf48b33c3c6210ccbecc5c7eead4b4c3daf76587ba2c03582b",
-    "STPhrases.txt": "24d23700f4f3d1860b899aa90896dcc7ec56c535a0b3a246bbf5a7048c7bdeb8",
+    "STPhrases.txt": "68888fedc9d7e62a9f43baf2a3cb969059cdc83bc64f57fd334284d304b064a1",
     "STPhrases_GeneratedFromRegionalPhrases.txt": "3bb87c6d0f9f9454a8559f221309a56bbe212dcad2b6c72f198b8480d1bbb606",
     "t2s.json": "96fe5cc374a80ccc49e3370006cce3aefe4af955868ae0b14fb3079ec695be4f",
     "TSCharacters.txt": "9ff46a7d30e5765375eb13d33f2b03a34d298913caf2b120380679f33ae1642d",

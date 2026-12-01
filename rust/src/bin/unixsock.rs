@@ -409,6 +409,10 @@ fn copy_fd_to_stdout<R: Read, W: Write>(
 }
 
 fn connect_unix_socket(path: &str) -> io::Result<UnixStream> {
+    connect_unix_socket_timeout(path, None)
+}
+
+fn connect_unix_socket_timeout(path: &str, timeout: Option<std::time::Duration>) -> io::Result<UnixStream> {
     if !path.starts_with('/') {
         return Err(io::Error::from_raw_os_error(22));
     }
@@ -420,6 +424,8 @@ fn connect_unix_socket(path: &str) -> io::Result<UnixStream> {
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    if let Some(timeout) = timeout { stream.set_write_timeout(Some(timeout))?; }
     let mut addr = SockAddrUn {
         sun_family: AF_UNIX as u16,
         sun_path: [0; UNIX_SUN_PATH_MAX],
@@ -438,12 +444,9 @@ fn connect_unix_socket(path: &str) -> io::Result<UnixStream> {
     } != 0
     {
         let e = io::Error::last_os_error();
-        unsafe {
-            close(fd);
-        }
         return Err(e);
     }
-    Ok(unsafe { UnixStream::from_raw_fd(fd) })
+    Ok(stream)
 }
 
 
@@ -607,7 +610,7 @@ fn relay_response(
 }
 
 const ROOT_BODY_MAX: u64 = 64 * 1024 * 1024;
-const ROOT_CAPABILITIES: &str = "unixsock.stream_relay.v1 unixsock.plain_response_eof.v1 unixsock.root_request_framing.v1 unixsock.root_request_snapshot.v1";
+const ROOT_CAPABILITIES: &str = "unixsock.stream_relay.v1 unixsock.plain_response_eof.v1 unixsock.root_request_framing.v1 unixsock.root_request_snapshot.v1 unixsock.install_verification_bounded.v1";
 
 fn root_request_header(
     namespace: &str,
@@ -857,6 +860,61 @@ fn dav_precheck(path: &str) -> i32 {
     }
 }
 
+// A short root API call uses one process and a complete framed receipt. No
+// shell timeout/watcher, temporary status files, polling or automatic replay.
+struct DeadlineReader {
+    conn: UnixStream,
+    deadline: std::time::Instant,
+}
+impl Read for DeadlineReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() { return Err(io::ErrorKind::TimedOut.into()); }
+        self.conn.set_read_timeout(Some(left))?;
+        self.conn.read(out)
+    }
+}
+
+fn verification_reply(conn: UnixStream, deadline: std::time::Instant) -> Result<(i32, Vec<u8>), i32> {
+    let mut reader = BufReader::new(DeadlineReader { conn, deadline });
+    let header = read_header_line(&mut reader).map_err(|_| 74)?;
+    let header = std::str::from_utf8(&header).map_err(|_| 74)?;
+    let fields: Vec<_> = header.split(' ').collect();
+    if fields.len() != 3 || fields[0] != "RESULT" { return Err(74); }
+    let code: i32 = fields[1].parse().map_err(|_| 74)?;
+    if !matches!((code, fields[2]), (0,"OK") | (2,"BAD_REQUEST" | "ROOT_REQUIRED")
+        | (69,"UNAVAILABLE") | (74,"UNKNOWN") | (75,"BUSY")) { return Err(74); }
+    let length = read_header_line(&mut reader).map_err(|_| 74)?;
+    let length = parse_body_mode_bytes(&length).filter(|n| (0..=2048).contains(n)).ok_or(74)? as usize;
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(|_| 74)?;
+    let mut extra = [0u8; 1];
+    if reader.read(&mut extra).map_err(|_| 74)? != 0 { return Err(74); }
+    Ok((code, body))
+}
+
+fn install_verification(path: &str, args: &[String]) -> i32 {
+    let request = match root_args_request("hiddenapi", "installVerification", args) {
+        Ok(request) if request.len() <= 2200 => request,
+        _ => return 2,
+    };
+    let timeout = std::time::Duration::from_secs(6);
+    let deadline = std::time::Instant::now() + timeout;
+    let mut conn = match connect_unix_socket_timeout(path, Some(timeout)) {
+        Ok(conn) => conn,
+        Err(_) => return 69, // No request submitted.
+    };
+    unsafe { signal(SIGPIPE, SIG_IGN); }
+    if conn.write_all(&request).is_err() || conn.shutdown(Shutdown::Write).is_err() { return 74; }
+    match verification_reply(conn, deadline) {
+        Ok((code, body)) => {
+            if io::stdout().write_all(&body).is_err() { return 74; }
+            code
+        }
+        Err(code) => code,
+    }
+}
+
 pub(crate) fn run() {
     let args: Vec<String> = match crate::multicall::args_os()
         .map(|s| s.into_string())
@@ -881,7 +939,9 @@ pub(crate) fn run() {
         std::process::exit(2);
     }
 
-    let rc = if args[1] == "webdav-env-unix" {
+    let rc = if args[1] == "install-verification-unix" && args.len() >= 4 {
+        install_verification(&args[2], &args[3..])
+    } else if args[1] == "webdav-env-unix" {
         let at = 3;
         // Header bytes never enter argv or logs, and may be non-UTF-8 just as
         // the old Shell pipe permitted. environ is restricted to the owner.
@@ -975,6 +1035,41 @@ mod root_args_tests {
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
+    #[test]
+    fn verification_receipt_requires_complete_bounded_result() {
+        for (bytes, expected) in [
+            (&b"RESULT 0 OK\n2\n0\n"[..], Ok((0, b"0\n".to_vec()))),
+            (&b"RESULT 69 UNAVAILABLE\n0\n"[..], Ok((69, vec![]))),
+            (&b"RESULT 74 UNKNOWN\n0\n"[..], Ok((74, vec![]))),
+            (&b"RESULT 0 OK\n2\nx"[..], Err(74)),
+            (&b"RESULT 0 OK\n0\nextra"[..], Err(74)),
+            (&b"RESULT 0 OK\n2049\n"[..], Err(74)),
+            (&b"RESULT 0 OK\n-1\n"[..], Err(74)),
+            (&b"RESULT 0 FAIL\n0\n"[..], Err(74)),
+            (&b"RESULT 999 OK\n0\n"[..], Err(74)),
+        ] {
+            let (client, mut server) = UnixStream::pair().unwrap();
+            server.write_all(bytes).unwrap();
+            drop(server);
+            assert_eq!(verification_reply(client, std::time::Instant::now() + std::time::Duration::from_secs(1)), expected);
+        }
+    }
+
+    #[test]
+    fn verification_deadline_is_absolute_for_trickled_response() {
+        let (client, mut server) = UnixStream::pair().unwrap();
+        let writer = std::thread::spawn(move || {
+            for byte in b"RESULT 0 OK\n0\n" {
+                if server.write_all(&[*byte]).is_err() { break; }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+        });
+        let start = std::time::Instant::now();
+        assert_eq!(verification_reply(client, start + std::time::Duration::from_millis(60)), Err(74));
+        assert!(start.elapsed() < std::time::Duration::from_millis(500));
+        writer.join().unwrap();
+    }
+
     #[test]
     fn byte_framing_matches_shell_printf() {
         let args = vec![

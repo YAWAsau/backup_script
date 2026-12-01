@@ -44,27 +44,36 @@ final class BackupGuardRelease {
             }
             if (cgroup != 0) {
                 try {
+                    // Backup releases restore the exact baseline of every owned resource. A PID
+                    // frozen by Android before backup can correctly remain frozen after release.
+                    boolean restoreScope = CgroupFreezeUtil.isRestoreAppScope(cgroup, user, pkg);
                     String r = CgroupFreezeUtil.stop(cgroup, user, pkg); out.append(r);
                     cgroupOk = restored(r, "cgroup-stop", cgroup);
                     String w = wchan == 0 ? "" : ProcessObserverUtil.wchanStatus(user, pkg, "thawed"); out.append(w);
-                    for (int i = 0; i < corrective && wchanMismatch(w); i++) {
+                    for (int i = 0; restoreScope && i < corrective && wchanMismatch(w); i++) {
                         out.append(CgroupFreezeUtil.correctiveThawPackage(user, pkg, thawTimeout));
                         w = ProcessObserverUtil.wchanStatus(user, pkg, "thawed"); out.append(w);
                     }
                     if (!cgroupOk) {
-                        r = CgroupFreezeUtil.restorePersistedPackage(user, pkg, "local-read-release"); out.append(r);
-                        cgroupOk = restored(r, "cgroup-restore-package", -1);
+                        if (restoreScope) {
+                            r = CgroupFreezeUtil.restorePersistedPackage(user, pkg, "local-read-release");
+                            cgroupOk = restored(r, "cgroup-restore-package", -1);
+                        } else {
+                            r = CgroupFreezeUtil.stop(cgroup, user, pkg);
+                            cgroupOk = restored(r, "cgroup-stop", cgroup);
+                        }
+                        out.append(r);
                         if (cgroupOk && wchan != 0) {
                             w = ProcessObserverUtil.wchanStatus(user, pkg, "thawed"); out.append(w);
                         }
                     }
-                    // Only the final sample gates release: an earlier mismatch may have
-                    // recovered, but successful stop/restore cannot override a remaining mismatch.
-                    if (wchanMismatch(w)) {
+                    // Restore jobs expect the package to run after releasing the guard.
+                    if (restoreScope && wchanMismatch(w)) {
                         cgroupOk = false;
                         out.append("GUARD_RELEASE_WCHAN_MISMATCH_RETAINED\n");
                     }
-                    if (w.contains("PROCESS_OBSERVER_WCHAN_ERROR")) cgroupOk = false;
+                    if (restoreScope && w.contains("PROCESS_OBSERVER_WCHAN_ERROR")) cgroupOk = false;
+                    if (!restoreScope && cgroupOk) out.append("GUARD_RELEASE_VERIFIED_BASELINE token=").append(cgroup).append('\n');
                 } catch (Throwable e) { cgroupOk = false; out.append("GUARD_CGROUP_EXCEPTION\n"); }
             }
             last = timing(out, "cgroup", last);

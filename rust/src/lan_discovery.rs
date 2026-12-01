@@ -159,11 +159,17 @@ fn discover(run:&Arc<Run>,rx:mpsc::Receiver<Event>,smb:bool,mdns:bool,mut emit:i
             Ok(Event::Service(ServiceEvent::ServiceResolved(info)))=>{
                 if results.len()>=128&&!results.contains_key(&info.fullname){continue;}
                 let protocol=match info.ty_domain.to_ascii_lowercase().as_str(){"_webdav._tcp.local."=>"http","_webdavs._tcp.local."=>"https","_smb._tcp.local."=>"smb",_=>continue};
-                let name=if stable_id(info.get_property_val_str("product"),info.get_property_val_str("id")).is_some(){"SpeedBackup Server".to_owned()}else{info.fullname.strip_suffix(&info.ty_domain).unwrap_or(&info.fullname).trim_end_matches('.').chars().filter(|c|!c.is_control()).take(100).collect::<String>()};
+                // mdns-sd 0.22 escapes individual DNS labels. Keep the wire name as
+                // the removal key, but retain the pre-upgrade persisted service identity.
+                let instance=mdns_sd::instance_name_unescaped(&info.fullname);
+                let service=format!("{instance}.{}",info.ty_domain);
+                let name=if stable_id(info.get_property_val_str("product"),info.get_property_val_str("id")).is_some(){
+                    "SpeedBackup Server".to_owned()
+                }else{instance.chars().filter(|c|!c.is_control()).take(100).collect::<String>()};
                 let path=info.get_property_val_str("path").unwrap_or("/");
                 let rows=info.addresses.iter().take(16).filter_map(|address|{
                     let ip=address.to_ip_addr();let url=endpoint_url(protocol,ip,info.port,path)?;
-                    Some(json!({"name":name,"type":if protocol=="smb"{"SMB"}else{"WebDAV"},"address":ip.to_string(),"url":url,"identity":if protocol=="smb" {String::new()} else {webdav_identity(protocol,&info.fullname,&info.host,info.get_property_val_str("product"),info.get_property_val_str("id"))}}))
+                    Some(json!({"name":name,"type":if protocol=="smb"{"SMB"}else{"WebDAV"},"address":ip.to_string(),"url":url,"identity":if protocol=="smb" {String::new()} else {webdav_identity(protocol,&service,&info.host,info.get_property_val_str("product"),info.get_property_val_str("id"))}}))
                 }).collect();
                 results.insert(info.fullname,rows);
             }
@@ -509,14 +515,23 @@ mod tests {
         let ip=if_addrs::get_if_addrs().unwrap().into_iter().find_map(|i|match i.addr{if_addrs::IfAddr::V4(v) if v.ip.is_private()=>Some(v.ip),_=>None}).unwrap();
         let listener=std::net::TcpListener::bind((ip,0)).unwrap();let port=listener.local_addr().unwrap().port();
         let publisher=Daemon(ServiceDaemon::new().unwrap());
-        let info=mdns_sd::ServiceInfo::new("_webdav._tcp.local.","SB1105-Device-Test","sb1105-device-test.local.",IpAddr::V4(ip),port,[("path","/published/")].as_slice()).unwrap();
+        let info=mdns_sd::ServiceInfo::new("_webdav._tcp.local.","SB1105.Device-Test","sb1105-device-test.local.",IpAddr::V4(ip),port,[("path","/published/")].as_slice()).unwrap();
         publisher.0.register(info).unwrap();
-        let identity=json!({"service":"SB1105-Device-Test._webdav._tcp.local.","hostname":"sb1105-device-test.local.","scheme":"http"}).to_string();
+        let identity=json!({"service":"SB1105.Device-Test._webdav._tcp.local.","hostname":"sb1105-device-test.local.","scheme":"http"}).to_string();
         let original=format!("http://192.0.2.1:{port}/private/a%20b/");
-        let start=Instant::now();let next=resolve(&identity,&original).unwrap();
+        // The broker spawns current_exe. A Rust test runner cannot dispatch the
+        // speedscan applet, so exercise the installed release binary as a client.
+        let binary=std::env::current_exe().unwrap().with_file_name("speednative");
+        let track=|url:&str|{
+            let output=std::process::Command::new(&binary)
+                .args(["speedscan","remote-resolve",&identity,url]).output().unwrap();
+            assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        let start=Instant::now();let next=track(&original);
         assert_eq!(next,format!("http://{ip}:{port}/private/a%20b/"));
         eprintln!("webdav live changed address {:?}",start.elapsed());
-        assert_eq!(resolve(&identity,&next).unwrap(),next);
+        assert_eq!(track(&next),next);
     }
 
 }

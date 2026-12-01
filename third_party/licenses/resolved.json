@@ -1,11 +1,11 @@
 {
   "sourceInputs": {
-    "webview/app/build.gradle.kts": "2ffd67447ef416af499d254ca625abc4427e1de719a132347e4a4185e2e1b089",
-    "dex/app/build.gradle.kts": "242fc6ce3bbd98551d5d53a67a32049e68422ae3d49db6d6f87bdba8b43a285e",
+    "webview/app/build.gradle.kts": "03ef7d6c9e28a8472af46d396a3426e723b221a4cac9b7ba7698f2423a65930b",
+    "dex/app/build.gradle.kts": "cc9d1191675b5dfcea5211f7f82d8e20878ac3fd7632d2553445b8e28f9f4299",
     "dex/hiddenapi/build.gradle.kts": "b9a7deb0012a6652129216e7be999b655e9ea72e4f14d1f548d5ca76859c05b9",
-    "dex/gradle/libs.versions.toml": "2a4df85523958673f07f5de108e44abf382466dcf20829bfccc38b3ac6917eb0",
-    "rust/Cargo.toml": "04300327b144f79534d02f2d41c7d2365d7c0d21cc81ee031fbae17c7530fc9b",
-    "rust/Cargo.lock": "090332d757cb2ea8370d11a2e495b6f7cc00efd29ad3eb20bf0f737c77a59538"
+    "dex/gradle/libs.versions.toml": "fecdc1f27f05f36be17036ab1e15dc6e4f63c4e7c0804a203d90fd994cc733fb",
+    "rust/Cargo.toml": "95fd54f9a5d4ed2e12eaeb8f6792f090124f23323e3c7d53afd6cc3dd42b0b1c",
+    "rust/Cargo.lock": "81b5a1045d221ca393e3e1e269bae5cd9a880887a498c651fac4cd2f37dbad05"
   },
   "entries": [
     {
@@ -167,186 +167,186 @@
       "coordinate": "androidx.collection:collection:1.7.0"
     },
     {
-      "id": "androidx.compose.animation:animation-android:1.12.1",
+      "id": "androidx.compose.animation:animation-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Animation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.14.0-SNAPSHOT",
       "description": "Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.animation:animation-android:1.12.1"
+      "coordinate": "androidx.compose.animation:animation-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.animation:animation-core-android:1.12.1",
+      "id": "androidx.compose.animation:animation-core-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Animation Core",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.14.0-SNAPSHOT",
       "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.animation:animation-core-android:1.12.1"
+      "coordinate": "androidx.compose.animation:animation-core-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.animation:animation-core:1.12.1",
+      "id": "androidx.compose.animation:animation-core:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Animation Core",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.14.0-SNAPSHOT",
       "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.animation:animation-core:1.12.1"
+      "coordinate": "androidx.compose.animation:animation-core:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.animation:animation:1.12.1",
+      "id": "androidx.compose.animation:animation:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Animation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-animation#1.14.0-SNAPSHOT",
       "description": "Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.animation:animation:1.12.1"
+      "coordinate": "androidx.compose.animation:animation:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.foundation:foundation-android:1.12.1",
+      "id": "androidx.compose.foundation:foundation-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Foundation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.14.0-SNAPSHOT",
       "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.foundation:foundation-android:1.12.1"
+      "coordinate": "androidx.compose.foundation:foundation-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.foundation:foundation-layout-android:1.12.1",
+      "id": "androidx.compose.foundation:foundation-layout-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Layouts",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.14.0-SNAPSHOT",
       "description": "Compose layout implementations",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.foundation:foundation-layout-android:1.12.1"
+      "coordinate": "androidx.compose.foundation:foundation-layout-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.foundation:foundation-layout:1.12.1",
+      "id": "androidx.compose.foundation:foundation-layout:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Layouts",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.14.0-SNAPSHOT",
       "description": "Compose layout implementations",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.foundation:foundation-layout:1.12.1"
+      "coordinate": "androidx.compose.foundation:foundation-layout:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.foundation:foundation:1.12.1",
+      "id": "androidx.compose.foundation:foundation:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Foundation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-foundation#1.14.0-SNAPSHOT",
       "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.foundation:foundation:1.12.1"
+      "coordinate": "androidx.compose.foundation:foundation:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3-android:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3-android:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material3 Components",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Compose Material You Design Components library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3-android:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3-android:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3-ripple-android:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3-ripple-android:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material3 Ripple",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Building block APIs to build ripples that follow a Material 3 specification.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3-ripple-android:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3-ripple-android:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3-ripple:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3-ripple:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material3 Ripple",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Building block APIs to build ripples that follow a Material 3 specification.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3-ripple:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3-ripple:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3-window-size-class-android:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3-window-size-class-android:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material 3 Window Size Class",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Provides window size classes for building responsive UIs",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3-window-size-class-android:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3-window-size-class-android:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3-window-size-class:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3-window-size-class:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material 3 Window Size Class",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Provides window size classes for building responsive UIs",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3-window-size-class:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3-window-size-class:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.material3:material3:1.5.0-rc01",
+      "id": "androidx.compose.material3:material3:1.6.0-SNAPSHOT",
       "name": "AndroidX Compose Material3 Components",
       "author": "The Android Open Source Project",
-      "version": "1.5.0-rc01",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0-rc01",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material3#1.6.0-SNAPSHOT",
       "description": "Compose Material You Design Components library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material3:material3:1.5.0-rc01"
+      "coordinate": "androidx.compose.material3:material3:1.6.0-SNAPSHOT"
     },
     {
       "id": "androidx.compose.material:material-icons-core-android:1.7.8",
@@ -401,290 +401,290 @@
       "coordinate": "androidx.compose.material:material-icons-extended:1.7.8"
     },
     {
-      "id": "androidx.compose.material:material-ripple-android:1.12.0",
+      "id": "androidx.compose.material:material-ripple-android:1.13.0-alpha03",
       "name": "AndroidX Compose Material Ripple",
       "author": "The Android Open Source Project",
-      "version": "1.12.0",
+      "version": "1.13.0-alpha03",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.12.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0-alpha03",
       "description": "Material ripple used to build interactive components",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material:material-ripple-android:1.12.0"
+      "coordinate": "androidx.compose.material:material-ripple-android:1.13.0-alpha03"
     },
     {
-      "id": "androidx.compose.material:material-ripple:1.12.0",
+      "id": "androidx.compose.material:material-ripple:1.13.0-alpha03",
       "name": "AndroidX Compose Material Ripple",
       "author": "The Android Open Source Project",
-      "version": "1.12.0",
+      "version": "1.13.0-alpha03",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.12.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0-alpha03",
       "description": "Material ripple used to build interactive components",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.material:material-ripple:1.12.0"
+      "coordinate": "androidx.compose.material:material-ripple:1.13.0-alpha03"
     },
     {
-      "id": "androidx.compose.runtime:runtime-android:1.12.1",
+      "id": "androidx.compose.runtime:runtime-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-android:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-annotation-android:1.12.1",
+      "id": "androidx.compose.runtime:runtime-annotation-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime Annotation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Provides Compose-specific annotations used by the compiler and tooling",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-annotation-android:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-annotation-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-annotation:1.12.1",
+      "id": "androidx.compose.runtime:runtime-annotation:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime Annotation",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Provides Compose-specific annotations used by the compiler and tooling",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-annotation:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-annotation:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-retain-android:1.12.1",
+      "id": "androidx.compose.runtime:runtime-retain-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime Retain",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Preserve state in composable methods across configuration changes and other transient content destruction scenarios",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-retain-android:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-retain-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-retain:1.12.1",
+      "id": "androidx.compose.runtime:runtime-retain:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime Retain",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Preserve state in composable methods across configuration changes and other transient content destruction scenarios",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-retain:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-retain:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-saveable-android:1.12.1",
+      "id": "androidx.compose.runtime:runtime-saveable-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Saveable",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Compose components that allow saving and restoring the local ui state",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-saveable-android:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-saveable-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime-saveable:1.12.1",
+      "id": "androidx.compose.runtime:runtime-saveable:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Saveable",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Compose components that allow saving and restoring the local ui state",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime-saveable:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime-saveable:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.runtime:runtime:1.12.1",
+      "id": "androidx.compose.runtime:runtime:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Runtime",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-runtime#1.14.0-SNAPSHOT",
       "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.runtime:runtime:1.12.1"
+      "coordinate": "androidx.compose.runtime:runtime:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-android:1.12.1",
+      "id": "androidx.compose.ui:ui-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose UI",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-geometry-android:1.12.1",
+      "id": "androidx.compose.ui:ui-geometry-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Geometry",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose classes related to dimensions without units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-geometry-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-geometry-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-geometry:1.12.1",
+      "id": "androidx.compose.ui:ui-geometry:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Geometry",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose classes related to dimensions without units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-geometry:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-geometry:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-graphics-android:1.12.1",
+      "id": "androidx.compose.ui:ui-graphics-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Graphics",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose graphics",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-graphics-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-graphics-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-graphics:1.12.1",
+      "id": "androidx.compose.ui:ui-graphics:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Graphics",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose graphics",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-graphics:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-graphics:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-text-android:1.12.1",
+      "id": "androidx.compose.ui:ui-text-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose UI Text",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose Text primitives and utilities",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-text-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-text-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-text:1.12.1",
+      "id": "androidx.compose.ui:ui-text:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose UI Text",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose Text primitives and utilities",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-text:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-text:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-unit-android:1.12.1",
+      "id": "androidx.compose.ui:ui-unit-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Unit",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose classes for simple units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-unit-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-unit-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-unit:1.12.1",
+      "id": "androidx.compose.ui:ui-unit:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Unit",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose classes for simple units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-unit:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-unit:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-util-android:1.12.1",
+      "id": "androidx.compose.ui:ui-util-android:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Util",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Internal Compose utilities used by other modules",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-util-android:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-util-android:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui-util:1.12.1",
+      "id": "androidx.compose.ui:ui-util:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose Util",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Internal Compose utilities used by other modules",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui-util:1.12.1"
+      "coordinate": "androidx.compose.ui:ui-util:1.14.0-SNAPSHOT"
     },
     {
-      "id": "androidx.compose.ui:ui:1.12.1",
+      "id": "androidx.compose.ui:ui:1.14.0-SNAPSHOT",
       "name": "AndroidX Compose UI",
       "author": "The Android Open Source Project",
-      "version": "1.12.1",
+      "version": "1.14.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.12.1",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-ui#1.14.0-SNAPSHOT",
       "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.compose.ui:ui:1.12.1"
+      "coordinate": "androidx.compose.ui:ui:1.14.0-SNAPSHOT"
     },
     {
       "id": "androidx.concurrent:concurrent-futures:1.3.0",
@@ -708,9 +708,22 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
       "description": "Kotlin extensions for 'core' artifact",
       "components": [
-        "APK／WebUI"
+        "APK／WebUI（編譯時）"
       ],
       "coordinate": "androidx.core:core-ktx:1.19.1"
+    },
+    {
+      "id": "androidx.core:core-ktx:1.20.0-SNAPSHOT",
+      "name": "AndroidX Core Kotlin Extensions",
+      "author": "The Android Open Source Project",
+      "version": "1.20.0-SNAPSHOT",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0-SNAPSHOT",
+      "description": "Kotlin extensions for 'core' artifact",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "androidx.core:core-ktx:1.20.0-SNAPSHOT"
     },
     {
       "id": "androidx.core:core-viewtree:1.0.0",
@@ -734,9 +747,22 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
       "description": "Provides backward-compatible implementations of Android platform APIs and features.",
       "components": [
-        "APK／WebUI"
+        "APK／WebUI（編譯時）"
       ],
       "coordinate": "androidx.core:core:1.19.1"
+    },
+    {
+      "id": "androidx.core:core:1.20.0-SNAPSHOT",
+      "name": "AndroidX Core",
+      "author": "The Android Open Source Project",
+      "version": "1.20.0-SNAPSHOT",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0-SNAPSHOT",
+      "description": "Provides backward-compatible implementations of Android platform APIs and features.",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "androidx.core:core:1.20.0-SNAPSHOT"
     },
     {
       "id": "androidx.customview:customview-poolingcontainer:1.1.0",
@@ -778,19 +804,6 @@
       "coordinate": "androidx.graphics:graphics-path:1.1.0"
     },
     {
-      "id": "androidx.graphics:graphics-shapes-android:1.0.1",
-      "name": "AndroidX Graphics Shapes",
-      "author": "The Android Open Source Project",
-      "version": "1.0.1",
-      "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/graphics#1.0.1",
-      "description": "create and render rounded polygonal shapes",
-      "components": [
-        "APK／WebUI（編譯時）"
-      ],
-      "coordinate": "androidx.graphics:graphics-shapes-android:1.0.1"
-    },
-    {
       "id": "androidx.graphics:graphics-shapes-android:1.1.0",
       "name": "AndroidX Graphics Shapes",
       "author": "The Android Open Source Project",
@@ -802,19 +815,6 @@
         "APK／WebUI"
       ],
       "coordinate": "androidx.graphics:graphics-shapes-android:1.1.0"
-    },
-    {
-      "id": "androidx.graphics:graphics-shapes:1.0.1",
-      "name": "AndroidX Graphics Shapes",
-      "author": "The Android Open Source Project",
-      "version": "1.0.1",
-      "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/graphics#1.0.1",
-      "description": "create and render rounded polygonal shapes",
-      "components": [
-        "APK／WebUI（編譯時）"
-      ],
-      "coordinate": "androidx.graphics:graphics-shapes:1.0.1"
     },
     {
       "id": "androidx.graphics:graphics-shapes:1.1.0",
@@ -843,238 +843,238 @@
       "coordinate": "androidx.interpolator:interpolator:1.0.0"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-common-java8:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-common-java8:2.11.1",
       "name": "AndroidX Lifecycle-Common for Java 8",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle-Common for Java 8 Language",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-common-jvm:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-common-jvm:2.11.1",
       "name": "AndroidX Lifecycle-Common",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle-Common",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-common:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-common:2.11.1",
       "name": "AndroidX Lifecycle-Common",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle-Common",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-common:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-common:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-livedata-core:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-livedata-core:2.11.1",
       "name": "AndroidX Lifecycle LiveData Core",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle LiveData Core",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-process:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-process:2.11.1",
       "name": "AndroidX Lifecycle Process",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle Process",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-process:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-process:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime-android:2.11.1",
       "name": "AndroidX Lifecycle Runtime",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle Runtime",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime-compose-android:2.11.1",
       "name": "AndroidX Lifecycle Runtime Compose",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Compose integration with Lifecycle",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime-compose:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime-compose:2.11.1",
       "name": "AndroidX Lifecycle Runtime Compose",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Compose integration with Lifecycle",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.1",
       "name": "AndroidX Lifecycle Kotlin Extensions",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Kotlin extensions for 'lifecycle' artifact",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime-ktx:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime-ktx:2.11.1",
       "name": "AndroidX Lifecycle Kotlin Extensions",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Kotlin extensions for 'lifecycle' artifact",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-runtime:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-runtime:2.11.1",
       "name": "AndroidX Lifecycle Runtime",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle Runtime",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-runtime:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-runtime:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-android:2.11.1",
       "name": "AndroidX Lifecycle ViewModel",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.1",
       "name": "AndroidX Lifecycle ViewModel Compose",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Compose integration with Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1",
       "name": "AndroidX Lifecycle ViewModel Compose",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Compose integration with Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1",
       "name": "AndroidX Lifecycle ViewModel Kotlin Extensions",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Kotlin extensions for 'viewmodel' artifact",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.1",
       "name": "AndroidX Lifecycle ViewModel with SavedState",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.1",
       "name": "AndroidX Lifecycle ViewModel with SavedState",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.1"
     },
     {
-      "id": "androidx.lifecycle:lifecycle-viewmodel:2.11.0",
+      "id": "androidx.lifecycle:lifecycle-viewmodel:2.11.1",
       "name": "AndroidX Lifecycle ViewModel",
       "author": "The Android Open Source Project",
-      "version": "2.11.0",
+      "version": "2.11.1",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/lifecycle#2.11.1",
       "description": "Android Lifecycle ViewModel",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.11.0"
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.11.1"
     },
     {
       "id": "androidx.navigationevent:navigationevent-android:1.2.0",
@@ -1142,69 +1142,69 @@
       "coordinate": "androidx.profileinstaller:profileinstaller:1.4.1"
     },
     {
-      "id": "androidx.savedstate:savedstate-android:1.5.0",
+      "id": "androidx.savedstate:savedstate-android:1.6.0-SNAPSHOT",
       "name": "AndroidX Saved State",
       "author": "The Android Open Source Project",
-      "version": "1.5.0",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.6.0-SNAPSHOT",
       "description": "Android Lifecycle Saved State",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.savedstate:savedstate-android:1.5.0"
+      "coordinate": "androidx.savedstate:savedstate-android:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.savedstate:savedstate-compose-android:1.5.0",
+      "id": "androidx.savedstate:savedstate-compose-android:1.6.0-SNAPSHOT",
       "name": "AndroidX Saved State Compose",
       "author": "The Android Open Source Project",
-      "version": "1.5.0",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.6.0-SNAPSHOT",
       "description": "Compose integration with Saved State",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.savedstate:savedstate-compose-android:1.5.0"
+      "coordinate": "androidx.savedstate:savedstate-compose-android:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.savedstate:savedstate-compose:1.5.0",
+      "id": "androidx.savedstate:savedstate-compose:1.6.0-SNAPSHOT",
       "name": "AndroidX Saved State Compose",
       "author": "The Android Open Source Project",
-      "version": "1.5.0",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.6.0-SNAPSHOT",
       "description": "Compose integration with Saved State",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.savedstate:savedstate-compose:1.5.0"
+      "coordinate": "androidx.savedstate:savedstate-compose:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.savedstate:savedstate-ktx:1.5.0",
+      "id": "androidx.savedstate:savedstate-ktx:1.6.0-SNAPSHOT",
       "name": "AndroidX SavedState Kotlin Extensions",
       "author": "The Android Open Source Project",
-      "version": "1.5.0",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.6.0-SNAPSHOT",
       "description": "Kotlin extensions for 'savedstate' artifact",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.savedstate:savedstate-ktx:1.5.0"
+      "coordinate": "androidx.savedstate:savedstate-ktx:1.6.0-SNAPSHOT"
     },
     {
-      "id": "androidx.savedstate:savedstate:1.5.0",
+      "id": "androidx.savedstate:savedstate:1.6.0-SNAPSHOT",
       "name": "AndroidX Saved State",
       "author": "The Android Open Source Project",
-      "version": "1.5.0",
+      "version": "1.6.0-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
-      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.5.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/savedstate#1.6.0-SNAPSHOT",
       "description": "Android Lifecycle Saved State",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "androidx.savedstate:savedstate:1.5.0"
+      "coordinate": "androidx.savedstate:savedstate:1.6.0-SNAPSHOT"
     },
     {
       "id": "androidx.startup:startup-runtime:1.2.0",
@@ -1298,30 +1298,30 @@
       "coordinate": "androidx.window:window:1.5.1"
     },
     {
-      "id": "com.github.ajalt.colormath:colormath-jvm:3.7.0",
+      "id": "com.github.ajalt.colormath:colormath-jvm:3.7.1",
       "name": "Colormath",
       "author": "AJ Alt",
-      "version": "3.7.0",
+      "version": "3.7.1",
       "license": "The MIT License",
       "url": "https://github.com/ajalt/colormath/",
       "description": "Multiplatform color space conversions for Kotlin",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.github.ajalt.colormath:colormath-jvm:3.7.0"
+      "coordinate": "com.github.ajalt.colormath:colormath-jvm:3.7.1"
     },
     {
-      "id": "com.github.ajalt.colormath:colormath:3.7.0",
+      "id": "com.github.ajalt.colormath:colormath:3.7.1",
       "name": "Colormath",
       "author": "AJ Alt",
-      "version": "3.7.0",
+      "version": "3.7.1",
       "license": "The MIT License",
       "url": "https://github.com/ajalt/colormath/",
       "description": "Multiplatform color space conversions for Kotlin",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.github.ajalt.colormath:colormath:3.7.0"
+      "coordinate": "com.github.ajalt.colormath:colormath:3.7.1"
     },
     {
       "id": "com.github.topjohnwu.libsu:core:6.0.0-4910d8dc-SNAPSHOT",
@@ -1337,30 +1337,30 @@
       "coordinate": "com.github.topjohnwu.libsu:core:6.0.0-4910d8dc-SNAPSHOT"
     },
     {
-      "id": "com.google.code.gson:gson:2.15.1-a961b0fe-SNAPSHOT",
+      "id": "com.google.code.gson:gson:2.15.1-d9b5079e-SNAPSHOT",
       "name": "gson",
       "author": "Google",
-      "version": "2.15.1-a961b0fe-SNAPSHOT",
+      "version": "2.15.1-d9b5079e-SNAPSHOT",
       "license": "Apache-2.0",
       "url": "https://github.com/google/gson",
-      "description": "Source snapshot a961b0fe088f8558d00cc1b56e506a3656907a91",
+      "description": "Source snapshot d9b5079eaa4567219771bba6d04289cf45c7589b",
       "components": [
         "Dex"
       ],
-      "coordinate": "com.google.code.gson:gson:2.15.1-a961b0fe-SNAPSHOT"
+      "coordinate": "com.google.code.gson:gson:2.15.1-d9b5079e-SNAPSHOT"
     },
     {
-      "id": "com.google.errorprone:error_prone_annotations:2.52.0",
+      "id": "com.google.errorprone:error_prone_annotations:2.53.0",
       "name": "error-prone annotations",
       "author": "Google",
-      "version": "2.52.0",
+      "version": "2.53.0",
       "license": "Apache 2.0",
       "url": "https://github.com/google/error-prone",
       "description": "",
       "components": [
         "Dex"
       ],
-      "coordinate": "com.google.errorprone:error_prone_annotations:2.52.0"
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.53.0"
     },
     {
       "id": "com.google.guava:listenablefuture:1.0",
@@ -1376,82 +1376,82 @@
       "coordinate": "com.google.guava:listenablefuture:1.0"
     },
     {
-      "id": "com.materialkolor:material-color-utilities-android:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-color-utilities-android:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-color-utilities-android:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-color-utilities-android:6.1.0"
     },
     {
-      "id": "com.materialkolor:material-color-utilities:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-color-utilities:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-color-utilities:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-color-utilities:6.1.0"
     },
     {
-      "id": "com.materialkolor:material-kolor-core-android:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-kolor-core-android:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-kolor-core-android:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-kolor-core-android:6.1.0"
     },
     {
-      "id": "com.materialkolor:material-kolor-core:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-kolor-core:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-kolor-core:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-kolor-core:6.1.0"
     },
     {
-      "id": "com.materialkolor:material-kolor-material3-android:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-kolor-material3-android:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-kolor-material3-android:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-kolor-material3-android:6.1.0"
     },
     {
-      "id": "com.materialkolor:material-kolor-material3:6.0.0-c5100e46-SNAPSHOT",
+      "id": "com.materialkolor:material-kolor-material3:6.1.0",
       "name": "MaterialKolor",
       "author": "Jordon de Hoog",
-      "version": "6.0.0-c5100e46-SNAPSHOT",
+      "version": "6.1.0",
       "license": "The MIT License / Apache License, Version 2.0 (upstream Material Color Utilities)",
       "url": "https://github.com/jordond/materialkolor",
       "description": "Material You dynamic color for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "com.materialkolor:material-kolor-material3:6.0.0-c5100e46-SNAPSHOT"
+      "coordinate": "com.materialkolor:material-kolor-material3:6.1.0"
     },
     {
       "id": "dev.drewhamilton.poko:poko-annotations-jvm:0.23.2",
@@ -1727,108 +1727,108 @@
       "coordinate": "org.jetbrains.androidx.savedstate:savedstate:1.4.0"
     },
     {
-      "id": "org.jetbrains.compose.animation:animation-android:1.12.2",
+      "id": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01",
       "name": "Compose Animation",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.animation:animation-core-android:1.12.2",
+      "id": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01",
       "name": "Compose Animation Core",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.animation:animation-core:1.12.2",
+      "id": "org.jetbrains.compose.animation:animation-core:1.13.0-rc01",
       "name": "Compose Animation Core",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation-core:1.12.2"
+      "coordinate": "org.jetbrains.compose.animation:animation-core:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.animation:animation:1.12.2",
+      "id": "org.jetbrains.compose.animation:animation:1.13.0-rc01",
       "name": "Compose Animation",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation:1.12.2"
+      "coordinate": "org.jetbrains.compose.animation:animation:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation-android:1.12.2",
+      "id": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01",
       "name": "Compose Foundation",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.12.2",
+      "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01",
       "name": "Compose Layouts",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose layout implementations",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation-layout:1.12.2",
+      "id": "org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01",
       "name": "Compose Layouts",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose layout implementations",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation-layout:1.12.2"
+      "coordinate": "org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation:1.12.2",
+      "id": "org.jetbrains.compose.foundation:foundation:1.13.0-rc01",
       "name": "Compose Foundation",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation:1.12.2"
+      "coordinate": "org.jetbrains.compose.foundation:foundation:1.13.0-rc01"
     },
     {
       "id": "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03",
@@ -1883,238 +1883,238 @@
       "coordinate": "org.jetbrains.compose.material3:material3:1.12.0-alpha03"
     },
     {
-      "id": "org.jetbrains.compose.material:material-ripple-android:1.12.0-beta01",
+      "id": "org.jetbrains.compose.material:material-ripple-android:1.12.2",
       "name": "Compose Material Ripple",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.0-beta01",
+      "version": "1.12.2",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Material ripple used to build interactive components",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.12.0-beta01"
+      "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.12.2"
     },
     {
-      "id": "org.jetbrains.compose.material:material-ripple:1.12.0-beta01",
+      "id": "org.jetbrains.compose.material:material-ripple:1.12.2",
       "name": "Compose Material Ripple",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.0-beta01",
+      "version": "1.12.2",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Material ripple used to build interactive components",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.material:material-ripple:1.12.0-beta01"
+      "coordinate": "org.jetbrains.compose.material:material-ripple:1.12.2"
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime-android:1.12.2",
+      "id": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01",
       "name": "Compose Runtime",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.12.2",
+      "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01",
       "name": "Compose Saveable",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose components that allow saving and restoring the local ui state",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime-saveable:1.12.2",
+      "id": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01",
       "name": "Compose Saveable",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose components that allow saving and restoring the local ui state",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable:1.12.2"
+      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime:1.12.2",
+      "id": "org.jetbrains.compose.runtime:runtime:1.13.0-rc01",
       "name": "Compose Runtime",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime:1.12.2"
+      "coordinate": "org.jetbrains.compose.runtime:runtime:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01",
       "name": "Compose UI",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-geometry-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01",
       "name": "Compose Geometry",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes related to dimensions without units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-geometry:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01",
       "name": "Compose Geometry",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes related to dimensions without units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-geometry:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-graphics-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01",
       "name": "Compose Graphics",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose graphics",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-graphics:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01",
       "name": "Compose Graphics",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose graphics",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-graphics:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-text-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01",
       "name": "Compose UI Text",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose Text primitives and utilities",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-text:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-text:1.13.0-rc01",
       "name": "Compose UI Text",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose Text primitives and utilities",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-text:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-text:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-unit-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01",
       "name": "Compose Unit",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes for simple units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-unit:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-unit:1.13.0-rc01",
       "name": "Compose Unit",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes for simple units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-unit:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-unit:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-util-android:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01",
       "name": "Compose Util",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Internal Compose utilities used by other modules",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-util:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui-util:1.13.0-rc01",
       "name": "Compose Util",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Internal Compose utilities used by other modules",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-util:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui-util:1.13.0-rc01"
     },
     {
-      "id": "org.jetbrains.compose.ui:ui:1.12.2",
+      "id": "org.jetbrains.compose.ui:ui:1.13.0-rc01",
       "name": "Compose UI",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0-rc01",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui:1.12.2"
+      "coordinate": "org.jetbrains.compose.ui:ui:1.13.0-rc01"
     },
     {
       "id": "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21",
@@ -2222,19 +2222,6 @@
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"
     },
     {
-      "id": "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.12.0",
-      "name": "kotlinx-serialization-bom",
-      "author": "JetBrains Team",
-      "version": "1.12.0",
-      "license": "Apache-2.0",
-      "url": "https://github.com/Kotlin/kotlinx.serialization",
-      "description": "Kotlin multiplatform serialization runtime library",
-      "components": [
-        "APK／WebUI（編譯時）"
-      ],
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.12.0"
-    },
-    {
       "id": "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.13.0",
       "name": "kotlinx-serialization-bom",
       "author": "JetBrains Team",
@@ -2248,19 +2235,6 @@
       "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-bom:1.13.0"
     },
     {
-      "id": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.12.0",
-      "name": "kotlinx-serialization-core",
-      "author": "JetBrains Team",
-      "version": "1.12.0",
-      "license": "Apache-2.0",
-      "url": "https://github.com/Kotlin/kotlinx.serialization",
-      "description": "Kotlin multiplatform serialization runtime library",
-      "components": [
-        "APK／WebUI（編譯時）"
-      ],
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.12.0"
-    },
-    {
       "id": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.13.0",
       "name": "kotlinx-serialization-core",
       "author": "JetBrains Team",
@@ -2272,19 +2246,6 @@
         "APK／WebUI"
       ],
       "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.13.0"
-    },
-    {
-      "id": "org.jetbrains.kotlinx:kotlinx-serialization-core:1.12.0",
-      "name": "kotlinx-serialization-core",
-      "author": "JetBrains Team",
-      "version": "1.12.0",
-      "license": "Apache-2.0",
-      "url": "https://github.com/Kotlin/kotlinx.serialization",
-      "description": "Kotlin multiplatform serialization runtime library",
-      "components": [
-        "APK／WebUI（編譯時）"
-      ],
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core:1.12.0"
     },
     {
       "id": "org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0",
@@ -2366,147 +2327,173 @@
       "coordinate": "org.lsposed.hiddenapibypass:hiddenapibypass:6.2-4efc64fc-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-core",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Core utilities for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-core:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-core:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-core",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Core utilities for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-core:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-core:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-icons-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-icons-android:0.9.5-b00169b-sb1-SNAPSHOT",
       "name": "miuix-icons",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-b00169b-sb1-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Extended icon library for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-android:0.9.5-b00169b-sb1-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "name": "miuix-icons-symbol",
+      "author": "compose-miuix-ui",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://github.com/compose-miuix-ui/miuix",
+      "description": "Built-in variable symbol icon library for Miuix",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT"
+    },
+    {
+      "id": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-e58b388-sb2-SNAPSHOT",
+      "name": "miuix-icons-symbol",
+      "author": "compose-miuix-ui",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://github.com/compose-miuix-ui/miuix",
+      "description": "Built-in variable symbol icon library for Miuix",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-e58b388-sb2-SNAPSHOT"
+    },
+    {
+      "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-material",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Material and render primitives for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-material:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-material:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-material",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Material and render primitives for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-material:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-material:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-nav",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Self-contained navigation runtime for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-preference",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Preference components for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-squircle",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Squircle corner library for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-squircle:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-squircle",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Squircle corner library for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.4-d8efe18-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-ui",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb2-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "A UI library for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.4-d8efe18-sb2-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT"
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-ui:0.9.4-d8efe18-sb1-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-e58b388-sb2-SNAPSHOT",
       "name": "miuix-ui",
       "author": "compose-miuix-ui",
-      "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "A UI library for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-ui:0.9.4-d8efe18-sb1-SNAPSHOT"
+      "coordinate": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-e58b388-sb2-SNAPSHOT"
     }
   ]
 }

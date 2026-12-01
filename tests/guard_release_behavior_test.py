@@ -20,7 +20,8 @@ class ProcessObserverUtil {
  static boolean resumePausedPids(int u,String p,String s) { return true; }
 }
 class CgroupFreezeUtil {
- static int corrections; static boolean stopOk;
+ static int corrections; static boolean stopOk; static boolean restoreScope = true;
+ static boolean isRestoreAppScope(int t,int u,String p) { return restoreScope; }
  static String refreshPrimaryAppScopePackageFreeze(int u,String p,String r,int t) { return ""; }
  static String stop(int t,int u,String p) { return new OperationResult("cgroup-stop",stopOk).token(t).restoration(stopOk,stopOk).appendTo(""); }
  static String correctiveThawPackage(int u,String p,int t) { corrections++; return "THAW_UID\n"; }
@@ -47,9 +48,12 @@ class GuardReleaseBehavior {
   check(true,2,2,true,BAD,BAD,GOOD);
   check(false,0,0,true,BAD);
   check(false,1,1,false,BAD,BAD,BAD);
-   check(true,1,1,false,BAD,BAD,GOOD); // fresh sample confirms successful persisted rescue
+  check(true,1,1,false,BAD,BAD,GOOD); // fresh sample confirms successful persisted rescue
   check(true,1,0,true,"CGFREEZER_WCHAN_DONE ok=true unknown=1\n");
   check(false,1,0,true,"PROCESS_OBSERVER_WCHAN_ERROR reason=native_response\n");
+  CgroupFreezeUtil.restoreScope=false;
+  check(true,2,0,true,BAD); // externally frozen PID is restored to its original state
+  check(false,2,0,false,BAD); // a failed token restore cannot be overridden by observation
  }
 }
 '''

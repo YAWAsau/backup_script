@@ -70,3 +70,7 @@
 -keep class com.xayah.dex.MulticastGuard { public static void main(java.lang.String[]); }
 
 -keep class com.xayah.dex.WifiConnectionWatch { public static void main(java.lang.String[]); }
+
+-keep class com.xayah.dex.InstallVerification { public static void main(java.lang.String[]); }
+
+-keep class com.xayah.dex.LegacyDeveloperPolicyRestore { public static void main(java.lang.String[]); }

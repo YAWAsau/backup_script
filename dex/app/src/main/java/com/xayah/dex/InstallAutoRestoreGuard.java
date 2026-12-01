@@ -17,12 +17,14 @@ public final class InstallAutoRestoreGuard {
     private static final class Session {
         final int user,owner;final String identity;final long deadline;
         final Lease lease;final RandomAccessFile file;final FileLock lock;
+        final EventGate events=new EventGate(null);
         Session(int user,int owner,Lease lease,RandomAccessFile file,FileLock lock) {
             this.user=user;this.owner=owner;this.identity=processIdentity(owner);
             this.lease=lease;this.file=file;this.lock=lock;
             deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(10);
+            events.owner(owner,TimeUnit.MINUTES.toMillis(10));
         }
-        void close()throws Exception {try{lease.close();}finally{try{lock.release();}finally{file.close();}}}
+        void close()throws Exception {events.close();try{lease.close();}finally{try{lock.release();}finally{file.close();}}}
     }
     static synchronized String daemon(String[] args) {
         int user=-1,owner=-1;
@@ -63,13 +65,14 @@ public final class InstallAutoRestoreGuard {
             final Session session=active;
             Thread watch=new Thread(()->{
                 while(true) {
-                    try{Thread.sleep(250);}catch(InterruptedException ignored){}
+                    long observed=session.events.snapshot();
                     synchronized(InstallAutoRestoreGuard.class) {
                         if(active!=session)return;
                         if(session.identity.isEmpty()||!session.identity.equals(processIdentity(session.owner))||System.nanoTime()>session.deadline){
                             active=null;try{session.close();}catch(Exception e){System.err.println("INSTALL_AUTO_RESTORE recovery=pending");}return;
                         }
                     }
+                    try{session.events.await(observed,session.deadline);}catch(InterruptedException ignored){}
                 }
             },"install-auto-restore-watch");watch.setDaemon(true);watch.start();
             return new OperationResult("install-auto-restore",true).token(owner).appendTo("INSTALL_AUTO_RESTORE begin paused="+lease.dirty+" durableOriginal=true\n");
@@ -154,7 +157,7 @@ public final class InstallAutoRestoreGuard {
     static String processIdentity(int pid) {
         try {
             String s=new String(Files.readAllBytes(Paths.get("/proc/"+pid+"/stat")),StandardCharsets.UTF_8);
-            String[] f=s.substring(s.lastIndexOf(')')+2).split(" +");
+            String[] f=ProcStat.fields(s);
             return f[0].equals("Z")?"":f[19];
         }catch(Exception e){return "";}
     }

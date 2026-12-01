@@ -13,24 +13,35 @@ def run(args):
  if r.returncode:raise RuntimeError(r.stderr.decode(errors='replace')+r.stdout.decode(errors='replace'))
  return r.stdout.decode(errors='replace')
 embedded=S/'embedded';embedded.mkdir(exist_ok=True)
-inputs=['build.py','gradlew','gradlew.bat','MainActivity.java','AndroidManifest.xml','build.gradle.kts','settings.gradle.kts','gradle.properties','app/build.gradle.kts','gradle/wrapper/gradle-wrapper.properties','gradle/wrapper/gradle-wrapper.jar']
+inputs=['../dex/release-version.properties','build.py','gradlew','gradlew.bat','MainActivity.java','AndroidManifest.xml','build.gradle.kts','settings.gradle.kts','gradle.properties','app/build.gradle.kts','gradle/wrapper/gradle-wrapper.properties','gradle/wrapper/gradle-wrapper.jar']
 inputs += [p.relative_to(S).as_posix() for base in ['res','app/src','third_party'] for p in sorted((S/base).rglob('*')) if p.is_file()]
-inputs += ['../dex/app/src/main/java/com/xayah/dex/' + name for name in ['CCHelper.java','OpenCcPhrases.java','OpenCcPhraseData.java','SpeedBackupIcons.java','UnixHttpConnection.java']]
+inputs += ['../dex/app/src/main/java/com/xayah/dex/' + name for name in ['SpeedBackupIcons.java','UnixHttpConnection.java']]
+inputs += ["../start.sh","../backup_settings.json"] + ["../tools/"+n for n in ["speednative","classes.dex","tools.sh","busybox","cmd","dex_check.sh","find","keycheck","smbclient","soc.json","tar","zstd"]]
 source_hashes={n:hashlib.sha256((S/n).read_bytes()).hexdigest() for n in inputs}
+properties = dict(line.split('=', 1) for line in
+                  (S.parent/'dex/release-version.properties').read_text().splitlines()
+                  if line.strip() and not line.startswith('#'))
+release = properties['build']
+delivery = out / ('SpeedBackup-' + release + '.apk')
+
+# Source exports include the runtime Dex even when local Gradle build receipts
+# are absent. Check the version marker in the actual binary to be packaged.
+sys.path.insert(0, str(S.parent/'ci'))
+from check_dex_apk import dex_strings
+marker = f"{properties['version']} build={release}"
+if marker not in dex_strings((S.parent/'tools/classes.dex').read_bytes()):
+ raise RuntimeError(f'Backend DEX does not match {marker}. Run the root build.ps1 with -JavaHome to rebuild.')
+
 def apk_version(apk):
  badging=run([bt/'aapt2.exe','dump','badging',apk])
- match=re.search(r"^package: name='io.github.yawasau.speedbackup.webview' versionCode='([0-9]+)'",badging,re.M)
- if not match or int(match.group(1))<=0:raise RuntimeError('Invalid native APK package/version')
+ match=re.search(r"^package: name='io\.github\.yawasau\.speedbackup\.webview' versionCode='([0-9]+)' versionName='([^']+)'",badging,re.M)
+ if not match or match.groups() != (properties['versionCode'], release):
+  raise RuntimeError(f'APK manifest does not match {release} ({properties["versionCode"]})')
+ with zipfile.ZipFile(apk) as archive:
+  payload = archive.read('assets/backend/tools/classes.dex.payload')
+ if hashlib.sha256(payload).hexdigest() != source_hashes['../tools/classes.dex']:
+  raise RuntimeError('Packaged backend DEX differs from the verified runtime DEX')
  return int(match.group(1))
-
-def sync_host_fingerprint(digest,version):
- host=S.parent/'dex/app/src/main/java/com/xayah/dex/AppListReturn.java'
- text=host.read_text(encoding='utf8')
- text,count=re.subn(r'APK_SHA="[0-9a-f]{64}"','APK_SHA="'+digest+'"',text)
- if count!=1:raise RuntimeError('Missing pinned WebView content hash')
- text,count=re.subn(r'APK_VERSION=[0-9]+;',f'APK_VERSION={version};',text)
- if count!=1:raise RuntimeError('Missing pinned native APK version')
- host.write_text(text,encoding='utf8',newline='\n')
 
 pinned=re.search(r'CERT="([0-9a-f]{64})"',(S.parent/'dex/app/src/main/java/com/xayah/dex/AppListReturn.java').read_text()).group(1)
 if not key.exists():
@@ -39,12 +50,13 @@ if not key.exists():
  verify=run([jdk/'bin/java.exe','-jar',bt/'lib/apksigner.jar','verify','--verbose','--print-certs',apk])
  cert=next(l.rsplit(': ',1)[1] for l in verify.splitlines() if 'certificate SHA-256 digest:' in l)
  if cert!=pinned:raise RuntimeError('Embedded APK signing identity mismatch')
- sync_host_fingerprint(meta['apk_sha256'],apk_version(apk))
- print('Verified signed embedded Native APK; no signing key distributed')
+ apk_version(apk)
+ shutil.copyfile(apk, delivery)
+ print('Verified signed standalone APK', delivery)
  sys.exit(0)
 # Compose dependencies are shrunk with R8; private signing stays outside Gradle.
 os.environ['JAVA_HOME']=str(jdk)
-run([S/'gradlew.bat','-p',S,':app:assembleRelease','--console=plain'])
+run([S/'gradlew.bat','-p',S,':app:assembleRelease','--offline','--console=plain'])
 unsigned=S/'app/build/outputs/apk/release/app-release-unsigned.apk'
 aligned=out/'aligned.apk'
 run([bt/'zipalign.exe','-f','4',unsigned,aligned])
@@ -58,5 +70,5 @@ if cert!=pinned:raise RuntimeError('Signing certificate differs from pinned Dex 
 meta={'sources':source_hashes,'version':apk_version(apk),'protocol':1,'package':'io.github.yawasau.speedbackup.webview','certificate_sha256':cert,'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest()}
 (out/'metadata.json').write_text(json.dumps(meta,indent=2)+'\n')
 shutil.copyfile(apk,embedded/apk.name);shutil.copyfile(out/'metadata.json',embedded/'metadata.json')
-sync_host_fingerprint(meta['apk_sha256'],apk_version(apk))
-print('Native APK built, independent version',meta['version'],'min API28, bytes',apk.stat().st_size)
+shutil.copyfile(apk, delivery)
+print('Signed standalone APK', delivery, 'bytes', delivery.stat().st_size, 'SHA256', meta['apk_sha256'])

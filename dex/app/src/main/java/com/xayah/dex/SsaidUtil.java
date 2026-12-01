@@ -213,6 +213,7 @@ final class SsaidUtil {
         final SsaidAccessInfo accessInfo;
         final String expected;
         final String readBack;
+        final boolean changed;
         final FileMetadata beforeMeta;
         final FileMetadata afterWriteMeta;
         final MetadataRestoreResult metadataRestore;
@@ -220,10 +221,11 @@ final class SsaidUtil {
 
         SsaidWriteResult(SsaidAccessInfo accessInfo, String expected, String readBack,
                          FileMetadata beforeMeta, FileMetadata afterWriteMeta,
-                         MetadataRestoreResult metadataRestore, FileMetadata afterMeta) {
+                         MetadataRestoreResult metadataRestore, FileMetadata afterMeta, boolean changed) {
             this.accessInfo = accessInfo;
             this.expected = expected;
             this.readBack = readBack;
+            this.changed = changed;
             this.beforeMeta = beforeMeta;
             this.afterWriteMeta = afterWriteMeta;
             this.metadataRestore = metadataRestore;
@@ -373,6 +375,12 @@ final class SsaidUtil {
         FileMetadata beforeMeta = FileMetadata.capture(holder.file);
         String readBack;
         synchronized (holder.lock) {
+            SettingsState.Setting previous = holder.state.getSettingLocked(accessInfo.keyName);
+            String current = previous == null ? null : previous.getValue();
+            if (normalized.equals(normalizeSsaidOrNull(current))) {
+                return new SsaidWriteResult(accessInfo, normalized, current, beforeMeta, beforeMeta,
+                        MetadataRestoreResult.skipped("already-matches"), beforeMeta, false);
+            }
             try {
                 holder.state.insertSettingLocked(
                         accessInfo.keyName, normalized, null, true, packageName);
@@ -390,7 +398,7 @@ final class SsaidUtil {
         FileMetadata afterWriteMeta = FileMetadata.capture(holder.file);
         MetadataRestoreResult restore = restoreFileMetadata(holder.file, beforeMeta, afterWriteMeta);
         FileMetadata afterMeta = FileMetadata.capture(holder.file);
-        return new SsaidWriteResult(accessInfo, normalized, readBack, beforeMeta, afterWriteMeta, restore, afterMeta);
+        return new SsaidWriteResult(accessInfo, normalized, readBack, beforeMeta, afterWriteMeta, restore, afterMeta, true);
     }
 
     private static MetadataRestoreResult restoreFileMetadata(File file, FileMetadata before, FileMetadata afterWrite) {

@@ -58,7 +58,7 @@ public final class UnixHttpConnection extends HttpURLConnection {
         LocalSocket s=new LocalSocket();
         synchronized(this){if(closed)throw new IOException("Session closed");socket=s;}
         java.util.concurrent.atomic.AtomicBoolean timedOut=new java.util.concurrent.atomic.AtomicBoolean();
-        ScheduledFuture<?> timeout=TIMER.schedule(()->{timedOut.set(true);try{s.close();}catch(IOException ignored){}},getConnectTimeout()>0?getConnectTimeout():5000,TimeUnit.MILLISECONDS);
+        ScheduledFuture<?> timeout=TIMER.schedule(()->{LocalSocket current;synchronized(this){timedOut.set(true);current=socket;}try{if(current!=null)current.close();}catch(IOException ignored){}},getConnectTimeout()>0?getConnectTimeout():5000,TimeUnit.MILLISECONDS);
         String stage="abstract-connect";
         try {
             s.connect(new LocalSocketAddress(name,LocalSocketAddress.Namespace.ABSTRACT));
@@ -114,5 +114,15 @@ public final class UnixHttpConnection extends HttpURLConnection {
     @Override public long getContentLengthLong(){return responseLength;}
     @Override public String getHeaderField(String key){return key==null?null:headers.get(key.toLowerCase(Locale.ROOT));}
     @Override public boolean usingProxy(){return false;}
-    @Override public void disconnect(){LocalSocket s;synchronized(this){closed=true;s=socket;socket=null;}if(s!=null)try{s.close();}catch(IOException ignored){}}
+    @Override public void disconnect(){
+        LocalSocket s;
+        synchronized(this){closed=true;s=socket;socket=null;}
+        if(s!=null){
+            // close alone can leave another thread's blocking native read alive.
+            // shutdown wakes it before the descriptor is released and reused.
+            try{s.shutdownInput();}catch(IOException ignored){}
+            try{s.shutdownOutput();}catch(IOException ignored){}
+            try{s.close();}catch(IOException ignored){}
+        }
+    }
 }

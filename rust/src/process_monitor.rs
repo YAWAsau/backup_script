@@ -132,8 +132,8 @@ fn deployed_exe(pid:u32) -> Option<ExeIdentity> {
     let target=fs::read_link(&proc_exe).ok()?;
     if target.file_name()?.to_str()!=Some("speednative") { return None; }
     let bases=[
-        Path::new("/data/.speedbackup/console_boot"),
-        Path::new("/data/.speedbackup_console_boot"),
+        Path::new(speedbackup_native_rs::host_path!("/.speedbackup/console_boot")),
+        Path::new(speedbackup_native_rs::host_path!("/.speedbackup_console_boot")),
     ];
     if !bases.iter().any(|base|target.starts_with(base)) { return None; }
     // Reject symlink ancestors and writable cache directories. /data itself is

@@ -1,5 +1,6 @@
 package com.kyant.backdrop.catalog.components
 
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.BackdropEffectScope
 import io.github.yawasau.speedbackup.webview.safeLens as lens
@@ -27,7 +28,9 @@ object GlassMaterial {
         val opacity:Float get()=(1f-transparency/100f).coerceIn(0f,1f)
     }
     val LocalControls=staticCompositionLocalOf { Controls() }
-    val LocalActive=staticCompositionLocalOf { true }
+    // Scroll start/stop changes frequently. Invalidate only sampling consumers,
+    // not every setting/control beneath NativeChrome's provider.
+    val LocalActive=compositionLocalOf { true }
     val LocalReducedMotion=staticCompositionLocalOf { false }
     val LocalBlurEnabled=staticCompositionLocalOf { true }
     const val BlurDp=8f
@@ -35,6 +38,7 @@ object GlassMaterial {
     // A continuous rim has no directional zero crossings at diagonal corners.
     // Plain uses the existing outline pass without an extra shader or layer.
     val Rim=Highlight.Default.copy(style=HighlightStyle.Plain)
+    val LightButtonShadow=Shadow(radius=10.dp,offset=DpOffset(0.dp,2.dp),color=Color.Black.copy(alpha=.06f))
     // Shared with the navigation selection capsule. Keep this optical-only:
     // no position, scale, extra captured layer, or second blur pass.
     fun BackdropEffectScope.capsuleRefraction(progress:Float,baseDp:Float=0f,strength:Float=1f) {
@@ -47,8 +51,17 @@ object GlassMaterial {
     fun capsuleInnerShadow(progress:Float)=InnerShadow(radius=8f.dp*progress.coerceIn(0f,1f),alpha=progress.coerceIn(0f,1f))
     fun DrawScope.capsuleSurface(light:Boolean,progress:Float) {
         val amount=progress.coerceIn(0f,1f)
-        drawRect(if(light)Color.Black.copy(alpha=.1f) else Color.White.copy(alpha=.1f),alpha=1f-amount)
+        drawRect(if(light)Color.Black.copy(alpha=.08f) else Color.White.copy(alpha=.06f),alpha=1f-amount)
         drawRect(Color.Black.copy(alpha=.03f*amount))
+    }
+    fun DrawScope.buttonSurface(light:Boolean,progress:Float) {
+        val amount=progress.coerceIn(0f,1f)
+        if(!light) {
+            drawRect(Color.White.copy(alpha=.1f),alpha=1f-amount)
+            drawRect(Color.Black.copy(alpha=.03f*amount))
+        } else if(amount>0f) {
+            drawRect(Color.Black.copy(alpha=.04f*amount))
+        }
     }
     fun surface(light:Boolean,selected:Color?=null):Color {
         val base=if(light)Color(0xFFFAFAFA) else Color(0xFF121212)

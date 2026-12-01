@@ -1,6 +1,8 @@
 pub mod proc_stat;
+pub mod display_size;
 pub mod file_rpc_plan;
 pub mod signal_wait;
+pub mod event_condition;
 use std::collections::HashSet;
 use std::ffi::CString;
 use std::fs::{self, File};
@@ -1023,4 +1025,25 @@ impl Drop for WalkDepthGuard {
     fn drop(&mut self) {
         WALK_DEPTH.with(|d| d.set(d.get() - 1));
     }
+}
+
+/// The launcher exports the Android user who owns its files before entering su.
+/// Backup target selection is separate and may change during a session.
+pub fn host_user() -> u32 {
+    static USER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *USER.get_or_init(|| {
+        match std::env::var_os("SPEEDBACKUP_HOST_USER") {
+            None => 0,
+            Some(raw) => raw.to_str().and_then(|v| v.parse::<u32>().ok())
+                .expect("invalid SpeedBackup host user"),
+        }
+    })
+}
+
+#[macro_export]
+macro_rules! host_path {
+    ($suffix:literal) => {{
+        static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        PATH.get_or_init(|| format!("/data/user/{}/io.github.yawasau.speedbackup.webview/files{}", $crate::host_user(), $suffix)).as_str()
+    }};
 }

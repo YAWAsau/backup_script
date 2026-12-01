@@ -60,9 +60,35 @@ internal class NativeSelection(private val context:android.content.Context) {
     var lease="";private set
     var saved=JSONObject();private set
     var timeline=obj("mode" to "match","target" to "","sources" to JSONArray())
-    fun load(list:String,draft:String,singleChoice:Boolean){
+    private var memory:android.content.SharedPreferences?=null
+    private var sourceRevision=""
+    private var memoryOwner=""
+    private fun memoryKey(row:JSONObject):String {
+        val pkg=row.getString("pkg")
+        return if(pkg.matches(Regex("row-[0-9]+"))) "label:"+row.getString("label") else "pkg:"+pkg
+    }
+    fun remember(rows:List<JSONObject>){
+        val prefs=memory?:return
+        synchronized(prefs){
+            if(prefs.getString("owner",null)!=memoryOwner || prefs.getString("sourceRevision",null)!=sourceRevision)return
+            val edits=prefs.edit()
+            for(row in rows)if(!row.optBoolean("removed")){
+                val value=if(!row.getBoolean("selected"))0 else if(row.getBoolean("apk"))2 else 1
+                edits.putInt(memoryKey(row),value)
+            }
+            edits.apply()
+        }
+    }
+    fun load(list:String,draft:String,singleChoice:Boolean,scope:String="",extras:String="",before:String="",revision:String=""){
         searchText.clear()
-        apps=JSONArray(list).modelObjects().map{it.put("original",it.getBoolean("selected")).put("originalApk",it.getBoolean("apk"))}
+        val data=JSONArray(list)
+        if(extras.matches(Regex("[01-]{3,4}"))){
+            val types=listOf("calls" to "通話紀錄","messages" to "訊息（簡訊／多媒體訊息）","media" to "自訂資料夾","wifi" to "Wi-Fi 設定")
+            types.forEachIndexed{index,(key,label)->
+                if(index<extras.length && extras[index]!='-')data.put(obj("pkg" to "@picker:$key","label" to label,"selected" to (extras[index]=='1'),"apk" to false))
+            }
+        }
+        apps=data.modelObjects().map{it.put("original",it.getBoolean("selected")).put("originalApk",it.getBoolean("apk"))}
         require(apps.size<=100000&&apps.map{it.getString("pkg")}.toSet().size==apps.size)
         lease=draft.substringBefore('\n');require(lease.matches(selectionLeasePattern))
         saved=JSONObject(draft.substringAfter('\n',"{}"))
@@ -72,12 +98,34 @@ internal class NativeSelection(private val context:android.content.Context) {
             val sources=value.optJSONArray("sources")
             if(kind in setOf("match","account","cross","merge")&&value.opt("target") is String&&sources!=null&&sources.length()<=256&&(0 until sources.length()).all{sources.opt(it) is String})timeline=value
         }
+        memory=scope.takeIf{it.matches(Regex("[0-9a-f]{64}"))}?.let{context.getSharedPreferences("selection-$it",android.content.Context.MODE_PRIVATE)}
+        sourceRevision=revision
+        memory?.let{prefs->
+            synchronized(prefs){
+                val remembered=prefs.getString("sourceRevision",null)
+                val edits=prefs.edit()
+                if(revision.isEmpty() || remembered==null || (remembered!=before && remembered!=revision))edits.clear()
+                // Only the latest loaded view may remember edits, even for an unchanged list.
+                memoryOwner=java.util.UUID.randomUUID().toString()
+                edits.putString("sourceRevision",revision).putString("owner",memoryOwner).apply()
+            }
+        }
+        memory?.let{prefs->for(row in apps)if(!row.optBoolean("removed")){
+            val choice=prefs.getInt(memoryKey(row),-1)
+            if(choice in 0..2)row.put("selected",choice!=0).put("apk",choice==2&&(!singleChoice||row.optBoolean("apkSupported")))
+        }}
         val byId=apps.associateBy{it.getString("pkg")}
-        saved.optJSONArray("choices")?.let{rows->for(i in 0 until rows.length()){
+        saved.takeIf{it.optString("sourceRevision")==sourceRevision && sourceRevision.isNotEmpty()}?.optJSONArray("choices")?.let{rows->for(i in 0 until rows.length()){
             val row=rows.optJSONArray(i)?:continue
             if(row.length()!=3||row.opt(1) !is Boolean||row.opt(2) !is Boolean)continue
             byId[row.optString(0)]?.takeUnless{it.optBoolean("removed")}?.let{it.put("selected",row.getBoolean(1));it.put("apk",(!singleChoice||it.optBoolean("apkSupported"))&&row.getBoolean(2))}
         }}
+    }
+    fun sortByDisplayName() {
+        val collator = java.text.Collator.getInstance(context.resources.configuration.locales[0])
+        collator.strength = java.text.Collator.SECONDARY
+        val keys = apps.associateWith { collator.getCollationKey(it.getString("label")) }
+        apps = apps.sortedWith(compareBy<JSONObject> { !it.getString("pkg").startsWith("@picker:") }.thenBy { keys.getValue(it) }.thenBy { it.getString("pkg") })
     }
     fun changed()=apps.filter{it.getBoolean("selected")!=it.getBoolean("original")||it.getBoolean("apk")!=it.getBoolean("originalApk")}
     private data class SearchText(val label:String,val pkg:String,val display:String,val language:String,val text:String,val lowerLabel:String)
@@ -97,7 +145,7 @@ internal class NativeSelection(private val context:android.content.Context) {
         val result=apps.filter{a->text(a).text.contains(q)&&(filter=="all"||a.getBoolean("selected")==(filter=="yes"))}
         return result.sortedBy{val v=searchText.getValue(it).lowerLabel;if(v.startsWith(q))0 else if(v.contains(q))1 else 2}
     }
-    fun draft(extra:JSONObject=JSONObject()):String=lease+"\n"+extra.put("timeline",timeline).put("page",page).put("search",search).put("filter",filter)
+    fun draft(extra:JSONObject=JSONObject()):String=lease+"\n"+extra.put("sourceRevision",sourceRevision).put("timeline",timeline).put("page",page).put("search",search).put("filter",filter)
         .put("choices",arr(changed().filterNot{it.optBoolean("removed")}.map{arr(listOf(it.getString("pkg"),it.getBoolean("selected"),it.getBoolean("apk")))})).toString()
     fun submission():String=apps.filterNot{it.optBoolean("removed")}.joinToString("\n"){it.getString("pkg")+"\t"+(if(it.getBoolean("selected"))1 else 0)+"\t"+(if(it.getBoolean("apk"))1 else 0)}
 }

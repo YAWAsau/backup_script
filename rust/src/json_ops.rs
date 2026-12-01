@@ -338,6 +338,10 @@ fn first(v: &V, k: &str) -> V {
         _ => None,
     }.unwrap_or_else(|| atom("null"))
 }
+pub(super) fn metadata_valid(v: &V) -> bool {
+    v.truth() && ad(v, "ad_required_meta_ok").map(|x| x.truth()).unwrap_or(false) && state_schema(v) && state_items(v)
+}
+
 fn state_schema(v: &V) -> bool {
     if !v.object() && !array(v) {
         return false;
@@ -1455,7 +1459,7 @@ fn restore_metadata_plan(v: &V, a: &Vars) -> Result<Vec<V>, String> {
     Ok(out)
 }
 
-fn documents(s: &str) -> Result<Vec<V>, String> {
+pub(super) fn documents(s: &str) -> Result<Vec<V>, String> {
     // Fully collect before emitting: an invalid later document cannot publish a prefix.
     serde_json::Deserializer::from_str(s).into_iter::<&serde_json::value::RawValue>()
         .map(|r| r.map_err(|e| e.to_string()).and_then(|r| parse(r.get())))
@@ -1591,6 +1595,12 @@ pub(super) fn restore_ssaid_plan(list: &str, user: &str) -> i32 {
         out.push_str("END\n"); Ok(out)
     })();
     match work { Ok(out) => if io::stdout().write_all(out.as_bytes()).is_ok() { 0 } else { 1 }, Err(_) => 1 }
+}
+
+pub(crate) fn backup_ssaid_package(path:&std::path::Path)->std::io::Result<Option<String>> {
+    let body=fs::read_to_string(path)?;
+    let result=documents(&body).and_then(|docs|execute("restore-ssaid-package",&V::Array(docs),&Vars::new(),&path.to_string_lossy()));
+    Ok(result.ok().and_then(|rows|rows.first().map(raw)).and_then(|v|v.strip_prefix("Y\n").filter(|pkg|!pkg.is_empty()).map(str::to_owned)))
 }
 
 pub(super) fn restore_ssaid_batch(list: &str) -> i32 {

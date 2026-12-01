@@ -21,7 +21,7 @@ pub(super) fn save(session:&Session,body:&str)->io::Result<()> {
  if !matches!(selection_flow::flow().as_str(),"restore"|"remote"){return Err(err("timeline options outside restore"));}
  let fields=choice.split('\t').collect::<Vec<_>>();
  if fields.len()!=3||!matches!(fields[0],"match"|"account"|"cross"|"merge"){return Err(err("timeline restore mode"));}
- let packages=icon_packages(session,false).0;
+ let packages=icon_package_names(session);
  let maps=session.rows.iter().find(|r|packages.get(&r.pkg).map(String::as_str).unwrap_or(&r.pkg)=="com.google.android.apps.maps");
  let selected=maps.is_some_and(|r|app_lines.iter().any(|l|{let f=l.split('\t').collect::<Vec<_>>();f.len()==3&&f[0]==r.pkg&&f[1]=="1"&&f[2]=="0"}));
  if !selected{return selection_flow::save_confirmed(session,&app_body);}

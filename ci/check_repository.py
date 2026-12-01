@@ -13,7 +13,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 from check_copy_routes import check as check_copy_routes
-from check_dex_apk import verify_dex_apk
+from check_dex_apk import verify_dex_signer
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED_TOOLS = {
@@ -63,7 +63,7 @@ def verify_runtime(directory):
         actual = sha256(path.read_bytes())
         require(actual == expected, f'{name}: runtime SHA mismatch; expected {expected}, got {actual}')
     host = json.loads((ROOT / 'webview/embedded/metadata.json').read_text(encoding='utf-8'))
-    verify_dex_apk(directory / 'classes.dex', host['apk_sha256'])
+    verify_dex_signer(directory / 'classes.dex', host['certificate_sha256'])
     import runpy
     guard = runpy.run_path(str(ROOT / 'ci/verify_smb_rng.py'))
     guard['verify'](directory / 'smbclient')
@@ -134,7 +134,23 @@ def check_soc_data():
     print(f'SoC table: {len(data)} unique trimmed rows; no placeholder keys')
 
 
+def check_owned_source_inventory():
+    listed = set(json.loads((ROOT / 'source-package.json').read_text(encoding='utf-8'))['files'])
+    owned = set()
+    for folder in ('dex/app/src/main/java', 'rust/src', 'webview/app/src/main/java'):
+        owned.update(p.relative_to(ROOT).as_posix() for p in (ROOT / folder).rglob('*')
+                     if p.is_file() and p.suffix in {'.java', '.kt', '.rs'})
+    require(not owned - listed, f'Runtime sources missing from release inventory: {sorted(owned - listed)}')
+    with tempfile.TemporaryDirectory(prefix='sb-verification-policy-') as work:
+        subprocess.run(['javac', '-encoding', 'UTF-8', '-d', work,
+                        str(ROOT / 'dex/app/src/main/java/com/xayah/dex/InstallVerificationPolicy.java'),
+                        str(ROOT / 'ci/tests/InstallVerificationPolicyTest.java')], check=True)
+        subprocess.run(['java', '-cp', work, 'com.xayah.dex.InstallVerificationPolicyTest'], check=True)
+    print(f'Owned runtime source inventory: {len(owned)} files covered')
+
+
 def check_versions():
+    check_owned_source_inventory()
     subprocess.run([sys.executable, str(ROOT / 'ci/check_selftest.py')], check=True)
     check_diagnostic_capabilities()
     check_freezer_capabilities()
@@ -173,32 +189,24 @@ def check_versions():
     cargo = tomllib.loads((ROOT / 'rust/Cargo.toml').read_text(encoding='utf-8'))
     require(cargo['package']['version'] == f'{int(values["build"][1:])}.0.0', 'Cargo build version differs')
     host = json.loads((ROOT / 'webview/embedded/metadata.json').read_text(encoding='utf-8'))
-    manifest = (ROOT / 'webview/AndroidManifest.xml').read_text(encoding='utf-8')
     checker = (ROOT / 'dex/app/src/main/java/com/xayah/dex/AppListReturn.java').read_text(encoding='utf-8')
-    gradle = ROOT / 'webview/app/build.gradle.kts'
-    version = re.search(r'\bversionCode\s*=\s*(\d+)', gradle.read_text(encoding='utf-8')) if gradle.exists() else re.search(r'android:versionCode="(\d+)"', manifest)
-    minimum = re.search(r'private\s+static\s+final\s+long\s+APK_VERSION\s*=\s*(\d+)\s*;', checker)
-    require(re.search(r'getLongVersionCode\(\)\s*(?:>=|<)\s*APK_VERSION\b', checker),
-            'APK minimum constant is not used by install check')
-    require(version and minimum and int(version[1]) == int(minimum[1]) == host['version'],
-            'Embedded APK version and Dex minimum differ; old APK would not auto-upgrade')
+    require(host['version'] == int(dex_versions['versionCode']), 'APK version differs from release metadata')
+    require('DexBuildInfo.PATCH_BUILD.equals(info.versionName)' in checker, 'DEX must verify the installed release')
     for name, digest in host['sources'].items():
         require(hashlib.sha256((ROOT / 'webview' / name).read_bytes()).hexdigest() == digest,
                 f'Embedded APK source is stale: {name}')
     require(hashlib.sha256((ROOT / 'webview/embedded/speedbackup-webview.apk').read_bytes()).hexdigest() == host['apk_sha256'],
             'Embedded APK APK hash differs')
-    require('APK_SHA="'+host['apk_sha256']+'"' in checker, 'Dex host content fingerprint differs from embedded APK')
-    verify_dex_apk(ROOT / 'tools/classes.dex', host['apk_sha256'])
+    verify_dex_signer(ROOT / 'tools/classes.dex', host['certificate_sha256'])
     built_dex = ROOT / 'dex/classes.dex'
     if built_dex.exists():
         require(built_dex.is_file() and
                 built_dex.read_bytes() == (ROOT / 'tools/classes.dex').read_bytes(),
                 'tools/classes.dex differs from dex/classes.dex')
     apk_bytes = (ROOT / 'webview/embedded/speedbackup-webview.apk').read_bytes()
-    require((ROOT / 'tools/speednative').is_file(), 'Missing speednative: build APK, then Dex, then Rust')
-    require(apk_bytes in (ROOT / 'tools/speednative').read_bytes(),
-            'Rust runtime embeds a different APK: build APK, then Dex, then Rust; do not parallelize these dependencies')
-    print('APK: embedded sources/hash, Rust payload and auto-upgrade minimum match')
+    require((ROOT / 'tools/speednative').is_file(), 'Missing speednative executable')
+    require(apk_bytes not in (ROOT / 'tools/speednative').read_bytes(), 'Rust still embeds the UI APK')
+    print('APK source, package version and DEX signer pin checked')
     print('Versions: centralized component metadata checked')
 
 
@@ -277,48 +285,30 @@ def package():
             and dex_info.get('sha256') == sha256(dex.read_bytes()), 'Stale Dex build output')
     config = json.loads((ROOT / 'ci/toolchain.json').read_text(encoding='utf-8'))
     require(native_info['ndk'] == config['ndk'] and native_info['api'] == config['android_api'], 'Unexpected NDK/API build metadata')
-    commit = git('rev-parse', 'HEAD').decode().strip()
+    check_versions()
+    apk = ROOT / 'webview/embedded/speedbackup-webview.apk'
+    expected = {'tools/' + n for n in REQUIRED_TOOLS | {'tools.sh', 'soc.json'}}
+    expected.update({'start.sh', 'backup_settings.json'})
+    with zipfile.ZipFile(apk) as archive:
+        require(archive.testzip() is None, 'APK CRC failure')
+        native_entries = [n for n in archive.namelist() if n.startswith('lib/') and not n.endswith('/')]
+        require({n.split('/')[1] for n in native_entries} == {'arm64-v8a'},
+                'APK native libraries must target arm64-v8a exclusively')
+        names = [n.removeprefix('assets/backend/') for n in archive.namelist()
+                 if n.startswith('assets/backend/') and not n.endswith('/')]
+        packed = {name: name for name in expected}
+        packed['tools/classes.dex'] = 'tools/classes.dex.payload'
+        require(sorted(names) == sorted(packed.values()), 'Unexpected APK payload inventory')
+        dex_entry = archive.getinfo('assets/backend/' + packed['tools/classes.dex'])
+        require(dex_entry.compress_type == zipfile.ZIP_DEFLATED, 'Backend Dex must be compressed')
+        for name, asset in packed.items():
+            require(archive.read('assets/backend/' + asset) == (ROOT / name).read_bytes(),
+                    f'Stale APK component: {name}')
     output = ROOT / 'ci-output'
     output.mkdir(exist_ok=True)
-    prefix = f'SpeedBackup_{commit[:12]}'
-    runtime_zip = output / f'{prefix}_CI_RUNTIME.zip'
-    source_zip = output / f'{prefix}_SOURCE_SNAPSHOT.zip'
-    with tempfile.TemporaryDirectory(prefix='speedbackup-ci-') as staging:
-        stage = Path(staging)
-        # Export tracked files only: exclude logs, machine configuration and build caches.
-        tracked = git('ls-files', '-z').decode().rstrip('\0').split('\0')
-        for name in tracked:
-            if name.startswith('tools/') or name in ('start.sh', 'README.md', 'CHANGELOG.md', 'LICENSE'):
-                dest = stage / name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ROOT / name, dest)
-        shutil.copyfile(dex, stage / 'tools/classes.dex')
-        shutil.copyfile(native, stage / 'tools/speednative')
-        script_path = stage / 'tools/tools.sh'
-        script = script_path.read_text(encoding='utf-8')
-        runtime_table(script)  # Reject malformed tables before changing generated entries.
-        for name in ('classes.dex', 'speednative', 'dex_check.sh'):
-            digest = sha256((stage / 'tools' / name).read_bytes())
-            script, count = re.subn(rf'(?m)^{re.escape(name)} [0-9a-f]{{64}}$', f'{name} {digest}', script)
-            require(count == 1, f'Missing/duplicate SHA row for {name}')
-        script_path.write_text(script, encoding='utf-8', newline='\n')
-        verify_runtime(stage / 'tools')
-        artifact_hashes = {p.relative_to(stage).as_posix(): sha256(p.read_bytes()) for p in sorted(stage.rglob('*')) if p.is_file()}
-        with zipfile.ZipFile(runtime_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for name in artifact_hashes:
-                archive.write(stage / name, name)
-        with zipfile.ZipFile(runtime_zip) as archive:
-            require(archive.testzip() is None, 'Runtime ZIP CRC failure')
-            for name, digest in artifact_hashes.items():
-                require(sha256(archive.read(name)) == digest, f'ZIP bytes differ: {name}')
-    subprocess.run(['git', 'archive', '--format=zip', f'--output={source_zip}', commit], cwd=ROOT, check=True)
-    info = {'commit': commit, 'toolchain': config, 'runtime_sha256': artifact_hashes,
-            'android_runtime_tests': 'not executed; builds and static checks only',
-            'source_snapshot': 'exact Git commit; prebuilt third-party tools retained; not a FULL_SOURCE package for all dependencies'}
-    (output / 'BUILD_INFO.json').write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
-    sums = ''.join(f'{sha256(p.read_bytes())}  {p.name}\n' for p in (runtime_zip, source_zip, output / 'BUILD_INFO.json'))
-    (output / 'SHA256SUMS.txt').write_text(sums, encoding='ascii', newline='\n')
-    print(f'Packaged {runtime_zip.name} and {source_zip.name}')
+    target = output / f"SpeedBackup-{versions['build']}.apk"
+    shutil.copyfile(apk, target)
+    print(f'Packaged {target.name} SHA256 {sha256(target.read_bytes())}')
 
 
 if __name__ == '__main__':

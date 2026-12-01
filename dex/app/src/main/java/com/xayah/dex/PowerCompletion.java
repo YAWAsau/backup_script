@@ -43,7 +43,7 @@ final class PowerCompletion {
             acquire();
             if (!"AVAILABLE".equals(bounded("offer",55))) return;
             ui("success".equals(outcome) ? "\n本輪作業已完成。\n" : "\n本輪有失敗、部分完成或中斷，請先確認上述結果。\n");
-            ui("已啟用備份／恢復後電腦關機。30 秒內可取消。\n網頁可選取消或立即送出；顯示後倒數 30 秒，未取消則送出關機請求。\n");
+            ui("已啟用備份／恢復後電腦關機。30 秒內可取消。\nApp 可選取消或立即送出；熄屏或切到背景仍會倒數，到期送出關機請求。\n");
             if (!countdown(webNative,dir)) { ui("已取消本次電腦關機。\n"); return; }
             ui("送出電腦關機請求。\n");
             long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(120);
@@ -93,7 +93,7 @@ final class PowerCompletion {
             PowerNotifyUtil.write(input,"電腦關機倒數\nMODE\tpower-countdown\t30\nCHOICE\t1\t立即送出\nCHOICE\t0\t取消\n");
             ProcessBuilder builder=new ProcessBuilder(webNative,"menu-web",input.getPath(),result.getPath(),"--open");
             // Completion needs a bounded fresh window; no old menu handoff wait.
-            builder.environment().put("SPEEDBACKUP_WEB_CANCEL_ON_PAUSE","1");
+            builder.environment().remove("SPEEDBACKUP_WEB_CANCEL_ON_PAUSE");
             builder.environment().remove("SPEEDBACKUP_WEB_OWNER_PID");
             builder.environment().remove("SPEEDBACKUP_WEB_ORIGIN_SOCKET");
             builder.redirectOutput(new File("/dev/null"));builder.redirectError(new File("/dev/null"));

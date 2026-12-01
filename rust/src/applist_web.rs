@@ -26,22 +26,30 @@ use std::{
 };
 #[cfg(target_os="android")] use std::os::android::net::SocketAddrExt;
 #[cfg(target_os="linux")] use std::os::linux::net::SocketAddrExt;
+fn needs_ui_socket_label(context:&str)->bool {
+    // Root managers also ship kernels using the older `su` domain. The APK
+    // must reach its authenticated UI socket regardless of that domain name.
+    matches!(context.trim_end_matches(['\n','\0']),"u:r:magisk:s0"|"u:r:ksu:s0"|"u:r:su:s0")
+}
 fn ui_bind()->io::Result<(UiListener,String)> {
+    ui_bind_with_owner().map(|(listener,name,_)|(listener,name))
+}
+fn ui_bind_with_owner()->io::Result<(UiListener,String,Option<u32>)> {
     let name=format!("sb-ui-{}",random_hex()?);
     let address=std::os::unix::net::SocketAddr::from_abstract_name(&name)?;
     #[cfg(target_os="android")]
-    let listener={
-        if fs::read_to_string("/proc/thread-self/attr/current")?.trim_end_matches(['\n','\0'])=="u:r:magisk:s0" {
-            let context=ui_context()?;
-            ui_socket_label::bind_abstract(&context,&name)?
-        } else {UiListener::bind_addr(&address)?}
+    let (listener,owner)={
+        if !cfg!(test)&&needs_ui_socket_label(&fs::read_to_string("/proc/thread-self/attr/current")?) {
+            let (context,uid)=ui_context()?;
+            (ui_socket_label::bind_abstract(&context,&name)?,Some(uid))
+        } else {(UiListener::bind_addr(&address)?,None)}
     };
     #[cfg(not(target_os="android"))]
-    let listener=UiListener::bind_addr(&address)?;
-    Ok((listener,name))
+    let (listener,owner)=(UiListener::bind_addr(&address)?,None);
+    Ok((listener,name,owner))
 }
 #[cfg(target_os="android")]
-fn ui_context()->io::Result<String> {
+fn ui_context()->io::Result<(String,u32)> {
     let exe=std::env::current_exe()?;
     let dex=exe.parent().ok_or_else(||err("native parent"))?.join("classes.dex");
     let metadata=||->io::Result<String>{
@@ -64,15 +72,14 @@ fn ui_context()->io::Result<String> {
         let (status,text)=bounded_output(Command::new("/system/bin/app_process").current_dir("/").env("CLASSPATH",&dex).args(["/system/bin","com.xayah.dex.AppListReturn","--socket-metadata"]),10)?;
         if !status.success(){return Err(err("host metadata unavailable"));}Ok(text.trim_end_matches('\n').into())
     };
-    let mut line=metadata()?;
-    if line.starts_with("INSTALL\t"){ensure_webview(&dex)?;line=metadata()?;}
+    let line=metadata()?;
     let fields:Vec<_>=line.split('\t').collect();
     if fields.len()!=3||fields[0]!="UI_META"{return Err(err("host metadata invalid"));}
     let (status,label)=bounded_output(Command::new(&exe).args(["--resolve-ui-context",fields[1],fields[2],"io.github.yawasau.speedbackup.webview"]),8)?;
     if !status.success(){return Err(err("platform socket context unavailable"));}
     let label=label.trim_end_matches('\n');
     if label.is_empty()||label.len()>4096||label.bytes().any(|b|b<=32||b>=127){return Err(err("platform socket context invalid"));}
-    Ok(label.into())
+    Ok((label.into(),fields[1].parse().map_err(|_|err("host uid invalid"))?))
 }
 fn ui_name(name:&str)->bool {name.strip_prefix("sb-ui-").is_some_and(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)))}
 fn ui_connect(name:&str)->io::Result<UiStream> {
@@ -93,25 +100,26 @@ impl RequestWake {
         Ok(Self{reader,writer:std::sync::Arc::new(writer)})
     }
     fn wait(&self,listener:&UiListener)->io::Result<()> {
+        self.wait_with(listener,None)
+    }
+    fn wait_with(&self,listener:&UiListener,external:Option<i32>)->io::Result<()> {
         let mut fds=[speedbackup_native_rs::PollFd{fd:listener.as_raw_fd(),events:1,revents:0},
-            speedbackup_native_rs::PollFd{fd:self.reader.as_raw_fd(),events:1,revents:0}];
-        let result=unsafe{speedbackup_native_rs::poll(fds.as_mut_ptr(),2,100)};
+            speedbackup_native_rs::PollFd{fd:self.reader.as_raw_fd(),events:1,revents:0},
+            speedbackup_native_rs::PollFd{fd:external.unwrap_or(-1),events:1,revents:0}];
+        let result=unsafe{speedbackup_native_rs::poll(fds.as_mut_ptr(),3,100)};
         if result<0 {let e=io::Error::last_os_error();if e.kind()!=io::ErrorKind::Interrupted{return Err(e);}}
         let mut byte=[0u8;64];while self.reader.recv(&mut byte).is_ok(){}
         Ok(())
     }
 }
-#[path = "web_language_map.rs"]
-mod terminal_language_map;
 pub(super) fn terminal_text(text: &str) -> String {
     let lang = std::env::var("SPEEDBACKUP_UI_LANGUAGE").ok().filter(|v| matches!(v.as_str(),"zh-Hans"|"zh-Hant")).unwrap_or_else(||std::env::var("SCRIPT_LANG").unwrap_or_default());
-    if matches!(lang.as_str(),"zh-Hans"|"zh-Hant"|"CN"|"cn"|"TW"|"tw"){return terminal_language_map::text(text);}
     let simplified = match lang.as_str() {
         "CN" | "cn" | "zh-Hans" => true,
         "TW" | "tw" | "zh-Hant" => false,
         _ => matches!(web_language(None).as_deref(), Ok("zh-Hans")),
     };
-    if simplified { text.chars().map(terminal_language_map::simplify).collect() } else { text.to_owned() }
+    if simplified { super::opencc::t2s(text) } else { text.to_owned() }
 }
 // Human-facing notices must not abort a successfully detached worker when its
 // terminal/pipe disappears. Machine-readable command output keeps its contract.
@@ -129,7 +137,19 @@ fn picker_directory(base: &Path, value: &str) -> io::Result<PathBuf> {
     if value.len() > 4096 || value.chars().any(|c| c.is_control()) {
         return Err(err("路徑含不支援的字元或過長"));
     }
-    let p = if value.is_empty() { base.to_path_buf() } else if Path::new(value).is_absolute() {
+    let user = speedbackup_native_rs::host_user();
+    let storage = if user == 0 {
+        PathBuf::from("/storage/emulated/0")
+    } else {
+        let fuse = PathBuf::from(format!("/mnt/user/{user}/emulated/{user}"));
+        if fuse.is_dir() { fuse } else { PathBuf::from(format!("/storage/emulated/{user}")) }
+    };
+    let alias = Path::new("/sdcard");
+    let p = if let Ok(relative) = Path::new(value).strip_prefix(alias) {
+        Path::new(&storage).join(relative)
+    } else if value.is_empty() && base == alias {
+        PathBuf::from(&storage)
+    } else if value.is_empty() { base.to_path_buf() } else if Path::new(value).is_absolute() {
         PathBuf::from(value)
     } else { base.join(value) };
     let mut p = fs::canonicalize(p)?;
@@ -140,34 +160,238 @@ fn picker_directory(base: &Path, value: &str) -> io::Result<PathBuf> {
     if !p.is_dir() { return Err(err("不是可瀏覽的資料夾")); }
     Ok(p)
 }
-pub(super) fn picker_listing(base: &Path, value: &str, offset: usize) -> io::Result<String> {
+fn is_archive_file_name(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    l.ends_with(".tar") || l.ends_with(".tar.zst") || l.ends_with(".tar.lz4") || l.ends_with(".zst") || l.ends_with(".lz4") || l.ends_with(".gz") || l.ends_with(".xz") || l.ends_with(".tgz")
+}
+
+fn dir_has_speedbackup_app_pair(dir: &Path) -> bool {
+    if !fs::symlink_metadata(dir.join("app_details.json")).is_ok_and(|m| m.is_file() && m.len() > 2) {
+        return false;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return false; };
+    for e in rd.take(16).flatten() {
+        if !e.file_type().is_ok_and(|t| t.is_file()) { continue; }
+        let n = e.file_name();
+        let l = n.to_string_lossy().to_ascii_lowercase();
+        if l.starts_with("apk.") || l.starts_with("user.") || l.starts_with("user_de.") || l.starts_with("data.") || l.starts_with("obb.") || l.ends_with(".apk") {
+            return true;
+        }
+    }
+    false
+}
+
+fn quick_is_backup_set(dir: &Path) -> bool {
+    if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+        if matches!(
+            name,
+            "Android" | "DCIM" | "Pictures" | "Movies" | "Music" | "Download" | "Documents"
+                | "Notifications" | "Ringtones" | "Alarms" | "Podcasts" | "Audiobooks" | "LOST.DIR"
+        ) {
+            return false;
+        }
+    }
+    if fs::symlink_metadata(dir.join("wifi").join("wifi.json")).is_ok_and(|m| m.is_file())
+        || fs::symlink_metadata(dir.join("communications").join("messages.current")).is_ok_and(|m| m.is_file())
+        || fs::symlink_metadata(dir.join("communications").join("calls.current")).is_ok_and(|m| m.is_file())
+    {
+        return true;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return false; };
+    for entry in rd.take(24).flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+        let fname = entry.file_name();
+        let Some(name) = fname.to_str() else { continue; };
+        if name.starts_with('.') { continue; }
+        if name == "Media" {
+            if let Ok(mrd) = fs::read_dir(entry.path()) {
+                for me in mrd.take(16).flatten() {
+                    if me.file_type().is_ok_and(|t| t.is_file()) && is_archive_file_name(&me.file_name().to_string_lossy()) {
+                        return true;
+                    }
+                }
+            }
+        } else if !matches!(name, "tools" | "wifi" | "telephony" | "communications" | "log" | "contacts" | "sms" | "calllog" | "Android")
+            && dir_has_speedbackup_app_pair(&entry.path())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn picker_shortcuts() -> String {
+    let user = speedbackup_native_rs::host_user();
+    let internal = if user == 0 {
+        PathBuf::from("/storage/emulated/0")
+    } else {
+        let fuse = PathBuf::from(format!("/mnt/user/{user}/emulated/{user}"));
+        if fuse.is_dir() { fuse } else { PathBuf::from(format!("/storage/emulated/{user}")) }
+    };
+    let mut items: Vec<(String, String)> = Vec::new();
+    if let Some(s) = internal.to_str() {
+        items.push(("內部儲存".into(), s.to_owned()));
+        for (lbl, sub) in [("下載", "Download"), ("文件", "Documents")] {
+            let p = internal.join(sub);
+            if p.is_dir() {
+                if let Some(ps) = p.to_str() {
+                    items.push((lbl.into(), ps.to_owned()));
+                }
+            }
+        }
+    }
+    if let Ok(rd) = fs::read_dir("/storage") {
+        let mut ext = Vec::new();
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let Some(ns) = name.to_str() else { continue; };
+            if matches!(ns, "emulated" | "self") || ns.starts_with('.') || ns.chars().any(char::is_control) {
+                continue;
+            }
+            let p = e.path();
+            if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                if let Some(ps) = p.to_str() {
+                    ext.push((format!("外置 · {ns}"), ps.to_owned()));
+                }
+            }
+        }
+        ext.sort();
+        items.extend(ext);
+    }
+    items
+        .into_iter()
+        .map(|(l, p)| format!("{{\"label\":{},\"path\":{}}}", json(&l), json(&p)))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+pub(super) fn picker_listing(
+    base: &Path,
+    value: &str,
+    offset: usize,
+    include_files: bool,
+    show_hidden: bool,
+    sort_by: &str,
+    sort_desc: bool,
+) -> io::Result<String> {
     if offset > 100_000 { return Err(err("目錄項目過多，請輸入更精確的路徑")); }
     let dir = picker_directory(base, value)?;
-    let mut entries = fs::read_dir(&dir)?.skip(offset);
     let mut rows = Vec::new();
-    let mut consumed = 0;
-    let mut more = true;
-    // Bounded response and per-page work; no recursion, file reads or icon extraction.
-    while consumed < 200 {
-        let Some(entry) = entries.next() else { more = false; break; };
-        consumed += 1;
+    // Stable filtered ordering before pagination. Bound enumeration and response;
+    // read_dir order is not stable across requests and must not define cursors.
+    for (index, entry) in fs::read_dir(&dir)?.enumerate() {
+        if index >= 100_000 { return Err(err("目錄項目過多，請輸入更精確的路徑")); }
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue; };
-        if name.chars().any(|c| c.is_control()) { continue; }
+        let hidden = name.starts_with('.');
+        if (!show_hidden && hidden) || name.chars().any(|c| c.is_control()) { continue; }
         let kind = entry.file_type()?;
         // Do not follow arbitrary symlinks or device nodes while enumerating.
-        if !kind.is_dir() && !kind.is_file() { continue; }
+        if !kind.is_dir() && !(include_files && kind.is_file()) { continue; }
         let path = entry.path();
-        let Some(path) = path.to_str() else { continue; };
-        rows.push((!kind.is_dir(), name.to_owned(), format!("{{\"name\":{},\"path\":{},\"directory\":{}}}", json(name), json(path), kind.is_dir())));
+        let Some(path_str) = path.to_str() else { continue; };
+        let meta = fs::symlink_metadata(&path).ok();
+        let size = if kind.is_file() { meta.as_ref().map(|m| m.len()).unwrap_or(0) } else { 0 };
+        let mtime = meta.as_ref().map(|m| m.mtime()).unwrap_or(0);
+        let backup_set = kind.is_dir() && !hidden && quick_is_backup_set(&path);
+        let row_json = format!(
+            "{{\"name\":{},\"path\":{},\"directory\":{},\"size\":{},\"mtime\":{},\"hidden\":{},\"backupSet\":{}}}",
+            json(name), json(path_str), kind.is_dir(), size, mtime, hidden, backup_set
+        );
+        rows.push((!kind.is_dir(), name.to_ascii_lowercase(), name.to_owned(), mtime, size, row_json));
     }
-    rows.sort_by(|a,b| (&a.0,&a.1).cmp(&(&b.0,&b.1)));
+    rows.sort_by(|a, b| {
+        let dir_ord = a.0.cmp(&b.0);
+        if dir_ord != std::cmp::Ordering::Equal { return dir_ord; }
+        let ord = match sort_by {
+            "mtime" => a.3.cmp(&b.3).then_with(|| a.1.cmp(&b.1)),
+            "size" => a.4.cmp(&b.4).then_with(|| a.1.cmp(&b.1)),
+            _ => a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)),
+        };
+        if sort_desc { ord.reverse() } else { ord }
+    });
+    let more = rows.len() > offset.saturating_add(200);
     let path = dir.to_str().ok_or_else(|| err("路徑編碼不支援"))?;
     let parent = dir.parent().and_then(Path::to_str).unwrap_or(path);
-    Ok(format!("{{\"path\":{},\"parent\":{},\"next\":{},\"entries\":[{}]}}", json(path), json(parent),
-        if more { (offset + consumed).to_string() } else { "null".into() },
-        rows.into_iter().map(|v|v.2).collect::<Vec<_>>().join(",")))
+    Ok(format!(
+        "{{\"path\":{},\"parent\":{},\"next\":{},\"shortcuts\":[{}],\"entries\":[{}]}}",
+        json(path),
+        json(parent),
+        if more { (offset + 200).to_string() } else { "null".into() },
+        picker_shortcuts(),
+        rows.into_iter().skip(offset).take(200).map(|v| v.5).collect::<Vec<_>>().join(",")
+    ))
+}
+
+fn valid_single_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.chars().any(char::is_control)
+}
+
+fn is_protected_dir(p: &Path) -> bool {
+    if matches!(
+        p.to_str(),
+        Some("/" | "/storage" | "/storage/emulated" | "/storage/emulated/0" | "/sdcard" | "/data" | "/system" | "/vendor" | "/product" | "/proc" | "/sys" | "/dev")
+    ) {
+        return true;
+    }
+    ["/proc", "/sys", "/dev", "/system", "/vendor", "/product"].iter().any(|r| p.starts_with(r))
+}
+
+pub(super) fn picker_manage(op: &str, raw_path: &str, arg: &str) -> io::Result<String> {
+    if raw_path.is_empty() || raw_path.len() > 4096 || raw_path.chars().any(char::is_control) {
+        return Err(err("路徑無效"));
+    }
+    match op {
+        "mkdir" => {
+            let name = arg.trim();
+            if !valid_single_name(name) { return Err(err("資料夾名稱無效")); }
+            let parent = picker_directory(Path::new("/sdcard"), raw_path)?;
+            if ["/proc", "/sys", "/dev", "/system", "/vendor"].iter().any(|r| parent.starts_with(r)) {
+                return Err(err("不允許在系統目錄建立資料夾"));
+            }
+            let target = parent.join(name);
+            if fs::symlink_metadata(&target).is_ok() {
+                return Err(err("同名檔案或資料夾已存在"));
+            }
+            fs::create_dir(&target)?;
+            Ok(target.to_str().unwrap_or("").to_owned())
+        }
+        "rename" => {
+            let name = arg.trim();
+            if !valid_single_name(name) { return Err(err("新名稱無效")); }
+            let target = fs::canonicalize(Path::new(raw_path))?;
+            if is_protected_dir(&target) { return Err(err("不允許重新命名受保護目錄")); }
+            let parent = target.parent().ok_or_else(|| err("找不到上層目錄"))?;
+            let dest = parent.join(name);
+            if fs::symlink_metadata(&dest).is_ok() {
+                return Err(err("目標名稱已存在"));
+            }
+            fs::rename(&target, &dest)?;
+            Ok(dest.to_str().unwrap_or("").to_owned())
+        }
+        "rmdir" => {
+            let target = fs::canonicalize(Path::new(raw_path))?;
+            if is_protected_dir(&target) { return Err(err("不允許刪除受保護目錄")); }
+            let meta = fs::symlink_metadata(&target)?;
+            if !meta.is_dir() { return Err(err("目標不是資料夾")); }
+            fs::remove_dir(&target).map_err(|e| {
+                if e.kind() == io::ErrorKind::DirectoryNotEmpty || e.raw_os_error() == Some(39) {
+                    err("資料夾非空，僅支援刪除空資料夾（刪除備份請使用「備份管理」）")
+                } else {
+                    e
+                }
+            })?;
+            Ok("OK".into())
+        }
+        _ => Err(err("不支援的目錄操作")),
+    }
 }
 pub(super) fn err(s: &str) -> io::Error {
     io::Error::other(s)
@@ -249,7 +473,126 @@ struct Row {
     marker: usize,
     apk_start: usize,
 }
+pub(super) const LIST_SCHEMA: &str = "speedbackup.list.v1";
+
+pub(super) fn is_json_list(text: &str) -> bool {
+    text.trim_start().starts_with('{')
+}
+
+fn parse_json_rows(text: &str, kind: &str) -> io::Result<Vec<Row>> {
+    if text.starts_with('\u{feff}') || text.contains('\0') {
+        return Err(err("清單格式不支援"));
+    }
+    let val: serde_json::Value = serde_json::from_str(text).map_err(|_| err("JSON 清單格式錯誤"))?;
+    let root = val.as_object().ok_or_else(|| err("JSON 清單根節點無效"))?;
+    if root.get("schema").and_then(|v| v.as_str()) != Some(LIST_SCHEMA) {
+        return Err(err("不支援的 JSON 清單版本"));
+    }
+    if root.get("kind").and_then(|v| v.as_str()) != Some(kind) {
+        return Err(err("JSON 清單類型不符"));
+    }
+    let items = root.get("items").and_then(|v| v.as_array()).ok_or_else(|| err("JSON 清單缺少 items"))?;
+    let mut out = Vec::with_capacity(items.len());
+    let mut seen = BTreeSet::new();
+    for (idx, item) in items.iter().enumerate() {
+        let obj = item.as_object().ok_or_else(|| err("JSON 清單項目無效"))?;
+        let label = obj.get("label").and_then(|v| v.as_str()).ok_or_else(|| err("JSON 清單缺少 label"))?;
+        let enabled = obj.get("enabled").and_then(|v| v.as_bool()).ok_or_else(|| err("JSON 清單缺少 enabled"))?;
+        let data_only = obj.get("dataOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+        if label.is_empty() || label.len() > 1024 || label.chars().any(char::is_control) {
+            return Err(err("JSON 清單名稱無效"));
+        }
+        if kind == "apps" {
+            let pkg = obj.get("pkg").and_then(|v| v.as_str()).ok_or_else(|| err("JSON 清單缺少 pkg"))?;
+            if !package(pkg) || label.starts_with(['#', '＃', '!', '！']) {
+                return Err(err("JSON 應用清單項目無效"));
+            }
+            if pkg == crate::applist::HOST_PACKAGE { continue; }
+            if !seen.insert(pkg.to_string()) {
+                return Err(err("JSON 應用清單有重複套件"));
+            }
+            out.push(Row { line: idx, pkg: pkg.into(), label: label.into(), enabled, data_only, prefix: 0, marker: 0, apk_start: 0 });
+        } else if kind == "remote-delete" {
+            let prefix = format!("{}. ", idx + 1);
+            if !label.starts_with(&prefix) || label.len() <= prefix.len() {
+                return Err(err("刪除清單格式無效，未刪除任何備份"));
+            }
+            out.push(Row { line: idx, pkg: format!("row-{idx}"), label: label.into(), enabled, data_only: false, prefix: 0, marker: 0, apk_start: 0 });
+        } else {
+            if data_only && (kind != "remote" || !remote_apk_supported(label)) {
+                return Err(err("此項目不支援僅 APK"));
+            }
+            let telephony = matches!(label, "@telephony:messages" | "@telephony:calls");
+            let safe = !label.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '#' | '＃')) && !matches!(label, "." | "..");
+            let archive = [".tar", ".tar.zst", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.lz4", ".tar.lzma", ".tar.lzo"].iter().any(|ext| label.ends_with(ext));
+            let valid = safe && if kind == "media" { archive } else { telephony || (!label.contains(':') && !label.starts_with('@')) };
+            if !valid {
+                return Err(err("清單包含不支援的有效項目，未修改原檔"));
+            }
+            if !seen.insert(label.to_string()) {
+                return Err(err("清單有重複項目，請先確認原檔"));
+            }
+            out.push(Row { line: idx, pkg: format!("row-{idx}"), label: label.into(), enabled, data_only, prefix: 0, marker: 0, apk_start: 0 });
+        }
+    }
+    Ok(out)
+}
+
+fn serialize_json_rows(rows: &[Row], kind: &str) -> io::Result<String> {
+    let mut out = String::with_capacity(rows.len() * 64 + 64);
+    out.push_str("{\"schema\":\"");
+    out.push_str(LIST_SCHEMA);
+    out.push_str("\",\"kind\":");
+    out.push_str(&serde_json::to_string(kind).map_err(|_| err("JSON 編碼失敗"))?);
+    out.push_str(",\"items\":[");
+    if !rows.is_empty() {
+        out.push('\n');
+        for (idx, r) in rows.iter().enumerate() {
+            out.push_str("{\"label\":");
+            out.push_str(&serde_json::to_string(&r.label).map_err(|_| err("JSON 編碼失敗"))?);
+            if kind == "apps" {
+                out.push_str(",\"pkg\":");
+                out.push_str(&serde_json::to_string(&r.pkg).map_err(|_| err("JSON 編碼失敗"))?);
+            }
+            out.push_str(",\"enabled\":");
+            out.push_str(if r.enabled { "true" } else { "false" });
+            out.push_str(",\"dataOnly\":");
+            out.push_str(if r.data_only { "true" } else { "false" });
+            out.push('}');
+            if idx + 1 < rows.len() { out.push(','); }
+            out.push('\n');
+        }
+    }
+    out.push_str("]}\n");
+    let verified = parse_json_rows(&out, kind)?;
+    if verified.len() != rows.len()
+        || verified.iter().zip(rows).any(|(a, b)| a.label != b.label || (kind == "apps" && a.pkg != b.pkg) || a.enabled != b.enabled || a.data_only != b.data_only)
+    {
+        return Err(err("JSON 清單寫回驗證不符"));
+    }
+    Ok(out)
+}
+
+fn export_lines(rows: &[Row], kind: &str, active_only: bool) -> String {
+    let mut out = String::with_capacity(rows.len() * 40);
+    for r in rows {
+        if active_only && !r.enabled { continue; }
+        if !r.enabled { out.push('#'); }
+        if r.data_only { out.push('!'); }
+        out.push_str(&r.label);
+        if kind == "apps" {
+            out.push(' ');
+            out.push_str(&r.pkg);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 fn raw_rows(text: &str) -> io::Result<Vec<Row>> {
+    if is_json_list(text) {
+        return parse_json_rows(text, "apps");
+    }
     if text.starts_with('\u{feff}') {
         return Err(err("清單含 UTF-8 BOM，請先以無 BOM 的 UTF-8 儲存"));
     }
@@ -334,6 +677,9 @@ fn rows(text:&str)->io::Result<Vec<Row>> {
 }
 use super::restore_item::{remote_item_kind,remote_apk_supported,RemoteItemKind};
 fn selection_rows(text:&str,kind:&str)->io::Result<Vec<Row>> {
+    if is_json_list(text) {
+        return parse_json_rows(text, kind);
+    }
     if kind=="remote-delete" {
         let mut out=Vec::new();
         for (line,raw) in text.split_inclusive('\n').enumerate() {
@@ -407,6 +753,27 @@ fn edit(original: &str, rows: &[Row], body: &str, selection: Option<&str>) -> io
     }
     if states.len() != rows.len() || rows.iter().any(|r| !states.contains_key(r.pkg.as_str())) {
         return Err(err("選擇清單不完整或套件不符"));
+    }
+    if is_json_list(original) {
+        let kind = selection.unwrap_or("apps");
+        let mut updated = Vec::with_capacity(rows.len());
+        for (idx, r) in rows.iter().enumerate() {
+            let (selected, apk) = states[r.pkg.as_str()];
+            if apk && selection.is_some_and(|k| k != "remote" || !remote_apk_supported(&r.label)) {
+                return Err(err("此項目不支援僅 APK"));
+            }
+            updated.push(Row {
+                line: idx,
+                pkg: r.pkg.clone(),
+                label: r.label.clone(),
+                enabled: selected,
+                data_only: apk,
+                prefix: 0,
+                marker: 0,
+                apk_start: 0,
+            });
+        }
+        return serialize_json_rows(&updated, kind);
     }
     let changes: BTreeMap<_, _> = rows.iter().map(|r| (r.line, r)).collect();
     let mut output = String::new();
@@ -594,6 +961,16 @@ fn respond(s: &mut UiStream, status: &str, kind: &str, body: &str) -> io::Result
 fn respond_inner(s: &mut UiStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
     write!(s,"HTTP/1.1 {status}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n{body}",body.len())
 }
+// Track replacement as well as content: copying identical JSON is an explicit reset.
+fn selection_revision(path: &Path) -> io::Result<String> {
+    let (text, m) = read(path)?;
+    selection_revision_parts(&text, &m)
+}
+fn selection_revision_parts(text: &str, m: &Metadata) -> io::Result<String> {
+    super::sha256_reader_hex(format!("{}:{}:{}:{}:{}:{}:{}:{}\0{}",
+        m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(),
+        m.mode(), text).as_bytes())
+}
 struct Session {
     parent: PathBuf,
     path: PathBuf,
@@ -603,6 +980,7 @@ struct Session {
     _dir: File,
     selection: bool,
     selection_kind: Option<String>,
+    ssaid_packages:Option<BTreeSet<String>>,
 }
 impl Session {
     fn new(path: &Path, app_list: bool) -> io::Result<Self> {Self::new_kind(path,if app_list {Some("apps")} else {None})}
@@ -641,7 +1019,7 @@ impl Session {
             original,
             metadata,
             rows,
-            _dir: dir,
+            _dir: dir,ssaid_packages:None,
             selection:matches!(kind,Some("remote"|"media"|"remote-delete")),
             selection_kind:kind.filter(|k| matches!(*k,"remote"|"media"|"remote-delete")).map(str::to_owned),
         })
@@ -706,17 +1084,42 @@ fn icon_map_path(list:&Path)->io::Result<PathBuf> {
     name.hash(&mut key);
     Ok(tmp.join(format!(".remote-icons-{:016x}.tsv",key.finish())))
 }
+fn copy_remote_delete_icon_map(from: &Path, to: &Path) -> io::Result<String> {
+    let tmp = PathBuf::from(std::env::var_os("TMPDIR").ok_or_else(|| err("icon TMPDIR missing"))?);
+    for list in [from, to] {
+        if list.file_name().and_then(|name| name.to_str()) != Some("remote_delete.json")
+            || !list.canonicalize()?.starts_with(&tmp)
+        {
+            return Err(err("invalid remote picker list"));
+        }
+    }
+    if read(from)?.0 != read(to)?.0 {
+        return Err(err("remote picker rows changed"));
+    }
+    let dest = icon_map_path(to)?;
+    super::publish_file::publish(&icon_map_path(from)?, &dest, Some(0o600), false, None)?;
+    super::sha256_reader_hex(open(&dest)?)
+}
+
 fn clear_icon_map(list:&Path)->io::Result<()> {
     let path=icon_map_path(list)?;
     match fs::remove_file(path){Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e)}
     // Remove only the known legacy sidecar, never the list or JSON backup.
-    if list.file_name().is_some_and(|n|n=="appList_network.txt") {
+    if list.file_name().is_some_and(|n|n=="appList_network.txt"||n=="appList_network.json") {
         let _=fs::remove_file(list.with_file_name("appList_network.txt.icons.tsv"));
     }
     Ok(())
 }
 // Display-only metadata. Selection IDs and destructive-operation snapshots never change.
+fn icon_package_names(session:&Session)->BTreeMap<String,String>{
+    icon_metadata_maps(session,false,false).0
+}
 fn icon_packages(session:&Session,restore:bool)->(BTreeMap<String,String>,BTreeMap<String,String>){
+    icon_metadata_maps(session,restore,true)
+}
+// Names-only consumers never expose icon bytes. Keep all icon validation on the
+// rendering path, without decoding PNGs only to discard them during list setup.
+fn icon_metadata_maps(session:&Session,restore:bool,include_icons:bool)->(BTreeMap<String,String>,BTreeMap<String,String>){
     if !session.selection {
         let packages=session.rows.iter().map(|r|(r.pkg.clone(),r.pkg.clone())).collect();let mut values=BTreeMap::new();let mut budget=0;
         if restore {for r in &session.rows {
@@ -732,25 +1135,45 @@ fn icon_packages(session:&Session,restore:bool)->(BTreeMap<String,String>,BTreeM
         return (packages,values);
     }
     let Ok(path)=icon_map_path(&session.path) else{return (BTreeMap::new(),BTreeMap::new());};
-    let mut names=BTreeMap::new();
     let text=(||->io::Result<String>{let mut f=open(&path)?;if f.metadata()?.len()>20*1024*1024{return Err(err("icon map limit"));}let mut text=String::new();Read::by_ref(&mut f).take(20*1024*1024+1).read_to_string(&mut text)?;if text.len()>20*1024*1024{return Err(err("icon map limit"));}Ok(text)})();
-    if let Ok(text)=text{
-        for line in text.lines(){if let Some((name,rest))=line.split_once('\t'){
-            let (pkg,extra)=rest.split_once('\t').unwrap_or((rest,""));
-            let icon=extra.split('\t').next().unwrap_or("");
-            if package(pkg){names.insert(name.to_owned(),(pkg.to_owned(),if super::profile::valid_icon(icon){icon.to_owned()}else{String::new()}));}
-        }}
-    }
+    let names=text.as_deref().map(|text|parse_icon_map(text,include_icons)).unwrap_or_default();
     let packages=session.rows.iter().filter_map(|r|names.get(&r.label).map(|(p,_)|(r.pkg.clone(),p.clone()))).collect();
     let mut budget=0;let values=session.rows.iter().filter_map(|r|names.get(&r.label).and_then(|(_,v)|{if !v.is_empty()&&budget+v.len()<=16*1024*1024{budget+=v.len();Some((r.pkg.clone(),v.clone()))}else{None}})).collect();
     (packages,values)
+}
+fn is_manage_extra_pkg(pkg:&str)->bool{
+    matches!(pkg,"@manage:calls"|"@manage:messages"|"@manage:wifi")
+        || pkg.strip_prefix("@manage:media:").is_some_and(|f|!f.is_empty()&&!f.contains(['/','\\'])&&!f.chars().any(char::is_control))
+}
+fn parse_icon_map(text:&str,include_icons:bool)->BTreeMap<String,(String,String)>{
+    let mut names=BTreeMap::new();
+    for line in text.lines(){if let Some((name,rest))=line.split_once('\t'){
+        let (pkg,extra)=rest.split_once('\t').unwrap_or((rest,""));
+        let icon=extra.split('\t').next().unwrap_or("");
+        if package(pkg)||is_manage_extra_pkg(pkg){names.insert(name.to_owned(),(pkg.to_owned(),if include_icons&&super::profile::valid_icon(icon){icon.to_owned()}else{String::new()}));}
+    }}
+    names
 }
 fn build_icon_map(args:&[String])->io::Result<()> {
     // Internal CLI: selection-web --icon-map LIST METADATA_ROOT. No HTTP file paths.
     let list=Path::new(&args[1]);let root=Path::new(&args[2]);
     if !root.is_absolute() || !fs::symlink_metadata(root)?.is_dir(){return Err(err("icon metadata root"));}
     let session=Session::new_kind(list,Some(if args.get(3).is_some_and(|v|v=="remote-delete"){"remote-delete"}else{"remote"}))?;let mut out=String::new();
-    let (fallback,_) = icon_packages(&session,false);
+    let mut fallback = icon_package_names(&session);
+    if session.selection_kind.as_deref()==Some("remote-delete") {
+        let mut sidecar = list.as_os_str().to_os_string();
+        sidecar.push(".icons.tsv");
+        if let Ok((text, _)) = read(Path::new(&sidecar)) {
+            let by_label = parse_icon_map(&text, false);
+            for row in &session.rows {
+                if !fallback.contains_key(&row.pkg) {
+                    if let Some((pkg, _)) = by_label.get(&row.label) {
+                        fallback.insert(row.pkg.clone(), pkg.clone());
+                    }
+                }
+            }
+        }
+    }
     for row in &session.rows {
         let name=if session.selection_kind.as_deref()==Some("remote-delete"){row.label.strip_prefix(&format!("{}. ",row.line+1)).unwrap_or(&row.label)}else{&row.label};
         if name.contains(['/', '\\']) || matches!(name,"."|".."){continue;}
@@ -768,7 +1191,7 @@ fn build_icon_map(args:&[String])->io::Result<()> {
     let dest=icon_map_path(list)?;
     session.unchanged()?;
     super::publish_file::publish_bytes_guarded(out.as_bytes(),&dest,Some(0o600),false,&mut ||session.unchanged())?;
-    if list.file_name().is_some_and(|n|n=="appList_network.txt") {let _=fs::remove_file(list.with_file_name("appList_network.txt.icons.tsv"));}
+    if list.file_name().is_some_and(|n|n=="appList_network.txt"||n=="appList_network.json") {let _=fs::remove_file(list.with_file_name("appList_network.txt.icons.tsv"));}
     Ok(())
 }
 struct Icons {
@@ -929,17 +1352,9 @@ fn device_users() -> io::Result<String> {
 }
 
 fn bounded_output(command: &mut Command, seconds: u64) -> io::Result<(std::process::ExitStatus, String)> {
-    bounded_output_input(command,seconds,None)
-}
-fn bounded_output_input(command: &mut Command, seconds: u64, input: Option<&'static [u8]>) -> io::Result<(std::process::ExitStatus, String)> {
     let deadline = Instant::now() + Duration::from_secs(seconds);
-    let rebind=command.get_args().any(|a|a=="--rebind-origin"||a=="--grant-overlay");
-    let mut child = super::command_lifecycle::OwnedChild::spawn(command.stdin(if input.is_some(){Stdio::piped()}else{Stdio::null()}).stdout(Stdio::piped()).stderr(if rebind{Stdio::inherit()}else{Stdio::null()}))?;
-    let input_result=input.map(|bytes| {
-        let mut stdin=child.stdin.take().expect("piped stdin");
-        let(tx,rx)=std::sync::mpsc::channel();
-        std::thread::spawn(move||{let result=stdin.write_all(bytes);drop(stdin);let _=tx.send(result);});rx
-    });
+    let rebind=command.get_args().any(|a|a=="--rebind-origin"||a=="--prepare-origin"||a=="--grant-overlay");
+    let mut child = super::command_lifecycle::OwnedChild::spawn(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(if rebind{Stdio::inherit()}else{Stdio::null()}))?;
     let result = (|| {
         let stdout = child.stdout.take().ok_or_else(|| err("helper stdout"))?;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -953,7 +1368,6 @@ fn bounded_output_input(command: &mut Command, seconds: u64, input: Option<&'sta
         read?;
         if bytes.len() > 4096 { return Err(err("helper output limit")); }
         let text = String::from_utf8(bytes).map_err(|_| err("helper encoding"))?;
-        if let Some(rx)=input_result {rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|_|err("helper input timeout"))??;}
         let status=super::command_lifecycle::wait_checked(&mut child,deadline.saturating_duration_since(Instant::now()),||Ok(()))?;
         if let Some(signal)=std::os::unix::process::ExitStatusExt::signal(&status) {
             eprintln!("NATIVE_HELPER_CRASH pid={} signal={signal}",child.id());
@@ -969,6 +1383,9 @@ fn prepare_host_access(user:u32,sdk:u32) {
     let user=user.to_string();
     let mut requests:Vec<(&str,Vec<&str>)>=Vec::new();
     if sdk>=33 {requests.push(("/system/bin/pm",vec!["grant","--user",&user,PACKAGE,"android.permission.POST_NOTIFICATIONS"]));}
+    for op in ["REQUEST_INSTALL_PACKAGES","SYSTEM_ALERT_WINDOW"] {
+        requests.push(("/system/bin/cmd",vec!["appops","set","--user",&user,PACKAGE,op,"allow"]));
+    }
     let whitelist=format!("+{PACKAGE}");
     requests.push(("/system/bin/cmd",vec!["deviceidle","whitelist",&whitelist]));
     requests.push(("/system/bin/cmd",vec!["appops","set","--user",&user,PACKAGE,"RUN_IN_BACKGROUND","allow"]));
@@ -980,26 +1397,6 @@ fn prepare_host_access(user:u32,sdk:u32) {
         }
     });}});
 }
-// Installation can happen before ReturnTask (notably APatch host setup).
-// Retain that event until a handoff actually succeeds, including capture retries.
-static WEBVIEW_FRESH_TASK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn ensure_webview(dex: &Path) -> io::Result<()> {
-    fn check(dex: &Path)->io::Result<(std::process::ExitStatus,String)>{bounded_output(Command::new("/system/bin/app_process").current_dir("/").env("CLASSPATH",dex).args(["/system/bin","com.xayah.dex.AppListReturn","--check"]),8)}
-    let (status,text)=check(dex)?;
-    if status.success()&&text.trim()=="OK" {return Ok(());}
-    if status.code()!=Some(10){return Err(err("WebView identity check failed"));}
-    let user=text.trim().strip_prefix("INSTALL\t").filter(|s| !s.is_empty()&&s.bytes().all(|b|b.is_ascii_digit())).ok_or_else(||err("WebView install user"))?;
-    let bytes=include_bytes!("../../webview/embedded/speedbackup-webview.apk");
-    terminal_println!("正在安裝 SpeedBackup 原生介面…");
-    // An anonymous pipe avoids mutable staging paths and SELinux file-label access.
-    let (installed,_) = bounded_output_input(Command::new("/system/bin/pm").args(["install","-r","--user",user,"-S",&bytes.len().to_string()]),60,Some(bytes))?;
-    if !installed.success(){return Err(err("WebView install failed"));}
-    WEBVIEW_FRESH_TASK.store(true, std::sync::atomic::Ordering::Release);
-    let (status,text)=check(dex)?;
-    if !status.success()||text.trim()!="OK" {return Err(err("installed WebView identity verification"));}
-    Ok(())
-}
-
 // This helper holds a Binder task token in memory for one editor session.
 // HTTP clients cannot choose a package/task or request an arbitrary launch.
 #[derive(PartialEq)]
@@ -1020,17 +1417,17 @@ impl Drop for ReturnTask {
     }
 }
 impl ReturnTask {
-    fn capture(url: Option<&str>) -> Option<Self> { Self::capture_once(url, false, web_console::managed(),None) }
-    fn capture_managed(url: &str,events:std::sync::mpsc::SyncSender<()>) -> Option<Self> {Self::capture_once(Some(url), false, true,Some(events))}
-    fn capture_once(url: Option<&str>, installed_once: bool, managed:bool,events:Option<std::sync::mpsc::SyncSender<()>>) -> Option<Self> {
+    fn capture(url: Option<&str>) -> Option<Self> { Self::capture_once(url, web_console::managed(),None,true) }
+    fn capture_managed(url: &str,events:std::sync::mpsc::SyncSender<()>) -> Option<Self> {Self::capture_once(Some(url), true,Some(events),false)}
+    fn capture_once(url: Option<&str>, managed:bool,events:Option<std::sync::mpsc::SyncSender<()>>,defer_ready:bool) -> Option<Self> {
         let url=Some(url?); // no installation or helper for legacy return-only mode
         let dex = std::env::current_exe().ok()?.parent()?.join("classes.dex");
         let mut command = Command::new("/system/bin/app_process");
         command.current_dir("/");
         command
             .env("CLASSPATH", &dex)
+            .env("SPEEDBACKUP_UI_DEFER_READY",if defer_ready {"1"}else{"0"})
             .env("SPEEDBACKUP_UI_LANGUAGE",web_language(None).unwrap_or_else(|_|"zh-Hant".into()))
-            .env("SPEEDBACKUP_WEBVIEW_FRESH_TASK", if installed_once || WEBVIEW_FRESH_TASK.load(std::sync::atomic::Ordering::Acquire) { "1" } else { "0" })
             .args(["/system/bin", "com.xayah.dex.AppListReturn"]);
         if let Some(url) = url {
             command.arg(url);
@@ -1097,11 +1494,6 @@ impl ReturnTask {
             terminal_println!("等待回到原終端或 SpeedBackup 卡片；不會搶走其他應用程式的前景。");
             ready=state.lines.recv_timeout(Duration::from_secs(if managed{2}else{920})).ok()?;
         }
-        if !installed_once && ready.trim().strip_prefix("INSTALL\t").is_some_and(|s| !s.is_empty() && s.bytes().all(|b|b.is_ascii_digit())) {
-            drop(state);
-            ensure_webview(&dex).map_err(|e| terminal_eprintln!("WEBVIEW_INSTALL_ERROR {e}")).ok()?;
-            return Self::capture_once(url, true, managed,events);
-        }
         if let Some(access)=ready.strip_prefix("HOST_ACCESS\t") {
             let fields=access.trim().split('\t').collect::<Vec<_>>();
             if fields.len()!=2{return None;}
@@ -1111,9 +1503,13 @@ impl ReturnTask {
             ready=state.lines.recv_timeout(Duration::from_secs(20)).ok()?;
         }
         if ready.trim()=="WAIT_HOST_SETUP" {ready=state.lines.recv_timeout(Duration::from_secs(125)).ok()?;}
+        // Standalone menu/editor dispatch starts after this function returns.
+        // BOUND only releases that bootstrap dependency; it is never view success.
+        if defer_ready && ready.trim()=="BOUND" {
+            return Some(state);
+        }
         match ready.trim() {
             "READY" | "READY_CUSTOM" => {
-                WEBVIEW_FRESH_TASK.store(false, std::sync::atomic::Ordering::Release);
                 Some(state)
             },
             _ => None,
@@ -1173,7 +1569,7 @@ impl ReturnTask {
             Ok(None)=>false,
             Ok(Some(status))=>{
                 terminal_eprintln!("WEBVIEW_CONTROLLER_EXITED pid={} exit={:?} signal={:?}",self.child.id(),status.code(),status.signal());
-                if status.signal().is_some(){super::crash_diagnostics::capture_process(Some(self.child.id()));}
+                if !status.success(){super::crash_diagnostics::capture_process(Some(self.child.id()));}
                 true
             },
             Err(error)=>{terminal_eprintln!("WEBVIEW_CONTROLLER_STATUS_FAILED {error}");true}
@@ -1186,7 +1582,11 @@ impl ReturnTask {
                 if background { b"BACKGROUND\n" } else { b"HOLD\n" }
             } else { b"RETURN\n" };
             self.child.stdin.as_mut()?.write_all(request).ok()?;
-            self.lines.recv_timeout(Duration::from_secs(10)).ok()
+            let deadline=Instant::now()+Duration::from_secs(10);
+            loop {
+                let line=self.lines.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?;
+                if line.trim()!="READY" {break Some(line);}
+            }
         })();
         if result.as_deref() == Some("HELD") {
             self.held = true;
@@ -1234,7 +1634,7 @@ fn editor_lock() -> io::Result<File> {
         .create(true)
         .mode(0o600)
         .custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE | speedbackup_native_rs::O_NONBLOCK)
-        .open("/data/local/tmp/.speedbackup-applist-web.lock")?;
+        .open(speedbackup_native_rs::host_path!("/.speedbackup/editor.lock"))?;
     let lock_meta = file.metadata()?;
     if !lock_meta.is_file()
         || lock_meta.uid() != 0
@@ -1299,7 +1699,24 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
     if args.len() < 4 && session.is_err() {
         return Err(session.err().unwrap());
     }
+    let mut session=session;
+    if flow=="restore" && std::env::var("SPEEDBACKUP_SSAID_SELECTION").as_deref()==Ok("1") {
+        let list=session.as_mut().map_err(|e|err(&e.to_string()))?;
+        let mut allowed=BTreeSet::new();
+        for row in &list.rows {
+            if Path::new(&row.label).file_name().and_then(|s|s.to_str())!=Some(&row.label){continue;}
+            let dir=list.parent.join(&row.label);
+            if !fs::symlink_metadata(&dir).is_ok_and(|m|m.is_dir()){continue;}
+            let path=dir.join("app_details.json");
+            if fs::symlink_metadata(&path).is_ok_and(|m|m.is_file()) &&
+                super::profile::backup_ssaid_package(&path).ok().flatten().as_deref()==Some(row.pkg.as_str()){allowed.insert(row.pkg.clone());}
+        }
+        list.ssaid_packages=Some(allowed);
+    }
     let list_data=if settings_only {"[]".to_string()} else {selection_flow::list_data(session.as_ref().ok(),selection)?};
+    let shared_for_sizes=std::env::var_os("SPEEDBACKUP_SHARED_CONFIG").map(PathBuf::from)
+        .or_else(||args.get(3).map(|root|Path::new(root).join("backup_settings.json")));
+    let size_scanner=if settings_only {None} else {selection_flow::AsyncSizeScanner::start(session.as_ref().ok(),selection,shared_for_sizes.as_deref())};
     ui_event("selection-open",concat!("build=",env!("CARGO_PKG_VERSION")));
     let mut configs: BTreeMap<&str, Result<Session, io::Error>> = BTreeMap::new();
     if let Some(root) = args.get(3) {
@@ -1307,13 +1724,13 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
         if !root.is_absolute() {
             return Err(err("設定目錄必須是絕對路徑"));
         }
-        for (key, name) in [if args[4] == "restore" {
-            ("restore", "restore_settings.conf")
-        } else {
-            ("backup", "backup_settings.conf")
-        }] {
-            configs.insert(key, Session::new(&root.join(name), false));
+        let mode=if args[4]=="restore" {"restore"} else {"backup"};
+        let shared=std::env::var_os("SPEEDBACKUP_SHARED_CONFIG").map(PathBuf::from)
+            .unwrap_or_else(||root.join("backup_settings.json"));
+        if !shared.is_absolute() || !matches!(shared.file_name().and_then(|n|n.to_str()), Some("backup_settings.json" | "backup_settings.conf")){
+            return Err(err("共用配置路徑無效"));
         }
+        configs.insert(mode,Session::new(&shared,false));
     }
     let mut random = [0u8; 32];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
@@ -1325,7 +1742,11 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
     listener.set_nonblocking(true)?;
     let origin = format!("unix://{host}");
     let url = format!("{origin}/#{token}");
-    let mut _console_page=web_console::Page::register(&url,!std::env::var("SPEEDBACKUP_AUTH_SETUP").is_ok_and(|v|v=="1"))?;
+    let auth_setup=std::env::var("SPEEDBACKUP_AUTH_SETUP").is_ok_and(|v|v=="1");
+    // The worker is waiting for a deletion choice while it displays this page.
+    // A slow remote inventory may already have printed progress to the console.
+    let review_output = !auth_setup && selection != Some("remote-delete");
+    let mut _console_page=web_console::Page::register(&url,review_output)?;
     let mut return_task = if args.len() >= 2 && _console_page.is_none() {
         ReturnTask::capture(if args.get(1).is_some_and(|s| s == "--open") {
             Some(&url)
@@ -1354,9 +1775,8 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
     struct EditorHealthStream(Option<UiStream>);
     impl Drop for EditorHealthStream { fn drop(&mut self){if let Some(s)=self.0.take(){let _=s.shutdown(std::net::Shutdown::Both);}} }
     let mut editor_health=EditorHealthStream(None);
-    let health_conf=args.get(3).map(|root|Path::new(root).join("backup_settings.conf")).unwrap_or_default();
+    let health_conf=std::env::var_os("SPEEDBACKUP_SHARED_CONFIG").map(PathBuf::from).or_else(||args.get(3).map(|root|Path::new(root).join("backup_settings.json"))).unwrap_or_default();
     let discovery = lan_discovery::Discovery::default();
-    let auth_setup=std::env::var("SPEEDBACKUP_AUTH_SETUP").is_ok_and(|v|v=="1");
     let mut configs_saved = false;
     // Root worker owns this display-only draft. It never authorizes a save or
     // operation, and disappears with this editor session. A reconnect claims a
@@ -1524,7 +1944,7 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
             ("POST", "/api/browse-path") if req.headers.get("content-type").is_some_and(|v| v == "text/plain;charset=UTF-8") => {
                 let result = (|| -> io::Result<String> {
                     let parts: Vec<_> = req.body.split('\n').collect();
-                    if parts.len() != 4 || !matches!(parts[1], "Custom_path" | "Output_path" | "list_location") {
+                    if !(4..=7).contains(&parts.len()) || !matches!(parts[1], "Custom_path" | "Output_path" | "list_location") {
                         return Err(err("路徑選擇請求無效"));
                     }
                     let state = configs.get(parts[0]).and_then(|v|v.as_ref().ok()).ok_or_else(||err("設定檔無法編輯"))?;
@@ -1532,11 +1952,25 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
                         return Err(err("此設定沒有該路徑欄位"));
                     }
                     let offset = parts[2].parse::<usize>().map_err(|_|err("頁碼無效"))?;
-                    picker_listing(state.path.parent().unwrap_or(Path::new("/")), parts[3], offset)
+                    let show_hidden = parts.get(4).is_some_and(|v| *v == "1");
+                    let sort_by = parts.get(5).copied().unwrap_or("name");
+                    let sort_desc = parts.get(6).is_some_and(|v| *v == "1");
+                    picker_listing(state.path.parent().unwrap_or(Path::new("/")), parts[3], offset, parts[1] == "list_location", show_hidden, sort_by, sort_desc)
                 })();
                 match result {
                     Ok(body) => { let _ = respond(&mut stream, "200 OK", "application/json", &body); }
                     Err(e) => { ui_error("browse", &e.to_string()); let _ = respond(&mut stream, "400 Bad Request", "text/plain", &e.to_string()); }
+                }
+            }
+            ("POST", "/api/picker-manage") if req.headers.get("content-type").is_some_and(|v| v == "text/plain;charset=UTF-8") => {
+                let result = (|| -> io::Result<String> {
+                    let parts: Vec<_> = req.body.split('\n').collect();
+                    if parts.len() != 3 { return Err(err("目錄操作請求無效")); }
+                    picker_manage(parts[0], parts[1], parts[2])
+                })();
+                match result {
+                    Ok(body) => { let _ = respond(&mut stream, "200 OK", "text/plain", &body); }
+                    Err(e) => { ui_error("picker-manage", &e.to_string()); let _ = respond(&mut stream, "400 Bad Request", "text/plain", &e.to_string()); }
                 }
             }
             ("POST", "/api/icons") => match icons.get(
@@ -1591,14 +2025,24 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
                 }
             }
             ("GET", "/api/manager") => {
+                let scope = if flow.is_empty() { String::new() } else {
+                    let parts = [flow.as_str(), args.get(2).map(String::as_str).unwrap_or("0"), &args[0]];
+                    let origin = std::env::var("SPEEDBACKUP_SELECTION_ORIGIN").unwrap_or_default();
+                    let origin = if std::env::var("SPEEDBACKUP_SSAID_SELECTION").as_deref()==Ok("1"){format!("{origin}\0ssaid")}else{origin};
+                    super::sha256_reader_hex(format!("{}\0{}",parts.join("\0"),origin).as_bytes())?
+                };
                 let available = |k: &str| configs.get(k).is_some_and(|v| v.is_ok());
                 let body = format!(
-                    "{{\"apps\":{},\"backup\":{},\"restore\":{},\"panel\":{},\"managed\":{},\"flow\":{},\"mode\":{},\"discoverySetup\":{},\"authSetup\":{}}}",
+                    "{{\"apps\":{},\"backup\":{},\"restore\":{},\"panel\":{},\"managed\":{},\"choiceScope\":{},\"choiceBefore\":{},\"choiceRevision\":{},\"extras\":{},\"flow\":{},\"mode\":{},\"discoverySetup\":{},\"authSetup\":{}}}",
                     session.is_ok(),
                     available("backup"),
                     available("restore"),
                     json(args.get(5).map(String::as_str).unwrap_or("manager")),
                     _console_page.is_some(),
+                    json(&scope),
+                    json(&std::env::var("SPEEDBACKUP_SELECTION_BEFORE").unwrap_or_default()),
+                    json(&session.as_ref().ok().and_then(|s|selection_revision_parts(&s.original, &s.metadata).ok()).unwrap_or_default()),
+                    json(&std::env::var("SPEEDBACKUP_PICKER_EXTRAS").unwrap_or_default()),
                     json(&flow),
                     json(selection.unwrap_or_else(||args.get(4).map(String::as_str).unwrap_or("apps"))),
                     std::env::var("SPEEDBACKUP_DISCOVERY_SETUP").is_ok_and(|v|v=="1"),
@@ -1688,12 +2132,37 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
                     &list_data,
                 );
             }
+            ("GET", "/api/sizes") => {
+                let body = size_scanner
+                    .as_ref()
+                    .map(|s| s.snapshot_json())
+                    .unwrap_or_else(|| "{\"done\":true,\"revision\":0,\"sizes\":{}}".to_string());
+                let _ = respond(&mut stream, "200 OK", "application/json", &body);
+            }
             ("POST", "/api/cancel") if req.body.is_empty() => {
+                let remote_manage_cancel = !configs_saved && !auth_setup && flow.is_empty()
+                    && selection == Some("remote-delete")
+                    && std::env::var("SPEEDBACKUP_REMOTE_MANAGE_CANCEL_ACK").as_deref() == Ok("1");
                 ui_event("selection-close","cancelled");
-                let _ = respond(&mut stream, "200 OK", "text/plain", "已取消，原檔未修改");
-                let _ = writeln!(io::stdout(), "{}", terminal_text("清單編輯取消，原檔未修改。"));
-                if let Some(page)=_console_page.as_mut(){page.return_to_menu();}
+                let cancel_text=if flow.is_empty() { "已取消，原檔未修改" } else { "已返回，未開始作業" };
+                let reply_sent = respond(&mut stream, "200 OK", "text/plain", cancel_text).is_ok();
+                let _ = writeln!(io::stdout(), "{}", terminal_text(cancel_text));
+                if let Some(page)=_console_page.as_mut(){if flow.is_empty(){page.return_to_menu();}else{page.cancel_selection();}}
+                if remote_manage_cancel || (matches!(flow.as_str(), "remote" | "restore") && !configs_saved && !auth_setup && std::env::var("SPEEDBACKUP_LOCAL_CANCEL_ACK").as_deref() == Ok("1")) {
+                    // Keep the editor foreground for the parent's next menu. A
+                    // stop, lost return task or failed handoff is never a cancel receipt.
+                    let acknowledged = reply_sent && match _console_page.as_mut() {
+                        Some(page) => page.acknowledge_remote_cancel(),
+                        None => return_task.take().is_some_and(|task| task.finish(true, false)),
+                    };
+                    return Ok(if acknowledged {21} else {130});
+                }
                 if !finish_return(&mut return_task) && (selection.is_some()||!flow.is_empty()||auth_setup){return Ok(130);}
+                if !configs_saved && !auth_setup && selection_flow::local_cancel_ack(&flow){return Ok(21);}
+                if !configs_saved && !auth_setup && flow.is_empty() && selection == Some("remote-delete")
+                    && std::env::var("SPEEDBACKUP_LOCAL_MANAGE_CANCEL_ACK").as_deref() == Ok("1") {
+                    return Ok(21);
+                }
                 return Ok(if selection.is_some()||!flow.is_empty()||auth_setup{130}else if configs_saved||auth_setup { 10 } else { 0 });
             }
             ("POST", "/api/save")
@@ -1709,7 +2178,7 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
                 {
                     Ok(()) => {
                         ui_event("selection-close","saved");
-                        let _ = respond(&mut stream, "200 OK", "text/plain", "已儲存，可返回終端");
+                        let _ = respond(&mut stream, "200 OK", "text/plain", "已儲存");
                         let _ = writeln!(io::stdout(), "{}", terminal_text("應用列表已儲存。"));
                 if flow.is_empty()&&selection.is_none(){if let Some(page)=_console_page.as_mut(){page.return_to_menu();}}
                         if !finish_return(&mut return_task) && (selection.is_some()||!flow.is_empty()||auth_setup){return Ok(130);}
@@ -1739,6 +2208,12 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 pub fn selection(args:&[String])->i32 {
+    if args.len()==2 && args[0]=="--revision" {
+        return match selection_revision(Path::new(&args[1])) {
+            Ok(value)=>{println!("{value}");0},
+            Err(_)=>{println!("missing");0},
+        };
+    }
     if let Some(result)=selection_plan::command(args){return match result{Ok(())=>0,Err(e) if args.first().is_some_and(|s|s=="--has-media-all") && e.to_string()=="no Media marker"=>1,Err(e)=>{ui_error("selection-plan", &e.to_string());65}};}
     if args.len()==3&&args[0]=="--timeline-metadata"{return match selection_flow::timeline_metadata(args){Ok(())=>0,Err(e)=>{ui_error("timeline-metadata",&e.to_string());65}};}
     if args.len()==2&&args[0]=="--emit-selected"{return match selection_flow::emit_selected(Path::new(&args[1])){Ok(())=>0,Err(e)=>{ui_error("selection-emit", &e.to_string());65}};}
@@ -1746,11 +2221,27 @@ pub fn selection(args:&[String])->i32 {
     if args.first().is_some_and(|v|v=="--sync"){return match selection_flow::sync(args){Ok(())=>0,Err(e)=>{ui_error("selection-sync", &e.to_string());65}};}
     if args.len()==2 && args[0]=="--has-icon-map" {return if icon_map_path(Path::new(&args[1])).ok().and_then(|p|fs::metadata(p).ok()).is_some_and(|m|m.is_file()&&m.len()>0){0}else{1};}
 
+    if args.len()==3 && args[0]=="--copy-remote-delete-icon-map" {
+        return match copy_remote_delete_icon_map(Path::new(&args[1]), Path::new(&args[2])) {
+            Ok(digest) => {println!("{digest}"); 0}
+            Err(_) => 1,
+        };
+    }
     if args.len()==2 && args[0]=="--clear-icon-map" {return match clear_icon_map(Path::new(&args[1])){Ok(())=>0,Err(_)=>1};}
     if matches!(args.len(),3|4) && args[0]=="--icon-map" {return match build_icon_map(args){Ok(())=>0,Err(e)=>{terminal_eprintln!("ICON_MAP_UNAVAILABLE: {e}");1}};}
+    if matches!(args.len(),3|4) && args[0]=="--export-lines" {return match selection_flow::export_list_lines(args){Ok(())=>0,Err(e)=>{ui_error("selection-export",&e.to_string());65}};}
+    if args.len()==3 && args[0]=="--export-indices" {return match selection_flow::export_list_indices(args){Ok(())=>0,Err(e)=>{ui_error("selection-indices",&e.to_string());65}};}
+    if args.len()==4 && args[0]=="--from-tsv" {return match selection_flow::from_tsv(args){Ok(())=>0,Err(e)=>{ui_error("selection-from-tsv",&e.to_string());65}};}
+    if args.len()==4 && args[0]=="--convert-json" {return match selection_flow::convert_to_json(args){Ok(())=>0,Err(e)=>{ui_error("selection-convert",&e.to_string());65}};}
+    if args.len()==4 && args[0]=="--prune" {return match selection_flow::prune_list(args){Ok(())=>0,Err(e)=>{ui_error("selection-prune",&e.to_string());65}};}
     if args.len()!=4 || !matches!(args[3].as_str(),"remote"|"media"|"remote-delete") {return 64;}
-    let expected=if args[3]=="remote" {"appList_network.txt"} else if args[3]=="remote-delete" {"remote_delete.txt"} else {"mediaList.txt"};
-    if Path::new(&args[0]).file_name().and_then(|s|s.to_str())!=Some(expected){return 64;}
+    let ok_name = match (args[3].as_str(), Path::new(&args[0]).file_name().and_then(|s| s.to_str())) {
+        ("remote", Some("appList_network.json" | "appList_network.txt")) => true,
+        ("remote-delete", Some("remote_delete.json" | "remote_delete.txt")) => true,
+        ("media", Some("mediaList.json" | "mediaList.txt")) => true,
+        _ => false,
+    };
+    if !ok_name { return 64; }
     match serve_kind(&args[..3],Some(&args[3])){Ok(code)=>code,Err(e)=>{ui_error("open-selection", &e.to_string());65}}
 }
 
@@ -1760,8 +2251,11 @@ mod web_menu;
 mod web_connection;
 #[path = "web_console.rs"]
 mod web_console;
+#[path = "web_speedtest.rs"]
+mod web_speedtest;
 pub fn console(args:&[String])->i32 { web_console::run(args) }
 pub fn menu(args: &[String]) -> i32 { web_menu::run(args) }
+pub fn speedtest(args: &[String]) -> i32 { web_speedtest::run(args) }
 
 fn web_language(save: Option<&str>) -> io::Result<String> {
     web_preference("language", "zh-Hant", |v| matches!(v,"zh-Hant"|"zh-Hans"), save)
@@ -1770,61 +2264,144 @@ fn valid_appearance(value: &str) -> bool {
     let fields:Vec<_>=value.split('\t').collect();
     fields.len()==2 && matches!(fields[0],"system"|"light"|"dark"|"amoled"|"space"|"night"|"rainbow") && matches!(fields[1],"full"|"system"|"reduce")
 }
-fn web_preference(key: &str, default: &str, valid: fn(&str)->bool, save: Option<&str>) -> io::Result<String> {
-    web_preference_at(Path::new("/data/local/tmp/.speedbackup-web-preferences"),key,default,valid,save)
+const PREF_KEYS: &[&str] = &["appearance","scale","style","material-palette","material-spec","monet","miuix-monet","glass-blur","glass-blur-strength","glass-light","glass-transparency","glass-refraction","glass-adaptive","glass-content","font-adaptive","language","monitor-transparency"];
+type Preferences = BTreeMap<String,String>;
+
+// All writers use the existing authenticated UI API (or the launcher's local
+// upgrade command). The app only needs read access for pre-launch UI/overlays.
+fn preference_store(changes:Option<&Preferences>, missing_only:bool)->io::Result<Preferences>{
+    use std::os::unix::fs::{DirBuilderExt,PermissionsExt};
+    let base=Path::new(speedbackup_native_rs::host_path!("/.speedbackup"));
+    let open_dir=|p:&Path| OpenOptions::new().read(true).custom_flags(speedbackup_native_rs::O_DIRECTORY_NATIVE|speedbackup_native_rs::O_NOFOLLOW_NATIVE).open(p);
+    let runtime=open_dir(base)?;
+    let fd_path=|f:&File| PathBuf::from(format!("/proc/self/fd/{}",f.as_raw_fd()));
+    let pinned=fd_path(&runtime);
+    let resolved=fs::read_link(&pinned)?;
+    let primary_alias=speedbackup_native_rs::host_user()==0 && resolved==Path::new("/data/data/io.github.yawasau.speedbackup.webview/files/.speedbackup");
+    let meta=runtime.metadata()?;
+    if (resolved!=base && !primary_alias)||meta.uid()!=0||meta.mode()&0o022!=0{return Err(err("private runtime identity"));}
+    let folder=pinned.join("appearance");
+    let dir=match open_dir(&folder){
+        Ok(d)=>d,
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{
+            match fs::DirBuilder::new().mode(0o755).create(&folder){Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e)}
+            open_dir(&folder)?
+        },Err(e)=>return Err(e)
+    };
+    let meta=dir.metadata()?;
+    if meta.uid()!=0||meta.mode()&0o022!=0{return Err(err("appearance directory identity"));}
+    if meta.mode()&0o777!=0o755{dir.set_permissions(fs::Permissions::from_mode(0o755))?;}
+    if changes.is_some(){dir.lock()?;}else{dir.lock_shared()?;}
+    let parent=fd_path(&dir);
+    let path=parent.join("preferences.json");
+    let mut exists=true;
+    let mut values:Preferences=match open(&path){
+        Ok(f)=>{
+            let meta=f.metadata()?;
+            if meta.uid()!=0 || meta.nlink()!=1 || meta.mode()&0o022!=0 || meta.len()>8192{return Err(err("invalid appearance file"));}
+            serde_json::from_reader(f.take(8193))?
+        },
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{exists=false;Preferences::new()},Err(e)=>return Err(e)
+    };
+    if let Some(changes)=changes {
+        let mut changed=false;
+        for (k,v) in changes {
+            if !PREF_KEYS.contains(&k.as_str())||!preference_rule(k).1(v){return Err(err("invalid appearance preference"));}
+            if (!missing_only||!values.contains_key(k)) && values.get(k)!=Some(v){values.insert(k.clone(),v.clone());changed=true;}
+        }
+        if changed||!exists {
+            let stage=parent.join(format!(".prefs-{}",random_hex()?));
+            let mut f=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&stage)?;
+            let result=(||->io::Result<()>{
+                serde_json::to_writer(&mut f,&values)?;
+                f.set_permissions(fs::Permissions::from_mode(0o644))?;
+                f.sync_all()?;
+                fs::rename(&stage,&path)?;
+                dir.sync_all()
+            })();
+            if result.is_err(){let _=fs::remove_file(stage);}
+            result?;
+        }
+    }
+    Ok(values)
 }
-fn web_preference_at(parent: &Path, key: &str, default: &str, valid: fn(&str)->bool, save: Option<&str>) -> io::Result<String> {
-    if save.is_some_and(|v| !valid(v)) { return Err(err("invalid web preference")); }
-    if save.is_some() {
-        use std::os::unix::fs::DirBuilderExt;
-        match fs::DirBuilder::new().mode(0o700).create(parent) { Ok(()) => {}, Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e) }
+pub fn import_appearance(args:&[String])->i32 {
+    let result=(||->io::Result<()>{
+        if args.len()!=2{return Err(err("appearance import arguments"));}
+        let import=|raw:&str|->io::Result<()>{
+            if raw.len()>8192{return Err(err("appearance import too large"));}
+            let fields:Preferences=serde_json::from_str(raw)?;
+            let valid=fields.iter().filter(|(k,_)|PREF_KEYS.contains(&k.as_str())).filter_map(|(k,v)|normalize_preference(k,v).map(|v|(k.clone(),v))).collect();
+            preference_store(Some(&valid),true)?;
+            Ok(())
+        };
+        import(&args[0])?;
+        migrate_web_preferences()?;
+        import(&args[1])
+    })();
+    match result{Ok(())=>0,Err(e)=>{eprintln!("appearance import: {e}");1}}
+}
+fn normalize_preference(key:&str,raw:&str)->Option<String>{
+    let (_,valid)=preference_rule(key);
+    let value=raw.trim_end_matches(['\r','\n']);
+    if valid(value){return Some(value.into());}
+    if key=="appearance" {
+        let full=format!("{value}\tfull");
+        if valid(&full){return Some(full);}
     }
-    let dir = match OpenOptions::new().read(true).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE | speedbackup_native_rs::O_DIRECTORY_NATIVE).open(parent) {
-        Ok(f)=>f,Err(e) if save.is_none() && e.kind()==io::ErrorKind::NotFound=>return Ok(default.into()),Err(e)=>return Err(e),
-    };
-    let pm=dir.metadata()?;
-    if pm.uid()!=0 || pm.mode()&0o777!=0o700 {return Err(err("web preferences directory identity"));}
-    let path=parent.join(key);
-    let old=match fs::symlink_metadata(&path) {
-        Ok(m)=>{if !m.is_file() || m.uid()!=0 || m.nlink()!=1 || m.mode()&0o777!=0o600 {return Err(err("web preferences file identity"));}Some(stamp(&m))},
-        Err(e) if e.kind()==io::ErrorKind::NotFound=>None,Err(e)=>return Err(e),
-    };
-    let mut guard=||->io::Result<()> {
-        let m=fs::symlink_metadata(parent)?;
-        if !m.is_dir() || (m.dev(),m.ino())!=(pm.dev(),pm.ino()) {return Err(err("web preferences directory changed"));}
-        let now=match fs::symlink_metadata(&path){Ok(m)=>Some(stamp(&m)),Err(e) if e.kind()==io::ErrorKind::NotFound=>None,Err(e)=>return Err(e)};
-        if now!=old {return Err(err("web preferences changed"));}Ok(())
-    };
-    if let Some(value)=save {
-        super::publish_file::publish_bytes_guarded(value.as_bytes(), &path, Some(0o600), false, &mut guard)?;
-        return Ok(value.into());
+    if key=="style" {
+        return match value {"md3e"=>Some("material".into()),"fluent"|"compose"|"shadcn"=>Some("miuix".into()),_=>None};
     }
-    guard()?;
-    let value=if old.is_some(){read(&path)?.0}else{default.into()};
-    guard()?;
-    if valid(&value) { return Ok(value); }
-    // Older/manual files may end in a line terminator. Keep writes strict and
-    // preserve the original file: reading preferences must never erase evidence.
-    let normalized=value.trim_end_matches(['\r','\n']);
-    if valid(normalized) { return Ok(normalized.into()); }
-    // Released web/native versions persisted these values in this same file.
-    // The intervening Miuix-only endpoint ignored the file, leaving old values
-    // behind. Migrate known formats, rather than treating them as corruption.
-    let migrated=if key=="style" {match normalized {
-        "md3e"=>Some("material"),
-        "fluent"|"compose"|"shadcn"=>Some("miuix"), // retired renderers
-        _=>None,
-    }} else {None};
-    if let Some(target)=migrated.filter(|v|valid(v)) {
-        super::publish_file::publish_bytes_guarded(target.as_bytes(), &path, Some(0o600), false, &mut guard)?;
-        ui_event("preference-migration", &format!("key=style from={normalized} to={target}"));
-        return Ok(target.into());
+    None
+}
+fn migrate_web_preferences()->io::Result<()> {
+    // The old namespace was global. Only its original owner profile can claim it.
+    if speedbackup_native_rs::host_user()!=0{return Ok(());}
+    let parent=Path::new("/data/local/tmp/.speedbackup-web-preferences");
+    let dir=match OpenOptions::new().read(true).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE|speedbackup_native_rs::O_DIRECTORY_NATIVE).open(parent){
+        Ok(dir)=>dir,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(e)
+    };
+    let meta=dir.metadata()?;
+    if meta.uid()!=0 || meta.mode()&0o777!=0o700{return Err(err("legacy preferences directory identity"));}
+    let pinned=PathBuf::from(format!("/proc/self/fd/{}",dir.as_raw_fd()));
+    let mut imported=Preferences::new();
+    let mut stamps=BTreeMap::new();
+    for &key in PREF_KEYS {
+        if key=="monitor-transparency"{continue;} // Only the native prefs ever owned this key.
+        let path=pinned.join(key);
+        let m=match fs::symlink_metadata(&path){Ok(m)=>m,Err(e) if e.kind()==io::ErrorKind::NotFound=>continue,Err(e)=>return Err(e)};
+        if !m.is_file() || m.uid()!=0 || m.nlink()!=1 || m.mode()&0o777!=0o600 || m.len()>128 {continue;}
+        let mut f=OpenOptions::new().read(true).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE).open(&path)?;
+        if stamp(&f.metadata()?)!=stamp(&m){continue;}
+        let mut raw=String::new();
+        if f.read_to_string(&mut raw).is_err(){continue;}
+        if let Some(value)=normalize_preference(key,&raw){
+            imported.insert(key.into(),value);
+            stamps.insert(key,stamp(&m));
+        }
     }
-    // An obsolete/corrupt cosmetic value must not block the whole native UI.
-    // Identity, symlink, I/O and concurrent-change failures above remain errors.
-    // Log only the known key, not user-supplied file contents.
-    ui_event("preference-fallback", &format!("key={key} reason=invalid-saved-value"));
-    Ok(default.into())
+    if !imported.is_empty(){
+        preference_store(Some(&imported),true)?;
+        let verified=preference_store(None,false)?;
+        for (key,identity) in stamps {
+            let path=pinned.join(key);
+            if verified.get(key)==imported.get(key) && fs::symlink_metadata(&path).is_ok_and(|m|stamp(&m)==identity) {
+                fs::remove_file(path)?;
+            }
+        }
+    }
+    if fs::read_dir(&pinned)?.next().is_none() && fs::symlink_metadata(parent).is_ok_and(|m|(m.dev(),m.ino())==(meta.dev(),meta.ino())){
+        let _=fs::remove_dir(parent);
+    }
+    Ok(())
+}
+fn web_preference(key:&str,default:&str,valid:fn(&str)->bool,save:Option<&str>)->io::Result<String>{
+    migrate_web_preferences()?;
+    let values=if let Some(value)=save {
+        if !valid(value){return Err(err("invalid web preference"));}
+        preference_store(Some(&BTreeMap::from([(key.into(),value.into())])),false)?
+    }else{preference_store(None,false)?};
+    Ok(values.get(key).and_then(|v|normalize_preference(key,v)).unwrap_or_else(||default.into()))
 }
 
 fn language_request(stream: &mut UiStream, req: &Request, config: Option<&mut Session>, queue: Option<&Path>) -> Option<bool> {
@@ -1855,7 +2432,8 @@ fn language_request(stream: &mut UiStream, req: &Request, config: Option<&mut Se
 // Called by the shell only at idle/completion boundaries. Never executes a job.
 pub fn language_reload(args:&[String])->i32 {
     let result=(||->io::Result<bool>{
-        if args.len()!=2 || !matches!(args[1].as_str(),"zh-TW"|"zh-CN"){return Err(err("language-reload arguments"));}
+        let output=args.get(2).map(String::as_str);
+        if !(2..=3).contains(&args.len()) || !matches!(args[1].as_str(),"zh-TW"|"zh-CN") || !matches!(output,None|Some("snapshot"|"language")) {return Err(err("language-reload arguments"));}
         let mut state=Session::new(Path::new(&args[0]),false)?;
         let pending=web_console::pending_language()?;
         // Explicit App preference is shared by backup/restore configs, including
@@ -1872,6 +2450,17 @@ pub fn language_reload(args:&[String])->i32 {
         }
         let fields=super::web_settings::parse(&state.original)?;
         let target=fields.iter().find(|f|f.key=="Shell_LANG").map(|f|f.value.as_str());
+        if let Some(output)=output {
+            // JSON editor and runtime fields coincide. Legacy text has distinct literal rules.
+            let only=if output=="snapshot" {""} else {"Shell_LANG"};
+            let quoted=if state.original.trim_start().starts_with('{') {
+                super::runtime_conf::quoted_assignments(&fields, only)
+            } else {
+                super::runtime_conf::assignments(&state.original, only)?
+            };
+            let quoted=if output=="snapshot" {super::runtime_conf::with_unset_header(&quoted)} else {quoted};
+            print!("{quoted}");
+        }
         Ok(matches!((target,args[1].as_str()),(Some("0"),"zh-CN")|(Some("1"),"zh-TW")))
     })();
     match result {Ok(true)=>10,Ok(false)=>0,Err(e)=>{eprintln!("language reload: {e}");1}}
@@ -1892,7 +2481,6 @@ pub fn prepare_origin(args: &[String]) -> i32 {
     if args.len()!=1 || !matches!(args[0].as_str(),"0"|"1") { return 2; }
     let result=(|| -> io::Result<bool> {
         let dex=std::env::current_exe()?.parent().ok_or_else(||err("dex parent"))?.join("classes.dex");
-        if fs::read_to_string("/proc/thread-self/attr/current").is_ok_and(|s|s.trim_end_matches(['\n','\0'])=="u:r:magisk:s0"){ensure_webview(&dex)?;}
         let (status,text)=bounded_output(Command::new("/system/bin/app_process").current_dir("/").env("CLASSPATH",dex).args(["/system/bin","com.xayah.dex.AppListReturn","--prepare-origin",&args[0]]),20)?;
         let ok=status.success() && text.trim()=="ORIGIN_OK";
         if !ok{terminal_eprintln!("ORIGIN_PREPARE_FAILED status={} detail={}",status,super::crash_diagnostics::redact(&text.chars().take(4096).collect::<String>()));}
@@ -1901,19 +2489,16 @@ pub fn prepare_origin(args: &[String]) -> i32 {
     if matches!(result,Ok(true)) {0} else {130}
 }
 
-fn native_preference(key:&str,save:Option<&str>)->io::Result<String>{
-    if key=="language" {return web_language(save);}
-    // Interface style and Material preferences have independent validated storage.
-    if key=="style" {
-        return web_preference("style","miuix",|v|matches!(v,"miuix"|"material"),save);
+fn preference_rule(key:&str)->(&'static str,fn(&str)->bool){
+    match key {
+        "monitor-transparency"=>return ("65",|v|v.parse::<u8>().is_ok_and(|n|n<=100&&n.to_string()==v)),
+        "language"=>return ("zh-Hant",|v|matches!(v,"zh-Hant"|"zh-Hans")),
+        "style"=>return ("miuix",|v|matches!(v,"miuix"|"material")),
+        "material-palette"=>return ("TonalSpot",|v|matches!(v,"TonalSpot"|"Neutral"|"Vibrant"|"Expressive"|"Rainbow"|"FruitSalad"|"Monochrome"|"Fidelity"|"Content"|"Cmf")),
+        "material-spec"=>return ("SPEC_2025",|v|matches!(v,"SPEC_2021"|"SPEC_2025"|"SPEC_2026")),
+        _=>{}
     }
-    if key=="material-palette" {
-        return web_preference(key,"TonalSpot",|v|matches!(v,"TonalSpot"|"Neutral"|"Vibrant"|"Expressive"|"Rainbow"|"FruitSalad"|"Monochrome"|"Fidelity"|"Content"|"Cmf"),save);
-    }
-    if key=="material-spec" {
-        return web_preference(key,"SPEC_2025",|v|matches!(v,"SPEC_2021"|"SPEC_2025"|"SPEC_2026"),save);
-    }
-    let (key,default,valid):(&str,&str,fn(&str)->bool)=if key=="scale" {
+    let (_,default,valid):(&str,&str,fn(&str)->bool)=if key=="scale" {
         ("scale","100",|v|matches!(v,"80"|"90"|"100"|"110"|"120"|"130"))
     }else if key=="monet"{("monet","on",|v|matches!(v,"on"|"off"))}
     else if key=="miuix-monet"{("miuix-monet","off",|v|matches!(v,"on"|"off"))}
@@ -1924,6 +2509,10 @@ fn native_preference(key:&str,save:Option<&str>)->io::Result<String>{
     else if matches!(key,"glass-blur-strength"|"glass-light"|"glass-transparency"|"glass-refraction"){
         (key,"100",|v|v.parse::<u8>().is_ok_and(|n|n<=100&&n.to_string()==v))
     }else{("appearance","system\tfull",valid_appearance)};
+    (default,valid)
+}
+fn native_preference(key:&str,save:Option<&str>)->io::Result<String>{
+    let (default,valid)=preference_rule(key);
     web_preference(key,default,valid,save)
 }
 
@@ -2004,7 +2593,7 @@ fn appearance_request(stream: &mut UiStream, req: &Request) -> bool {
                 if req.method!="GET"{return Err(err("invalid export method"));}
                 let selected_archive=req.headers.get("x-speedbackup-diagnostic-archive").map(String::as_str).unwrap_or("");
                 let path=if selected_archive.is_empty(){PathBuf::from(std::env::var("SPEED_DEBUG_ARCHIVE").map_err(|_|err("尚無除錯包"))?)}else{super::diagnostic_session::source_path(selected_archive)?};
-                if !path.parent().is_some_and(|p| matches!(p.to_str(),Some("/data/.speedbackup/debug"|"/data/speed_debug")) && super::diagnostic_session::valid_debug_path(p)) || path.canonicalize()?!=path || !path.file_name().is_some_and(|v|v.to_string_lossy().starts_with("speed_debug_")&&v.to_string_lossy().ends_with(".tar")){return Err(err("invalid archive"));}
+                if !path.parent().is_some_and(|p| (p==Path::new(speedbackup_native_rs::host_path!("/.speedbackup/debug")) || (speedbackup_native_rs::host_user()==0 && p==Path::new("/data/speed_debug"))) && super::diagnostic_session::valid_debug_path(p) || (speedbackup_native_rs::host_user()==0 && p==Path::new("/data/.speedbackup/debug") && path.file_name().and_then(|n|n.to_str()).is_some_and(|n|super::diagnostic_session::source_path(&format!("script:{n}")).is_ok_and(|found|found==path)))) || path.canonicalize()?!=path || !path.file_name().is_some_and(|v|v.to_string_lossy().starts_with("speed_debug_")&&v.to_string_lossy().ends_with(".tar")){return Err(err("invalid archive"));}
                 let file=OpenOptions::new().read(true).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE|speedbackup_native_rs::O_NONBLOCK).open(path)?;
                 let m=file.metadata()?;
                 if !m.is_file() || m.nlink()!=1 || m.len()==0 || m.len()>1024*1024*1024{return Err(err("invalid archive size"));}
@@ -2048,15 +2637,6 @@ fn appearance_request(stream: &mut UiStream, req: &Request) -> bool {
         if let Err(e)=result{if !response_started{let _=respond(stream,"400 Bad Request","text/plain",&format!("日誌操作失敗：{e}"));}}
         return true;
     }
-    if req.path=="/api/shortcut-entries" {
-        let result=match req.method.as_str(){
-            "GET"=>super::entry_shortcuts::pending(),
-            "POST"=>super::entry_shortcuts::ack(&req.body).map(|_|"[]".to_owned()),
-            _=>Err(err("invalid shortcut request")),
-        };
-        match result{Ok(body)=>{let _=respond(stream,"200 OK","application/json",&body);},Err(_)=>{let _=respond(stream,"400 Bad Request","text/plain","shortcut registry unavailable");}}
-        return true;
-    }
     if req.path=="/api/system-wallpaper" {
         let image=(||->io::Result<File>{
             if req.method!="POST" || req.body.is_empty() || req.body.len()>4 || !req.body.bytes().all(|b|b.is_ascii_digit()){return Err(err("invalid user"));}
@@ -2078,10 +2658,19 @@ fn appearance_request(stream: &mut UiStream, req: &Request) -> bool {
     }
     if req.path=="/api/preferences" {
         let result=(||->io::Result<String>{
-            if req.method!="GET" || !req.body.is_empty(){return Err(err("invalid preferences request"));}
             let mut fields=Vec::new();
-            for key in ["appearance","scale","style","material-palette","material-spec","monet","miuix-monet","glass-blur","glass-blur-strength","glass-light","glass-transparency","glass-refraction","glass-adaptive","glass-content","font-adaptive","language"] {
-                fields.push(format!("{}:{}",json(key),json(&native_preference(key,None)?)));
+            migrate_web_preferences()?;
+            let saved=match req.method.as_str(){
+                "GET" if req.body.is_empty()=>preference_store(None,false)?,
+                "POST" if req.body.len()<=4096 && req.headers.get("content-type").is_some_and(|v|v=="text/plain;charset=UTF-8")=>{
+                    let changes:Preferences=serde_json::from_str(&req.body)?;
+                    if changes.contains_key("language"){return Err(err("use language endpoint"));}
+                    preference_store(Some(&changes),false)?
+                },_=>return Err(err("invalid preferences request"))
+            };
+            for &key in PREF_KEYS {
+                let value=saved.get(key).and_then(|v|normalize_preference(key,v)).unwrap_or_else(||preference_rule(key).0.into());
+                fields.push(format!("{}:{}",json(key),json(&value)));
             }
             Ok(format!("{{{}}}",fields.join(",")))
         })();
@@ -2102,7 +2691,7 @@ fn appearance_request(stream: &mut UiStream, req: &Request) -> bool {
         } else {let _=respond(stream,"400 Bad Request","text/plain","無效診斷事件");}
         return true;
     }
-    if !matches!(req.path.as_str(),"/api/appearance"|"/api/scale"|"/api/style"|"/api/material-palette"|"/api/material-spec"|"/api/monet"|"/api/miuix-monet"|"/api/glass-blur-strength"|"/api/glass-blur"|"/api/glass-light"|"/api/glass-transparency"|"/api/glass-refraction"|"/api/glass-adaptive"|"/api/glass-content"|"/api/font-adaptive") {return false;}
+    if !matches!(req.path.as_str(),"/api/appearance"|"/api/scale"|"/api/style"|"/api/material-palette"|"/api/material-spec"|"/api/monet"|"/api/miuix-monet"|"/api/glass-blur-strength"|"/api/glass-blur"|"/api/glass-light"|"/api/glass-transparency"|"/api/glass-refraction"|"/api/glass-adaptive"|"/api/glass-content"|"/api/font-adaptive"|"/api/monitor-transparency") {return false;}
     let result=match req.method.as_str(){
         "GET" if req.body.is_empty()=>native_preference(req.path.trim_start_matches("/api/"),None),
         "POST" if req.headers.get("content-type").is_some_and(|v|v=="text/plain;charset=UTF-8")=>native_preference(req.path.trim_start_matches("/api/"),Some(&req.body)),
@@ -2193,53 +2782,11 @@ mod diagnostic_export_tests {
 #[cfg(test)]
 mod preference_recovery_tests {
     use super::*;
-    use std::os::unix::fs::{PermissionsExt,symlink};
     #[test]
-    fn invalid_cosmetic_value_recovers_without_mutating_or_weakening_identity() {
-        let dir=PathBuf::from(format!("/data/local/tmp/sb-pref-test-{}",random_hex().unwrap()));
-        fs::create_dir(&dir).unwrap();
-        fs::set_permissions(&dir,fs::Permissions::from_mode(0o700)).unwrap();
-        struct Cleanup(PathBuf);
-        impl Drop for Cleanup {fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
-        let _cleanup=Cleanup(dir.clone());
-        let path=dir.join("style");
-        let valid=|v:&str|matches!(v,"material"|"miuix");
-        let get=||web_preference_at(&dir,"style","miuix",valid,None);
-        assert_eq!(get().unwrap(),"miuix");
-        for value in ["material", "material\n", "material\r\n", "unknown-old-style", "", "material\nmiuix"] {
-            fs::write(&path,value).unwrap();
-            fs::set_permissions(&path,fs::Permissions::from_mode(0o600)).unwrap();
-            assert_eq!(get().unwrap(),if value.trim_end_matches(['\r','\n'])=="material" {"material"} else {"miuix"});
-            assert_eq!(fs::read_to_string(&path).unwrap(),value);
-        }
-        for (legacy,target) in [("md3e","material"),("fluent","miuix"),("compose","miuix"),("shadcn","miuix"),("md3e\r\n","material")] {
-            // The old writer's bytes survive the Miuix-only release unchanged.
-            fs::write(&path,legacy).unwrap();
-            assert_eq!(get().unwrap(),target);
-            assert_eq!(fs::read_to_string(&path).unwrap(),target);
-            assert_eq!(fs::metadata(&path).unwrap().mode()&0o777,0o600);
-            let migrated_stamp=stamp(&fs::metadata(&path).unwrap());
-            assert_eq!(get().unwrap(),target);
-            assert_eq!(stamp(&fs::metadata(&path).unwrap()),migrated_stamp,"repeat read rewrote migrated file");
-            assert!(web_preference_at(&dir,"style","miuix",valid,Some(legacy)).is_err());
-        }
-        // Never interpret a style name in another preference as a migration.
-        let other=dir.join("monet");fs::write(&other,"md3e").unwrap();
-        fs::set_permissions(&other,fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(web_preference_at(&dir,"monet","on",|v|matches!(v,"on"|"off"),None).unwrap(),"on");
-        assert_eq!(fs::read_to_string(&other).unwrap(),"md3e");
-        assert!(web_preference_at(&dir,"style","miuix",valid,Some("material\n")).is_err());
-        assert_eq!(web_preference_at(&dir,"style","miuix",valid,Some("material")).unwrap(),"material");
-        assert_eq!(fs::read_to_string(&path).unwrap(),"material");
-        fs::write(&path,"md3e").unwrap();
-        fs::set_permissions(&path,fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(get().is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(),"md3e");
-        fs::set_permissions(&path,fs::Permissions::from_mode(0o600)).unwrap();
-        let link=dir.join("other");fs::hard_link(&path,&link).unwrap();assert!(get().is_err());fs::remove_file(&link).unwrap();
-        fs::rename(&path,&link).unwrap();symlink(&link,&path).unwrap();assert!(get().is_err());
-        fs::remove_file(&path).unwrap();fs::rename(&link,&path).unwrap();
-        fs::set_permissions(&dir,fs::Permissions::from_mode(0o755)).unwrap();assert!(get().is_err());
+    fn normalize_saved_appearance() {
+        assert_eq!(normalize_preference("appearance","dark").as_deref(),Some("dark\tfull"));
+        assert_eq!(normalize_preference("style","md3e\r\n").as_deref(),Some("material"));
+        assert_eq!(normalize_preference("monet","md3e"),None);
     }
 }
 
@@ -2269,5 +2816,60 @@ mod transport_regression_tests {
         let (r,p)=parse(b"GET /api/ping");assert!(r.is_err());assert_eq!(p,("headers",13,0));
         let (r,p)=parse(b"POST /api/close HTTP/1.1\r\nContent-Length: 4\r\n\r\nab");assert!(r.is_err());assert_eq!(p,("body",2,4));
         let (r,p)=parse(b"GET /api/ping HTTP/1.1\r\nContent-Length: 0\r\n\r\n");assert_eq!(r.unwrap().path,"/api/ping");assert_eq!(p,("body",0,0));
+    }
+}
+
+#[cfg(test)]
+mod icon_names_tests {
+    use super::*;
+    #[test]
+    fn names_only_preserves_duplicate_and_invalid_icon_semantics() {
+        let valid="iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAZUlEQVR4nO3PMQ0AIADAMPxbQAo28AMiOBqSHfu7sec6Pzc0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgNcuEHhypQ9/px8AAAAASUVORK5CYII=";
+        let text=format!("甲\tcom.test.a\t{valid}\t1\n甲\tcom.test.b\tbroken\t0\n乙\tcom.test.c\t{valid}\t1\n無\tinvalid\t{valid}\n舊\tcom.test.d\nignored\n");
+        let full=parse_icon_map(&text,true);let names=parse_icon_map(&text,false);
+        assert_eq!(full.iter().map(|(k,(p,_))|(k,p)).collect::<Vec<_>>(),names.iter().map(|(k,(p,_))|(k,p)).collect::<Vec<_>>());
+        assert_eq!(full["甲"],("com.test.b".into(),String::new()));
+        assert_eq!(full["乙"].1,valid);assert!(!full.contains_key("無"));
+        assert!(names.values().all(|(_,v)|v.is_empty()));
+        assert_eq!(full.len(),3);
+    }
+}
+
+#[cfg(test)] mod socket_domain_tests {
+    use super::*;
+    #[test] fn root_domains_share_socket_label_policy(){
+        for domain in ["magisk","ksu","su"] { for suffix in ["","\n","\0"] {
+            assert!(needs_ui_socket_label(&format!("u:r:{domain}:s0{suffix}")));
+        } }
+        for context in ["u:r:shell:s0","u:r:untrusted_app:s0","u:r:ksu_fake:s0","u:r:su_fake:s0","u:r:su:s0:c1",""] { assert!(!needs_ui_socket_label(context)); }
+    }
+}
+
+#[cfg(test)]
+mod picker_paging_tests {
+    use super::*;
+    #[test]
+    fn filtered_directory_pages_are_sorted_complete_and_repeatable() {
+        let dir = std::env::temp_dir().join(format!("sb-picker-pages-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();
+        for n in (0..405).rev() {
+            fs::create_dir(dir.join(format!("dir-{n:04}"))).unwrap();
+            fs::write(dir.join(format!("file-{n:04}")), b"").unwrap();
+        }
+        fs::create_dir(dir.join(".hidden")).unwrap();
+        let mut names = Vec::new();
+        for offset in [0, 200, 400] {
+            let response = picker_listing(&dir, "", offset, false, false, "name", false).unwrap();
+            assert_eq!(response, picker_listing(&dir, "", offset, false, false, "name", false).unwrap());
+            let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+            let rows = value["entries"].as_array().unwrap();
+            assert_eq!(rows.len(), if offset == 400 { 5 } else { 200 });
+            if offset == 400 { assert!(value["next"].is_null()); }
+            else { assert_eq!(value["next"].as_u64(), Some((offset+200) as u64)); }
+            names.extend(rows.iter().map(|v| v["name"].as_str().unwrap().to_owned()));
+        }
+        assert_eq!(names, (0..405).map(|n|format!("dir-{n:04}")).collect::<Vec<_>>());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

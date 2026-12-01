@@ -24,12 +24,24 @@ fn connect(key:&str)->io::Result<UnixStream>{
     let addr=address(key)?;
     let check=|s:UnixStream|if same_peer(&s){Ok(s)}else{Err(io::Error::new(io::ErrorKind::PermissionDenied,"搜尋服務身分不符"))};
     match UnixStream::connect_addr(&addr){Ok(s)=>return check(s),Err(e) if matches!(e.kind(),io::ErrorKind::ConnectionRefused|io::ErrorKind::NotFound)=>{},Err(e)=>return Err(e)}
-    let mut child=std::process::Command::new(std::env::current_exe()?).args(["speedscan","discovery-broker",key])
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn()?;
+    let mut child=std::process::Command::new(std::env::current_exe()?).args(["speedscan","discovery-broker",key,"--ready"])
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn()?;
+    let mut ready=child.stdout.take().ok_or_else(||io::Error::other("broker readiness pipe"))?;
     std::thread::spawn(move||{let _=child.wait();});
-    // Only broker startup retries. Live subscriptions use poll + cancellation FD.
     let deadline=Instant::now()+Duration::from_secs(3);
-    loop{match UnixStream::connect_addr(&addr){Ok(s)=>return check(s),Err(e)=>{if Instant::now()>=deadline{return Err(e);}std::thread::sleep(Duration::from_millis(25));}}}
+    for expected in b"READY\n" {
+        loop {
+            let left=deadline.saturating_duration_since(Instant::now());
+            if left.is_zero(){return Err(io::Error::new(io::ErrorKind::TimedOut,"broker startup"));}
+            let mut fd=PollFd{fd:ready.as_raw_fd(),events:POLLIN,revents:0};
+            let rc=unsafe{poll(&mut fd,1,left.as_millis().saturating_add(1) as i32)};
+            if rc<0{let e=io::Error::last_os_error();if e.kind()==io::ErrorKind::Interrupted{continue;}return Err(e);}
+            if rc==0{continue;}
+            let mut byte=[0u8;1];use std::io::Read;ready.read_exact(&mut byte)?;
+            if byte[0]!=*expected{return Err(io::Error::other("broker readiness invalid"));}break;
+        }
+    }
+    check(UnixStream::connect_addr(&addr)?)
 }
 pub(super) fn subscribe(parameters:&[String],fresh:bool,cancel:&CancelEvent,mut emit:impl FnMut(Value)->io::Result<()>)->io::Result<()> {
     subscribe_with_settle(parameters,fresh,cancel,false,&mut emit)
@@ -112,9 +124,11 @@ fn serve(mut socket:UnixStream,jobs:&Mutex<BTreeMap<Vec<String>,Arc<Job>>>,netwo
 }
 pub fn command(args:&[String])->i32 {
     let run=||->io::Result<()>{
-        if args.len()!=1||args[0]!=scope()?{return Err(io::Error::other("搜尋服務範圍無效"));}
-        let listener=match UnixListener::bind_addr(&address(&args[0])?){Ok(l)=>l,Err(e) if e.kind()==io::ErrorKind::AddrInUse=>return Ok(()),Err(e)=>return Err(e)};
+        if !(args.len()==1||args.len()==2&&args[1]=="--ready")||args[0]!=scope()?{return Err(io::Error::other("搜尋服務範圍無效"));}
+        let notify=||->io::Result<()>{if args.len()==2{let mut out=io::stdout().lock();out.write_all(b"READY\n")?;out.flush()?;}Ok(())};
+        let listener=match UnixListener::bind_addr(&address(&args[0])?){Ok(l)=>l,Err(e) if e.kind()==io::ErrorKind::AddrInUse=>return notify(),Err(e)=>return Err(e)};
         unsafe{setsid();}listener.set_nonblocking(true)?;
+        notify()?;
         let jobs=Arc::new(Mutex::new(BTreeMap::new()));let clients=Arc::new(std::sync::atomic::AtomicUsize::new(0));
         loop{
             let mut fd=[PollFd{fd:listener.as_raw_fd(),events:POLLIN,revents:0}];let rc=unsafe{poll(fd.as_mut_ptr(),1,45000)};

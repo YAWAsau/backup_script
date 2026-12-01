@@ -1,6 +1,5 @@
 package com.xayah.dex;
 
-import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
 import org.json.JSONObject;
@@ -25,8 +24,8 @@ import java.util.zip.ZipOutputStream;
 /** Maps-attached Timeline operations. Personal snapshots never enter diagnostic output. */
 public final class TimelineUtil {
     // Preserve pending recovery journals and their absolute paths on upgraded devices.
-    private static final File ROOT=new File(new File("/data/.speedbackup_timeline").exists()
-            ?"/data/.speedbackup_timeline":"/data/.speedbackup/timeline");
+    private static final File ROOT=new File(new File(GuardLifecycle.hostFiles("/.speedbackup_timeline")).exists()
+            ?GuardLifecycle.hostFiles("/.speedbackup_timeline"):GuardLifecycle.hostFiles("/.speedbackup/timeline"));
     private static final String PKG="com.google.android.gms";
     private static final long DEADLINE_MS=30000;
     private static void need(boolean value,String reason) throws IOException { TimelineDatabase.require(value,reason); }
@@ -49,25 +48,25 @@ public final class TimelineUtil {
     private static String identity(int pid) {
         try {
             String value=read(new File("/proc/"+pid+"/stat"));
-            String[] fields=value.substring(value.lastIndexOf(')')+2).split(" +");
+            String[] fields=ProcStat.fields(value);
             if(fields[0].equals("Z") || fields[0].equals("X")) return "";
             return fields[19];
         } catch(Exception e) { return ""; }
     }
     private static void lease() throws Exception {
         String token=System.getenv("SPEEDBACKUP_TIMELINE_LEASE");
-        need(token!=null && token.equals(read(new File("/data/.backup_lock/owner"))),"backup_lease_required");
+        need(token!=null && token.equals(read(new File(GuardLifecycle.hostFiles("/.backup_lock/owner")))),"backup_lease_required");
         String[] fields=token.split(":",-1);
         need(fields.length==3 && fields[1].equals(identity(Integer.parseInt(fields[0])))
                 && fields[2].equals(read(new File("/proc/sys/kernel/random/boot_id"))),"backup_lease_stale");
     }
-    private static ProcessBuilder self(File work,String... arguments) {
+    private static ProcessBuilder self(File work,String... arguments) throws IOException {
         List<String> command=new ArrayList<>(Arrays.asList("/system/bin/app_process","/system/bin",TimelineUtil.class.getName()));
         command.addAll(Arrays.asList(arguments));
         ProcessBuilder builder=new ProcessBuilder(command);
         builder.environment().put("SPEEDBACKUP_RUN_TMPDIR",work.getPath());
         builder.environment().put("SPEEDBACKUP_CGROUP_FREEZER_STATE_FILE",new File(work,"freeze.state").getPath());
-        builder.environment().put("SPEEDBACKUP_CGROUP_FREEZER_SOCKET",new File(work,"cg.sock").getPath());
+        builder.environment().put("SPEEDBACKUP_CGROUP_FREEZER_SOCKET",TimelinePaths.socket(work));
         return builder;
     }
     private static String binding() throws Exception {
@@ -237,7 +236,7 @@ public final class TimelineUtil {
         File scanner=new File(new File(helper).getParentFile(),"speedscan");
         try { lease(); }
         catch(Exception staleLease) {
-            Process acquire=new ProcessBuilder(scanner.getPath(),"lock-acquire","/data/.backup_lock",Integer.toString(android.os.Process.myPid()))
+            Process acquire=new ProcessBuilder(scanner.getPath(),"lock-acquire",GuardLifecycle.hostFiles("/.backup_lock"),Integer.toString(android.os.Process.myPid()))
                     .redirectError(new File(work,"recovery-lock.log")).start();
             if(!acquire.waitFor(3,TimeUnit.SECONDS) || acquire.exitValue()!=0) return false;
             byte[] bytes=new byte[512]; int length=acquire.getInputStream().read(bytes);
@@ -252,7 +251,7 @@ public final class TimelineUtil {
             return recovery.exitValue()==0 && !pending(user).exists();
         } finally {
             if(owned) {
-                Process release=new ProcessBuilder(scanner.getPath(),"lock-release","/data/.backup_lock",token)
+                Process release=new ProcessBuilder(scanner.getPath(),"lock-release",GuardLifecycle.hostFiles("/.backup_lock"),token)
                         .redirectOutput(new File("/dev/null")).redirectError(new File("/dev/null")).start();
                 release.waitFor(3,TimeUnit.SECONDS);
             }
@@ -278,8 +277,7 @@ public final class TimelineUtil {
             launch.environment().put("SB_TL_UID",Integer.toString(uid));
             Process starter=launch.start();
             need(starter.waitFor(3,TimeUnit.SECONDS) && starter.exitValue()==0,"watchdog_launch_failed");
-            long until=SystemClock.elapsedRealtime()+5000;
-            while(!new File(work,"ready").exists() && SystemClock.elapsedRealtime()<until) Thread.sleep(20);
+            EventGate.until(work,0,5000,()->!new File(work,"ready").exists());
             if(!new File(work,"ready").exists()) { Files.deleteIfExists(new File(work,"armed").toPath()); throw new IOException("watchdog_not_ready"); }
             JSONObject ready=new JSONObject(read(new File(work,"ready")));
             watcherPid=ready.getInt("pid"); watcherIdentity=ready.getString("identity");
@@ -296,8 +294,7 @@ public final class TimelineUtil {
                 token=-1;
             }
             Files.deleteIfExists(new File(work,"armed").toPath());
-            long until=SystemClock.elapsedRealtime()+5000;
-            while(!watcherIdentity.isEmpty() && watcherIdentity.equals(identity(watcherPid)) && SystemClock.elapsedRealtime()<until) Thread.sleep(20);
+            EventGate.until(null,watcherPid,5000,()->!watcherIdentity.isEmpty() && watcherIdentity.equals(identity(watcherPid)));
             need(watcherIdentity.isEmpty() || !watcherIdentity.equals(identity(watcherPid)),"watchdog_cleanup_pending");
         }
     }
@@ -307,12 +304,10 @@ public final class TimelineUtil {
         need(!owner.isEmpty() && owner.equals(identity(pid)),"watchdog_owner_invalid");
         int watcherPid=android.os.Process.myPid();
         durable(new File(work,"ready"),new JSONObject().put("pid",watcherPid).put("identity",identity(watcherPid)).toString());
-        long until=SystemClock.elapsedRealtime()+DEADLINE_MS;
-        while(new File(work,"armed").exists() && owner.equals(identity(pid)) && SystemClock.elapsedRealtime()<until) Thread.sleep(100);
+        EventGate.until(work,pid,DEADLINE_MS,()->new File(work,"armed").exists() && owner.equals(identity(pid)));
         if(!new File(work,"armed").exists()) return;
         if(owner.equals(identity(pid))) Os.kill(pid,OsConstants.SIGKILL);
-        long reap=SystemClock.elapsedRealtime()+3000;
-        while(owner.equals(identity(pid)) && SystemClock.elapsedRealtime()<reap) Thread.sleep(20);
+        EventGate.until(null,pid,3000,()->owner.equals(identity(pid)));
         // Stop this scope's native workers before replaying release state, so no
         // in-flight helper can freeze another PID after cleanup has finished.
         try { CgroupFreezeUtil.runNativeDaemonCommand("STOP",2500); } catch(Exception ignored) {}
@@ -532,7 +527,7 @@ public final class TimelineUtil {
                 if(operation.equals("recover")) TimelineDatabase.restoreModes(live,input);
                 succeeded=true;
             } catch(Exception failure) {
-                String detail=failure instanceof IOException && failure.getMessage()!=null && failure.getMessage().matches("[a-z_]+")?failure.getMessage():failure.getClass().getSimpleName();
+                String detail=TimelinePaths.failureReason(failure);
                 System.err.println("TIMELINE_WRITE_FAILED reason="+detail);
                 for(StackTraceElement frame:failure.getStackTrace())System.err.println("TIMELINE_FRAME "+frame);
                 // Rollback to the immediate pre-write state while the same UID scope is held.
@@ -572,6 +567,25 @@ public final class TimelineUtil {
             }
         } catch(Exception ignored) { /* Never remove unverified recovery state. */ }
     }
+    // Selection targets and visible options must come from the same fresh account
+    // snapshot. Only publish into the caller's existing private report directory.
+    private static void writeSelectionTargets(File file,String text)throws Exception {
+        String report=System.getenv("SPEEDBACKUP_SELECTION_REPORT");
+        need(report!=null,"timeline_selection_report_missing");
+        File root=new File(report),parent=file.getAbsoluteFile().getParentFile();
+        need(root.isAbsolute()&&root.getAbsoluteFile().equals(root.getCanonicalFile())
+                &&root.equals(parent)&&file.getName().equals("timeline-targets"),"timeline_selection_report_path");
+        android.system.StructStat stat=Os.lstat(root.getPath());
+        need(OsConstants.S_ISDIR(stat.st_mode)&&stat.st_uid==0&&(stat.st_mode&0777)==0700,"timeline_selection_report_identity");
+        java.nio.file.Path temporary=Files.createTempFile(root.toPath(),".timeline-targets-",".part");
+        try {
+            Os.chmod(temporary.toString(),0600);
+            try(FileOutputStream out=new FileOutputStream(temporary.toFile())){
+                out.write(text.getBytes(StandardCharsets.UTF_8));out.getFD().sync();
+            }
+            Files.move(temporary,file.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
+    }
     public static void main(String[] args) {
         int rc=1;
         try {
@@ -584,13 +598,15 @@ public final class TimelineUtil {
                 GoogleAccountNames.Account a=GoogleAccountNames.select(Integer.parseInt(args[1]),args[2]);
                 System.out.println(TimelineArchiveV3.selector(a.gaia));System.out.println(a.selector);System.exit(0);return;
             }
-            if(args.length==3&&args[0].equals("options")) {
+            if((args.length==3||args.length==4)&&args[0].equals("options")) {
                 JSONArray sources=new JSONArray(),targets=new JSONArray();
                 for(String line:read(new File(args[2])).split("\n")) {
                     if(line.isEmpty())continue;String[] fields=line.split("\t",2);need(fields.length==2&&fields[0].matches("[a-f0-9]{64}"),"timeline_source_list_invalid");
                     sources.put(new JSONObject().put("id",fields[0]).put("label",GoogleAccountNames.clean(fields[1])));
                 }
-                for(GoogleAccountNames.Account a:GoogleAccountNames.fresh(Integer.parseInt(args[1])))targets.put(new JSONObject().put("id",TimelineArchiveV3.selector(a.gaia)).put("legacy",a.selector).put("label",GoogleAccountNames.label(a)));
+                List<GoogleAccountNames.Account> accounts=GoogleAccountNames.fresh(Integer.parseInt(args[1]));
+                for(GoogleAccountNames.Account a:accounts)targets.put(new JSONObject().put("id",TimelineArchiveV3.selector(a.gaia)).put("legacy",a.selector).put("label",GoogleAccountNames.label(a)));
+                if(args.length==4)writeSelectionTargets(new File(args[3]),GoogleAccountNames.fields(accounts));
                 System.out.println(new JSONObject().put("sources",sources).put("targets",targets));System.exit(0);return;
             }
             if(args.length==2&&args[0].equals("accounts")) {
@@ -610,7 +626,7 @@ public final class TimelineUtil {
                 try(FileChannel channel=FileChannel.open(lock.toPath(),StandardOpenOption.CREATE,StandardOpenOption.WRITE); FileLock held=channel.tryLock()) {
                     need(held!=null,"timeline_controller_busy");
                     pruneCompletedRuns();
-                    File work=Files.createTempDirectory(ROOT.toPath(),"run-").toFile(); privateDir(work);
+                    File work=TimelinePaths.createWork(ROOT); privateDir(work);
                     Process child=self(work,"worker",operation,Integer.toString(user),args.length==3?args[2]:"-",work.getPath()).inheritIO().start();
                     rc=child.waitFor();
                     if(rc!=0 && !operation.equals("recover") && pending(user).isFile() && !new File(work,"armed").exists()) {
@@ -644,7 +660,7 @@ public final class TimelineUtil {
             // This constructor failure precedes capture, pending journal and writes.
             // 75 is reserved for a missing primary DB, never generic OS errors.
             if(e instanceof TimelineDatabase.PrimaryNotReady)rc=75;
-            String reason=e instanceof IOException && e.getMessage()!=null && e.getMessage().matches("[a-z_]+")?e.getMessage():e.getClass().getSimpleName();
+            String reason=TimelinePaths.failureReason(e);
             System.err.println("TIMELINE_FAILED reason="+reason);
             Throwable cause=e;
             for(int depth=0;cause!=null && depth<8;depth++,cause=cause.getCause()) {

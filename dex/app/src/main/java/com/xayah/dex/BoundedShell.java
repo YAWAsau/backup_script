@@ -19,8 +19,9 @@ final class BoundedShell {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         InputStream input = process.getInputStream();
         byte[] buffer = new byte[8192];
-        try {
+        try (ProcessWake events=new ProcessWake(process,input)) {
             for (;;) {
+                long observed=events.snapshot();
                 if (System.nanoTime() >= deadline) return new Result(124, "");
                 int available = input.available();
                 if (available > 0) {
@@ -35,7 +36,7 @@ final class BoundedShell {
                     if (input.available() > 0) continue;
                     return new Result(process.exitValue(), new String(output.toByteArray(), StandardCharsets.UTF_8));
                 }
-                Thread.sleep(20);
+                events.await(observed,deadline);
             }
         } finally {
             if (process.isAlive()) process.destroyForcibly();

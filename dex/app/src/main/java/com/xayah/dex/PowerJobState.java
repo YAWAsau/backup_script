@@ -28,7 +28,7 @@ final class PowerJobState {
         Map<Integer,Integer> parents=new HashMap<>();File[] entries=new File("/proc").listFiles();if(entries==null)throw new IOException("proc");
         for(File f:entries)if(f.getName().matches("[1-9][0-9]*"))try{
             String stat=new String(Files.readAllBytes(new File(f,"stat").toPath()),StandardCharsets.UTF_8);
-            String[] fields=stat.substring(stat.lastIndexOf(')')+2).split(" +");parents.put(Integer.parseInt(f.getName()),Integer.parseInt(fields[1]));
+            String[] fields=ProcStat.fields(stat);parents.put(Integer.parseInt(f.getName()),Integer.parseInt(fields[1]));
         }catch(IOException|NumberFormatException ignored){}
         Set<Integer> workers=new TreeSet<>();int self=android.os.Process.myPid();
         for(int pid:parents.keySet()){
@@ -42,11 +42,5 @@ final class PowerJobState {
         if(!extras.equals("-"))for(String p:extras.split(",")){int pid=Integer.parseInt(p);if(pid<=1||pid==owner)throw new IOException("extra pid");workers.add(pid);}
         StringBuilder out=new StringBuilder();for(int pid:workers)out.append(pid).append('\n');
         PowerNotifyUtil.write(new File(dir,"workers"),out.toString());return "WORKERS_READY";
-    }
-    static String ready(File dir,String base,String requestedOrigin,String rcRaw)throws Exception {
-        if(!base.equals(PowerNotifyUtil.origin(requestedOrigin)))throw new IOException("origin");
-        int rc=Integer.parseInt(rcRaw);String outcome=rc==0?"success":rc==130||rc==137||rc==143?"cancelled":"failed";
-        if(outcome.equals("success")&&new File(dir,"issues").exists())outcome="partial";
-        PowerNotifyUtil.write(new File(dir,"ready"),outcome+"\n");return "READY";
     }
 }

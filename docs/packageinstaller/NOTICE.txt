@@ -1,0 +1,7 @@
+PackageInstaller by vvb2060 and contributors
+https://github.com/vvb2060/PackageInstaller
+Upstream commit: 4cee76e3eb7ce89c33338ab8462d5e7052c659b5
+Licensed under Apache-2.0.
+InstallVerification.java adapts BinderWrapper.java package developer-verification calls.
+Changes: root daemon instead of Shizuku; scoped SettingsProvider API; unsupported/error results; conditional package experiment at commit and durable package cleanup.
+Original license declaration is in the upstream README.md.

@@ -2,6 +2,8 @@
 // This module never infers ownership from a UID-wide scan.
 use super::*;
 use std::io::{Seek,SeekFrom};
+#[path = "backup_uid_scope.rs"]
+pub(super) mod backup_scope;
 
 #[derive(Clone)]
 struct Context { root: PathBuf, owner: i32, owner_start: u64, daemon: i32, daemon_start: u64 }
@@ -37,7 +39,7 @@ fn retry_block_marker() {
     if let Some(c)=context() {
         BLOCK_REASON.with(|r| {
             if let Err(e)=taint(&c,r.borrow().as_deref().unwrap_or("blocked"),None) {
-                eprintln!("CGFREEZER_TAINT_WRITE_FAILED error={e} blocked=true retry=true");
+                cgfreezer_stderr(format_args!("CGFREEZER_TAINT_WRITE_FAILED error={e} blocked=true retry=true"));
             }
         });
     }
@@ -145,7 +147,7 @@ fn watch_result<T>(c:&Context,r:&Record,stage:&str,result:io::Result<T>)->io::Re
                 observation.push_str(&format!("reconcileErrorKind={:?}\nreconcileErrno={}\nreconcileErrorHex={}\n",e.kind(),e.raw_os_error().unwrap_or(0),hex(&e.to_string())));
             }
             if let Err(e)=evidence_observed(c,"watch_failed",Some(r),Some(&observation),false,None) {
-                eprintln!("CGFREEZER_WATCH_EVIDENCE_FAILED error={e}");
+                cgfreezer_stderr(format_args!("CGFREEZER_WATCH_EVIDENCE_FAILED error={e}"));
             }
             Err(reconcile_error.unwrap_or(error))
         }
@@ -211,6 +213,9 @@ fn read_record(p: &Path) -> io::Result<Record> {
     Ok(r)
 }
 fn same_process(pid:i32,start:u64) -> bool { read_proc_start_time(pid)==Some(start) }
+fn mutator_alive(pid:i32,start:u64) -> bool {
+    same_process(pid,start) && !matches!(proc_state_char_rs(pid),'Z'|'X'|'x')
+}
 fn retire_absent(c:&Context,r:&Record) -> io::Result<bool> {
     match fs::symlink_metadata(&r.path) {
         Ok(_)=>return Ok(false),
@@ -245,6 +250,7 @@ pub(super) fn configure(socket: &str) -> io::Result<()> {
     let daemon=std::process::id() as i32;
     CONTEXT.with(|c| *c.borrow_mut()=Some(Context{root,owner,owner_start,daemon,
         daemon_start:read_proc_start_time(daemon).unwrap_or(0)}));
+    backup_scope::recover_previous()?;
     recover(None, true)
 }
 
@@ -366,6 +372,8 @@ pub(super) fn finish_warning(freeze_rc:i32)->io::Result<()> {
     let pending=PENDING_WARNING.with(|p|p.borrow_mut().take());
     if let Some(p)=pending {
         let c=context().ok_or_else(invalid)?;
+        let pkg=p.record.process.split(':').next().ok_or_else(invalid)?;
+        backup_scope::note_breach(&c.root,p.record.uid/100000,pkg)?;
         let observation=format!("{}snapshotPhase=after_refreeze_attempt\nrefreezeBeforeDiagnostic=true\nrefreezeResultRc={}\nrefreezeElapsedUs={}\n",p.observation,freeze_rc,p.started.elapsed().as_micros());
         evidence_observed(&c,"unexpected_thaw",Some(&p.record),Some(&observation),true,Some(p.detected))?;
     }
@@ -419,7 +427,7 @@ fn evidence_observed(c:&Context,reason:&str,record:Option<&Record>,observation:O
 // only reduces evidence; the caller must still attempt its normal refreeze.
 fn append_diagnostic(f:&mut File,text:&str) {
     if let Err(e)=f.write_all(text.as_bytes()).and_then(|_|f.sync_all()) {
-        eprintln!("CGFREEZER_DIAGNOSTIC_WRITE_FAILED error={e} evidenceRetained=true recoveryContinues=true");
+        cgfreezer_stderr(format_args!("CGFREEZER_DIAGNOSTIC_WRITE_FAILED error={e} evidenceRetained=true recoveryContinues=true"));
     }
 }
 
@@ -446,10 +454,10 @@ fn recover_selected(worker:Option<(i32,u64)>,startup:bool,paths:Option<&[String]
         .map(|(_,r)|(r.path.clone(),r.dev,r.ino)).collect();
     for (p,r) in records {
         if !selected.iter().any(|(path,dev,ino)|*path==r.path && *dev==r.dev && *ino==r.ino) { continue; }
-        if startup && same_process(r.daemon,r.daemon_start) { return Err(invalid()); }
+        if startup && mutator_alive(r.daemon,r.daemon_start) { return Err(invalid()); }
         let own_parent_recovery=!startup && worker.is_none()
             && r.worker==c.daemon && r.worker_start==c.daemon_start;
-        if same_process(r.worker,r.worker_start) && !own_parent_recovery { return Err(invalid()); }
+        if mutator_alive(r.worker,r.worker_start) && !own_parent_recovery { return Err(invalid()); }
         // Invalidate output before recovery can allow the source to run.
         taint(&c,if startup {"startup_recovery"} else {"worker_recovery"},Some(&r))?;
         let path=Path::new(&r.path);

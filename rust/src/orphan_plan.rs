@@ -17,7 +17,7 @@ fn component(name: &str) -> bool {
             .any(|c| c.is_control() || "/\\\";!".contains(c))
 }
 
-fn app(name: &str) -> bool {
+pub(super) fn app(name: &str) -> bool {
     component(name) && !name.chars().any(|c| "*?[]".contains(c)) && !name.starts_with('.') && !matches!(name, "tools" | "wifi" | "Media" | "log" | "communications")
 }
 
@@ -115,7 +115,9 @@ pub fn run_with_scope(
     metadata_package: impl Fn(&str) -> Option<String>, all_apps: bool,
 ) -> io::Result<String> {
     let names = roots(&fs::read_to_string(roots_file)?, mode, subdir)?;
-    let installed = installed(&fs::read_to_string(installed_file)?)?;
+    // Explicit selection lists every verified backup. Only orphan detection depends
+    // on a complete installed-package inventory.
+    let installed = if all_apps { None } else { Some(installed(&fs::read_to_string(installed_file)?)?) };
     if !bundle.is_dir() {
         return Err(invalid("missing metadata bundle"));
     }
@@ -143,7 +145,7 @@ pub fn run_with_scope(
         match pkg {
             Some(pkg) => {
                 checked += 1;
-                if installed.contains(&pkg) && !all_apps {
+                if installed.as_ref().is_some_and(|packages| packages.contains(&pkg)) {
                     decisions.push_str(&format!("{name}\t{pkg}\tinstalled\n"));
                 } else {
                     orphan += 1;
@@ -161,8 +163,9 @@ pub fn run_with_scope(
     // Callers use unique prefixes and must require success plus every output.
     fs::write(format!("{prefix}.candidates.tsv"), candidates)?;
     fs::write(format!("{prefix}.decisions.tsv"), decisions)?;
-    fs::write(format!("{prefix}.stats"), format!("remoteApps\t{}\nchecked\t{checked}\norphans\t{orphan}\nunknown\t{unknown}\ninstalledPkgs\t{}\n", names.len(), installed.len()))?;
-    Ok(format!("REMOTE_ORPHAN_PLAN\tOK\tremoteApps={}\tchecked={checked}\torphans={orphan}\tunknown={unknown}\tinstalledPkgs={}\tschema=speedbackup.remote_orphan_plan.v1", names.len(), installed.len()))
+    let inventory = installed.map(|packages| packages.len().to_string()).unwrap_or_else(|| "not-queried".into());
+    fs::write(format!("{prefix}.stats"), format!("remoteApps\t{}\nchecked\t{checked}\norphans\t{orphan}\nunknown\t{unknown}\ninstalledPkgs\t{inventory}\n", names.len()))?;
+    Ok(format!("REMOTE_ORPHAN_PLAN\tOK\tremoteApps={}\tchecked={checked}\torphans={orphan}\tunknown={unknown}\tinstalledPkgs={inventory}\tschema=speedbackup.remote_orphan_plan.v1", names.len()))
 }
 
 #[cfg(test)]
@@ -267,6 +270,12 @@ mod tests {
         )
         .is_err());
         fs::write(&snapshot, "").unwrap();
+        assert!(run(&input, "webdav", "Backup", &bundle, &snapshot, &prefix, parse).is_err());
+        fs::remove_file(&snapshot).unwrap();
+        let explicit = run_with_scope(&input, "webdav", "Backup", &bundle, &snapshot, &prefix, parse, true).unwrap();
+        assert!(explicit.contains("checked=3\torphans=3\tunknown=2\tinstalledPkgs=not-queried"));
+        assert!(fs::read_to_string(format!("{prefix}.candidates.tsv")).unwrap()
+            .contains("Present\tcom.present\tmanual_selection_required"));
         assert!(run(&input, "webdav", "Backup", &bundle, &snapshot, &prefix, parse).is_err());
         fs::remove_dir_all(temp).unwrap();
     }

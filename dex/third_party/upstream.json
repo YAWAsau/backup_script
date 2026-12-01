@@ -1,9 +1,9 @@
 {
   "gson": {
     "repository": "https://github.com/google/gson",
-    "commit": "a961b0fe088f8558d00cc1b56e506a3656907a91",
-    "version": "2.15.1-a961b0fe-SNAPSHOT",
-    "sha256": "58dc24dbb818c18340a598337c76e75d35f2295b507b51bbdba5d8b62eb78eff"
+    "commit": "d9b5079eaa4567219771bba6d04289cf45c7589b",
+    "version": "2.15.1-d9b5079e-SNAPSHOT",
+    "sha256": "e24dacc8bb73e2429c133ce67f12a32dff2217f11bf27121935bf8dbd7f823f3"
   },
   "hiddenapibypass": {
     "repository": "https://github.com/LSPosed/AndroidHiddenApiBypass",

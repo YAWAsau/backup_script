@@ -12,7 +12,7 @@ index 3278b86..5455c68 100644
  
  group = BuildConfig.LIBRARY_ID
 diff --git a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureUtils.kt b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureUtils.kt
-index 03a1cd6..1515946 100644
+index a5d83d2..ede3c5b 100644
 --- a/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureUtils.kt
 +++ b/miuix-ui/src/commonMain/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureUtils.kt
 @@ -5,6 +5,7 @@
@@ -181,7 +181,7 @@ index 03a1cd6..1515946 100644
              val signedVelocity = velocity.x * sign
 @@ -635,7 +656,7 @@ private class PagerPageMotion(
                  signedVelocity < -minimum -> floor(position).toInt()
-                 else -> position.roundToInt()
+                 else -> position.fastRoundToInt()
              }
 -            state.animateToPage(this, target, signedVelocity)
 +            state.animateToPage(this, target, signedVelocity, animationSpec)
@@ -189,10 +189,10 @@ index 03a1cd6..1515946 100644
      }
  }
 diff --git a/miuix-ui/src/desktopTest/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureContractTest.kt b/miuix-ui/src/desktopTest/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureContractTest.kt
-index 83607f0..bea4ce8 100644
+index 6848d5b..f4bbb18 100644
 --- a/miuix-ui/src/desktopTest/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureContractTest.kt
 +++ b/miuix-ui/src/desktopTest/kotlin/top/yukonga/miuix/kmp/utils/PagerGestureContractTest.kt
-@@ -370,6 +370,73 @@ class PagerGestureContractTest {
+@@ -375,6 +375,73 @@ class PagerGestureContractTest {
          assertEquals(0, outerClaims)
      }
  

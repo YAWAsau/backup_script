@@ -28,8 +28,8 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.components.GlassMaterial.buttonSurface
 import com.kyant.backdrop.catalog.components.GlassMaterial.capsuleRefraction
-import com.kyant.backdrop.catalog.components.GlassMaterial.capsuleSurface
 import com.kyant.backdrop.catalog.utils.InteractiveHighlight
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -50,17 +50,18 @@ fun LiquidButton(
     isLightTheme: Boolean = !isSystemInDarkTheme(),
     tint: Color = Color.Unspecified,
     surfaceColor: Color = Color.Unspecified,
+    consumeHorizontalDrag: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
     val glassControls=GlassMaterial.LocalControls.current
     val blurEnabled=GlassMaterial.LocalBlurEnabled.current
     val adaptive=rememberAdaptiveGlass(isLightTheme,"button:"+adaptationKey)
-    val samplingActive=GlassMaterial.LocalActive.current
+    val samplingActive=!com.kyant.backdrop.isRuntimeShaderSupported()&&GlassMaterial.LocalActive.current
     val animationScope=rememberCoroutineScope()
     // Keep gesture and drawing state on the same instance across theme changes.
     val latestLightTheme by rememberUpdatedState(isLightTheme)
-    val interactiveHighlight=remember(animationScope) {
-        InteractiveHighlight(animationScope,immediateCancel=true,consumeHorizontalDrag=true,lightSurface={latestLightTheme})
+    val interactiveHighlight=remember(animationScope,consumeHorizontalDrag) {
+        InteractiveHighlight(animationScope,immediateCancel=true,consumeHorizontalDrag=consumeHorizontalDrag,lightSurface={latestLightTheme})
     }
     val buttonBackdrop=rememberLayerBackdrop()
     val combinedBackdrop=rememberCombinedBackdrop(backdrop,buttonBackdrop)
@@ -70,19 +71,21 @@ fun LiquidButton(
     }
     // Replace Backdrop's cached clipping outline only when the actual shape changes.
     key(shape) {
-        Box(modifier.then(if(opticallyActive)Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier).clickable(enabled=enabled,interactionSource=null,
+        Box(modifier.clickable(enabled=enabled,interactionSource=null,
             indication=if(isInteractive)null else LocalIndication.current,role=Role.Button,onClick=onClick)
-            .then(if(isInteractive&&enabled)interactiveHighlight.gestureModifier else Modifier),
+            .then(if(isInteractive&&enabled)interactiveHighlight.gestureModifier else Modifier)
+            .then(if(opticallyActive)Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier),
             propagateMinConstraints=true) {
             // Same blurred/refracted base as the bottom bar. Capture this one
             // button, including its label, for the same combined capsule sampling.
             Box(Modifier.then(if(opticallyActive)Modifier.layerBackdrop(buttonBackdrop) else Modifier),propagateMinConstraints=true) {
             // drawBackdrop already owns its clipped offscreen layer; avoid a second FBO.
             Box(Modifier.matchParentSize()
-                .drawBackdrop(backdrop=backdrop,shape={shape},highlight={GlassMaterial.Rim},shadow=null,
+                .drawBackdrop(backdrop=backdrop,shape={shape},highlight={GlassMaterial.Rim},shadow=if(isLightTheme)({GlassMaterial.LightButtonShadow}) else null,
                     effects={with(adaptive){material(glassControls.adaptive,blurEnabled,glassControls.blurStrength)};lens(GlassMaterial.LensDp.dp.toPx(),GlassMaterial.LensDp.dp.toPx()*glassControls.refraction/100f)},
                     onDrawBackdrop={draw->draw();if(glassControls.adaptive&&samplingActive){with(adaptive){capture(glassControls.sampleTick,draw)}}},
                     onDrawSurface={
+                        if(isLightTheme&&enabled)drawRect(Color.White.copy(alpha=.36f))
                         drawRect((if(surfaceColor.isSpecified)surfaceColor else GlassMaterial.surface(isLightTheme)).copy(alpha=glassControls.opacity))
                         if(tint.isSpecified)drawRect(tint,blendMode=BlendMode.Hue)
                     }))
@@ -102,13 +105,13 @@ fun LiquidButton(
                 shadow={GlassMaterial.capsuleShadow(progress())},
                 innerShadow={GlassMaterial.capsuleInnerShadow(progress())},
                 layerBlock=null,
-                onDrawSurface={capsuleSurface(isLightTheme,progress())}
-            ) else Modifier.clip(shape).drawBehind {
+                onDrawSurface={buttonSurface(isLightTheme,progress())}
+            ) else if(!isLightTheme) Modifier.clip(shape).drawBehind {
                 // At rest the capsule lens/highlight/shadows are all zero.
                 // Sampling the base again is pixel-equivalent to this surface
                 // over the already drawn base, without N redundant captures.
-                capsuleSurface(isLightTheme,0f)
-            }
+                buttonSurface(false,0f)
+            } else Modifier
             Box(Modifier.matchParentSize().then(capsule))
         }
     }

@@ -24,11 +24,18 @@ pub fn snapshot_command(args:&[String])->i32{
     if args.len()!=2{return 2;}
     let run=Path::new(&args[0]);
     if !valid_debug_path(run)||run.canonicalize().ok().as_deref()!=Some(run)||!run.is_dir(){return 2;}
-    snapshot_base(Path::new("/data/.speedbackup/console/active"),run,"current",args[1]=="/data/.speedbackup/console/active");
-    snapshot_base(Path::new("/data/.speedbackup_console/active"),run,"legacy",false);
+    snapshot_base(Path::new(speedbackup_native_rs::host_path!("/.speedbackup/console/active")),run,"current",args[1]==speedbackup_native_rs::host_path!("/.speedbackup/console/active"));
+    snapshot_base(Path::new(speedbackup_native_rs::host_path!("/.speedbackup_console/active")),run,"legacy",false);
     let crashes=run.join("crashes");
-    if fs::create_dir_all(&crashes).is_ok()&&super::crash_diagnostics::run(&[crashes.to_string_lossy().into_owned()])!=0{eprintln!("CRASH_DIAGNOSTICS_UNAVAILABLE path={}",crashes.display());}
-    let base=Path::new("/data/.speedbackup/console/active/crashes");
+    match fs::create_dir_all(&crashes).and_then(|_|super::crash_diagnostics::collect(&crashes)) {
+        Ok(())=>(),
+        Err(e)=>{
+            let message=format!("CRASH_DIAGNOSTICS_UNAVAILABLE path={} reason={e}\n",crashes.display());
+            eprintln!("{message}");
+            if let Err(write_error)=super::publish_file::publish_bytes_guarded(message.as_bytes(),&run.join("capture-error.log"),Some(0o600),false,&mut||Ok(())){eprintln!("CAPTURE_ERROR_RECORD_FAILED {write_error}");}
+        }
+    }
+    let base=Path::new(speedbackup_native_rs::host_path!("/.speedbackup/console/active/crashes"));
     if fs::symlink_metadata(base).is_ok_and(|m|m.is_dir()){
         if let Ok(entries)=fs::read_dir(base){for entry in entries.flatten(){
             let name=entry.file_name();let name=name.to_string_lossy();
@@ -132,9 +139,14 @@ mod diagnostic_migration_tests {
     }
 }
 
-const DEBUG_ROOTS: [(&str, &str); 2] = [
-    ("current", "/data/.speedbackup/debug"), ("legacy", "/data/speed_debug"),
-];
+fn debug_roots() -> Vec<(&'static str, &'static str)> {
+    let mut roots = vec![("current", speedbackup_native_rs::host_path!("/.speedbackup/debug"))];
+    if speedbackup_native_rs::host_user() == 0 {
+        roots.push(("script", "/data/.speedbackup/debug"));
+        roots.push(("legacy", "/data/speed_debug"));
+    }
+    roots
+}
 fn checked_debug_root(base: &Path) -> io::Result<bool> {
     let m = match fs::symlink_metadata(base) {
         Ok(m) => m,
@@ -145,8 +157,8 @@ fn checked_debug_root(base: &Path) -> io::Result<bool> {
         || base.canonicalize()? != base {
         return Err(io::Error::other("invalid diagnostic directory"));
     }
-    if base == Path::new("/data/.speedbackup/debug") {
-        let root=Path::new("/data/.speedbackup");
+    if base == Path::new(speedbackup_native_rs::host_path!("/.speedbackup/debug")) {
+        let root=Path::new(speedbackup_native_rs::host_path!("/.speedbackup"));
         let m=fs::symlink_metadata(root)?;
         if !m.is_dir() || m.uid()!=0 || m.mode() & 0o7777 != 0o711
             || root.canonicalize()? != root {
@@ -156,9 +168,9 @@ fn checked_debug_root(base: &Path) -> io::Result<bool> {
     Ok(true)
 }
 pub fn valid_debug_path(path: &Path) -> bool {
-    DEBUG_ROOTS.iter().any(|(_,root)| {
+    debug_roots().iter().any(|(_,root)| {
         let base=Path::new(root);
-        path.starts_with(base) && checked_debug_root(base).unwrap_or(false)
+        *root != "/data/.speedbackup/debug" && path.starts_with(base) && checked_debug_root(base).unwrap_or(false)
     })
 }
 fn archive_name(name: &str) -> bool {
@@ -167,7 +179,7 @@ fn archive_name(name: &str) -> bool {
 }
 pub fn sources()->io::Result<Value>{
     let mut entries=Vec::new();
-    for (origin,root) in DEBUG_ROOTS {
+    for (origin,root) in debug_roots() {
         let base=Path::new(root);
         match checked_debug_root(base) {
             Ok(true)=>(), Ok(false)=>continue,
@@ -188,13 +200,13 @@ pub fn sources()->io::Result<Value>{
 }
 pub fn source_path(selection:&str)->io::Result<std::path::PathBuf>{
     let (origin,name)=match selection.split_once(':'){
-        Some((origin,name)) if matches!(origin,"current"|"legacy") => (Some(origin),name),
+        Some((origin,name)) if matches!(origin,"current"|"legacy"|"script") => (Some(origin),name),
         Some(_) => return Err(io::Error::other("invalid diagnostic origin")),
         None => (None,selection),
     };
     if !archive_name(name){return Err(io::Error::other("invalid diagnostic archive selection"));}
     let mut found=None;
-    for (tag,root) in DEBUG_ROOTS {
+    for (tag,root) in debug_roots() {
         if origin.is_some_and(|o|o!=tag){continue;}
         let base=Path::new(root);
         if !checked_debug_root(base)?{continue;}
@@ -242,17 +254,17 @@ mod diagnostic_history_tests {
     #[test]
     #[ignore="isolated Android device test"]
     fn indexed_history_and_invalidation(){
-        let base=Path::new("/data/.speedbackup/debug");fs::create_dir_all(base).unwrap();let id=format!("history_test_{}",std::process::id());let run=base.join(&id);fs::create_dir(&run).unwrap();let archive=base.join(format!("speed_debug_{id}.tar"));
+        let base=Path::new(speedbackup_native_rs::host_path!("/.speedbackup/debug"));fs::create_dir_all(base).unwrap();let id=format!("history_test_{}",std::process::id());let run=base.join(&id);fs::create_dir(&run).unwrap();let archive=base.join(format!("speed_debug_{id}.tar"));
         struct Cleanup(std::path::PathBuf,std::path::PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);let _=fs::remove_file(&self.1);*HISTORY.lock().unwrap()=None;}}let _cleanup=Cleanup(run.clone(),archive.clone());
         fs::write(run.join("main.log"),"[ERROR] old\n[DEBUG] detail\n").unwrap();
-        super::super::debug_archive::archive(Path::new("/data/.speedbackup/tools/tar"),&archive,&run,true,std::time::Duration::from_secs(5)).unwrap();
+        super::super::debug_archive::archive(Path::new(speedbackup_native_rs::host_path!("/.speedbackup/tools/tar")),&archive,&run,true,std::time::Duration::from_secs(5)).unwrap();
         let name=archive.file_name().unwrap().to_str().unwrap();let file=format!("{id}/main.log");
         let cold=std::time::Instant::now();assert_eq!(history_response(name,None,"ALL").unwrap(),json!([file]));let cold_us=cold.elapsed().as_micros();
         let warm=std::time::Instant::now();for _ in 0..20{history_response(name,Some(&file),"ERROR").unwrap();}println!("HISTORY_BENCH cold_us={cold_us} cached_mean_us={}",warm.elapsed().as_micros()/20);
         assert_eq!(history_response(name,Some(&file),"ERROR").unwrap()["records"][0]["text"],"[ERROR] old");
         assert!(history_response(name,Some("../main.log"),"ALL").is_err());
         fs::write(run.join("main.log"),"[INFO] changed\n").unwrap();
-        super::super::debug_archive::archive(Path::new("/data/.speedbackup/tools/tar"),&archive,&run,true,std::time::Duration::from_secs(5)).unwrap();
+        super::super::debug_archive::archive(Path::new(speedbackup_native_rs::host_path!("/.speedbackup/tools/tar")),&archive,&run,true,std::time::Duration::from_secs(5)).unwrap();
         assert_eq!(history_response(name,Some(&file),"INFO").unwrap()["records"][0]["text"],"[INFO] changed");
         assert!(source_path("../../outside.tar").is_err());
     }

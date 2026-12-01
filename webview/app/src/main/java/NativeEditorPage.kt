@@ -12,6 +12,52 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     private val settings=linkedMapOf<String,List<JSONObject>>()
     @Volatile private var usersTransport:NativeApi?=null
     private var usersRequested=false
+    @Volatile private var sizesTransport:NativeApi?=null
+    private var sizesStarted=false
+    private var sizesDone=false
+    private val sizesEnabled get()=flow in setOf("backup","restore")&&!single
+    private fun stopSizes(){sizesTransport?.close();sizesTransport=null}
+    private fun startSizes(){
+        if(sizesStarted||!sizesEnabled||closed.get()||session.finished)return
+        sizesStarted=true
+        val api=session.api.fork();sizesTransport=api
+        if(closed.get()){api.close();return}
+        Thread({
+            try{
+                var lastRev=-1L
+                while(!closed.get()&&!session.finished){
+                    val payload=JSONObject(api.get("sizes"))
+                    val done=payload.optBoolean("done",true)
+                    val rev=payload.optLong("revision",0L)
+                    if(rev!=lastRev||done){
+                        lastRev=rev
+                        val sizes=payload.optJSONObject("sizes")
+                        session.execute{
+                            if(!closed.get()&&!session.finished){
+                                if(sizes!=null){
+                                    for(app in selection.apps){
+                                        val id=app.getString("pkg")
+                                        val item=sizes.optJSONObject(id)?:continue
+                                        if(item.has("apkBytes"))app.put("apkBytes",item.optLong("apkBytes",-1L))
+                                        if(item.has("dataBytes"))app.put("dataBytes",item.optLong("dataBytes",-1L))
+                                    }
+                                }
+                                sizesDone=done
+                                session.emit()
+                            }
+                        }
+                    }
+                    if(done)break
+                    Thread.sleep(250)
+                }
+            }catch(_:Exception){
+                session.execute{if(!closed.get()&&!session.finished){sizesDone=true;session.emit()}}
+            }finally{
+                api.close()
+                if(sizesTransport===api)sizesTransport=null
+            }
+        },"editor-sizes").apply{isDaemon=true;start()}
+    }
     private fun loadUsers(){
         if(usersRequested||closed.get()||session.finished)return
         usersRequested=true
@@ -30,6 +76,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         },"editor-users").apply{isDaemon=true;start()}
     }
     private var panel="apps"
+    private var timelineError:String?=null
     private var timeline=obj("sources" to JSONArray(),"targets" to JSONArray())
     private val icons=HashMap<String,String>()
     private val closed=java.util.concurrent.atomic.AtomicBoolean()
@@ -92,7 +139,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(!lanAvailable){autoConnectionPending=panel;session.status=networkMessage;session.emit();return}
         val url=value("${protocol}_url");val user=value("${protocol}_remote_user");val password=value("${protocol}_remote_pass")
         // Only the previously configured endpoint may receive stored credentials without a new selection.
-        if(url.isNotBlank()&&user.isNotEmpty()&&password.isNotEmpty()){
+        if(url.isNotBlank()&&user.isNotEmpty()&&password.isNotEmpty()&&value("remote_${protocol}_identity").isNotBlank()){
             discovery?.close();discoveryLogin=null;c.forgetPrefix("discovery:")
             silentDiscovery=true
             val scan=NativeDiscovery(session);discovery=scan
@@ -107,11 +154,9 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     }
     private data class DiscoveryLogin(val endpoint:NativeDiscovery.Endpoint,var user:String,var password:String,val message:String)
     private var discoveryLogin:DiscoveryLogin?=null
-    private fun requestDiscoveryLogin(endpoint:NativeDiscovery.Endpoint,message:String){
-        val prefix=if(endpoint.type=="SMB")"smb" else "webdav"
-        fun value(key:String)=settings.getValue(panel).firstOrNull{it.optString("key")==key}?.optString("value").orEmpty()
+    private fun requestDiscoveryLogin(endpoint:NativeDiscovery.Endpoint,message:String,user:String,password:String){
         c.forgetPrefix("discovery:login:")
-        discoveryLogin=DiscoveryLogin(endpoint,value("${prefix}_remote_user"),value("${prefix}_remote_pass"),message)
+        discoveryLogin=DiscoveryLogin(endpoint,user,password,message)
         session.emit()
     }
     private fun resolveDiscovery(scan:NativeDiscovery,endpoint:NativeDiscovery.Endpoint,user:String,password:String){
@@ -130,9 +175,10 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             return true
         }
         scan.resolve(endpoint,user,password,{target,error->
-            if(current()){requestDiscoveryLogin(target,error);discoveryLogin?.let{it.user=user;it.password=password};session.emit()}
+            if(current()){requestDiscoveryLogin(target,error,user,password)}
         }){verified->
-            if(current()){
+            fun saveVerified(){
+                if(!current())return
                 val prefix=if(endpoint.type=="SMB")"smb" else "webdav"
                 settings.getValue(panel).forEach{field->when(field.optString("key")){
                     "${prefix}_remote_user"->field.put("value",user)
@@ -151,6 +197,11 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
                     }catch(_:Exception){session.status="連線可用，但設定儲存失敗；內容已保留，請重試儲存。";session.emit()}
                 }
             }
+            if(!current())return@resolve
+            val auto=inputs().any{it.first=="remote_address_mode"&&it.second=="auto"}
+            if(auto&&verified.type=="WebDAV"&&verified.identity.isEmpty()){
+                session.confirm("此 WebDAV 服務未提供設備識別，無法在 IP 變更後追蹤。要關閉自動發現並使用此固定地址嗎？"){saveVerified()}
+            }else saveVerified()
         }
     }
     private fun discoveryScreen():JSONObject {
@@ -162,8 +213,11 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
                 val fields=settings.getValue(panel)
                 val prefix=if(endpoint.type=="SMB")"smb" else "webdav"
                 fun value(key:String)=fields.firstOrNull{it.optString("key")==key}?.optString("value").orEmpty()
-                val user=value("${prefix}_remote_user");val password=value("${prefix}_remote_pass")
-                if(user.isEmpty()||password.isEmpty())requestDiscoveryLogin(endpoint,"請輸入此設備的登入帳密；若服務允許匿名存取，可留空後驗證。")
+                val entered=scan.credentialsFor(endpoint)
+                val savedEndpoint=endpoint.url==value("${prefix}_url")
+                val user=entered?.user?:if(savedEndpoint)value("${prefix}_remote_user") else ""
+                val password=entered?.password?:if(savedEndpoint)value("${prefix}_remote_pass") else ""
+                if(user.isEmpty()||password.isEmpty())requestDiscoveryLogin(endpoint,"請輸入此設備的登入帳密；若服務允許匿名存取，可留空後驗證。",user,password)
                 else resolveDiscovery(scan,endpoint,user,password)
             }.put("navigation",true)),endpoint.title).put("iconKey",if(endpoint.type=="SMB")"smb_url" else "webdav_url").put("detail",endpoint.url).put("translateDetail",false).put("first",index==0).put("last",index==endpoints.lastIndex)
         }
@@ -173,12 +227,12 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             listOf(c.button("discovery:back","返回手動設定"){scan.close();discovery=null;session.emit()},
                 c.button("discovery:refresh",if(scan.running)"停止搜尋" else "重新掃描",!scan.running&&!lanAvailable){if(scan.running){scan.stop();session.emit()}else openDiscovery(true)}),
             session.status.ifEmpty{"選擇設備後讀取完整地址，沿用目前設定的帳密；確認可存取後再儲存。"}).apply{
-                discoveryLogin?.let{login->put("dialog",obj("id" to c.bind("discovery:login:dialog"){kind,_,_->if(kind in setOf("click","cancel","dismiss")){discoveryLogin=null;session.emit()}},"nodes" to arr(listOf(
+                discoveryLogin?.let{login->put("dialog",obj("id" to c.id("discovery:login:dialog"),"buttonOnly" to true,"nodes" to arr(listOf(
                     c.node("discovery:login:title","text","${login.endpoint.type} 帳號與密碼"),
                     c.node("discovery:login:address","text",login.endpoint.url).put("translate",false),
                     c.node("discovery:login:message","text",login.message),
-                    c.input("discovery:login:user","帳號",login.user){login.user=it},
-                    c.input("discovery:login:password","密碼",login.password){login.password=it}.put("password",true),
+                    c.input("discovery:login:user","帳號",login.user){login.user=it}.put("credentialType","username"),
+                    c.input("discovery:login:password","密碼",login.password){login.password=it}.put("credentialType","password").put("password",true),
                     c.group("discovery:login:actions","row",listOf(
                         c.button("discovery:login:cancel","取消"){discoveryLogin=null;session.emit()},
                         c.button("discovery:login:verify","驗證連線"){discoveryLogin=null;resolveDiscovery(scan,login.endpoint,login.user,login.password)}.put("materialPrimary",true)
@@ -192,7 +246,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
                 if(auto&&endpoint.identity.isEmpty()&&endpoint.type!="WebDAV"){session.status="此地址尚未取得設備識別，請稍候或使用手動地址。";session.emit();return}
                 val fixedWebdav=auto&&endpoint.identity.isEmpty()&&endpoint.type=="WebDAV"
                 val identity=fields.firstOrNull{it.optString("key")==if(endpoint.type=="SMB")"remote_smb_identity" else "remote_webdav_identity"}
-                if(auto&&identity==null){session.status="設定缺少設備識別欄位，請重新啟動腳本以更新設定。";session.emit();return}
+                if(auto&&identity==null){session.status="設定缺少設備識別欄位，請重新開啟 SpeedBackup 以更新設定。";session.emit();return}
                 val key=if(endpoint.type=="SMB")"smb_url" else "webdav_url"
                 val target=fields.firstOrNull{it.optString("key")==key}
                 val protocol=fields.firstOrNull{it.optString("key")=="remote_type"}
@@ -246,7 +300,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             listOf(c.node("rows:help","text","每行一個項目；保留 # 註釋與原有順序。"))+pages+rows,
             listOf(c.button("rows:add","新增一行"){if(editing===field){editRows.add(ListRow(++nextRowId,""));val last=(editRows.size-1)/100;if(rowPage!=last)changeRowPage(last);session.emit()}},
                 c.button("rows:cancel","取消"){if(editing===field){editing=null;c.forgetPrefix("rows:item:");session.emit()}},
-                c.button("rows:save","確定"){if(editing===field){field.put("value",editRows.joinToString("\n"){it.value});editing=null;c.forgetPrefix("rows:item:");changed()}}.put("materialPrimary",true)),
+                c.button("rows:save","確定"){if(editing===field){field.put("value",editRows.joinToString("\n"){it.value});editing=null;c.forgetPrefix("rows:item:");settingChanged()}}.put("materialPrimary",true)),
             "確定後回到設定，儲存設定才會寫入檔案。")
     }
     private val mode get()=manager.optString("mode")
@@ -255,10 +309,17 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     override fun load(){
         manager=JSONObject(session.api.get("manager"))
         form.authSetup=manager.optBoolean("authSetup");form.connectionSetup=manager.optBoolean("discoverySetup")||form.authSetup
-        selection.load(session.api.get("list"),session.api.get("draft"),single)
+        selection.load(session.api.get("list"),session.api.get("draft"),single,manager.optString("choiceScope"),manager.optString("extras"),manager.optString("choiceBefore"),manager.optString("choiceRevision"))
         lastDraft=selection.draft()
         if(mode=="remote-delete")selection.apps.forEach{it.put("label",it.getString("label").replace(Regex("^\\d+\\. "),""))}
-        if(flow in setOf("restore","remote"))timeline=JSONObject(session.api.get("timeline"))
+        if (mode != "media" && selection.apps.none { it.getString("pkg").startsWith("row-") }) selection.sortByDisplayName()
+        if(flow in setOf("restore","remote")&&selection.apps.any(::isMaps)){
+            try { timeline=JSONObject(session.api.get("timeline")); timelineError=null }
+            catch(e:NativeApi.ApiFailure){
+                if(e.status!=409)throw e
+                timelineError="時間軸選項讀取失敗，請重新同步後再恢復 Google 地圖資料。"
+            }
+        }
         val savedSettings=selection.saved.optJSONObject("settings")
         for(key in listOf("backup","restore"))if(manager.optBoolean(key)&&savedSettings?.optJSONObject(key)!=null)openSettings(key)
         panel="apps"
@@ -269,11 +330,12 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             val key=saved.optString("mode")
             if(key in setOf("backup","restore")&&manager.optBoolean(key)){
                 openSettings(key)
-                settings[key]?.find{it.getString("key")==saved.optString("key")&&it.getString("key") in setOf("Custom_path","Output_path","list_location")&&it.getString("value")==saved.optString("base")}?.let{field->picker=NativePickerController(session,key,field,saved){picker=null;changed()};picker!!.loadInitial()}
+                settings[key]?.find{it.getString("key")==saved.optString("key")&&it.getString("key") in setOf("Custom_path","Output_path","list_location")&&it.getString("value")==saved.optString("base")}?.let{field->picker=NativePickerController(session,key,field,saved){picker=null;settingChanged()};picker!!.loadInitial()}
             }
         }
         // Publish an initial loading document so Binder navigation can acknowledge
         // before the same controller services icon requests. Never expose blank app rows.
+        startSizes()
         session.later(0){try{prepareIcons()}finally{iconsReady=true};session.emit()}
     }
     private fun pagePackages():List<String> {
@@ -282,7 +344,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         return found.drop(selection.page*100).take(100).map{it.getString("pkg")}
     }
     private fun fetchIcons(packages:List<String>):Boolean {
-        val missing=packages.filter{!it.startsWith("removed:")&&it !in icons}.take(12)
+        val missing=packages.filter{!it.startsWith("removed:")&&!it.startsWith("@picker:")&&it !in icons}.take(12)
         if(missing.isEmpty())return true
         if(android.os.SystemClock.elapsedRealtime()<iconsRetryAt){iconSettled.addAll(pagePackages());return false}
         try{
@@ -320,7 +382,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             if(!closed.get()&&!session.finished&&panel=="apps"){
                 val current=pagePackages()
                 val next=selection.filtered().drop((selection.page+1)*100).take(12).map{it.getString("pkg")}
-                val pending=(current+next).filter{!it.startsWith("removed:")&&it !in icons}.take(12)
+                val pending=(current+next).filter{!it.startsWith("removed:")&&!it.startsWith("@picker:")&&it !in icons}.take(12)
                 if(pending.isNotEmpty()){
                     val ok=fetchIcons(pending)
                     if(pending.any{it in current})session.emit()
@@ -351,6 +413,14 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             if(fields.any{it.getString("key")=="user"}&&!usersRequested)session.later(0){loadUsers()}
         }
         panel=key
+    }
+    private val autoSaveSettings get()=panel in setOf("backup","restore") && !form.connectionSetup && flow.isEmpty()
+    private fun settingChanged(){
+        if(autoSaveSettings && settings.getValue(panel).any{it.getString("value")!=it.getString("original")}){
+            try { saveSettings(panel) }
+            catch(_:Exception){ /* saveSettings keeps the edited fields and displays the write error. */ }
+        }
+        changed()
     }
     private fun changed(){
         if(silentDiscovery&&discovery!=null&&backgroundInputMatches?.invoke()==false){discovery?.close();discovery=null}
@@ -390,11 +460,12 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     private fun settingsChanged()=settings.values.flatten().count{it.getString("value")!=it.getString("original")}
     private fun saveSettings(key:String){
         val fields=settings.getValue(key)
-        session.status="儲存中…";session.emit()
+        if(!form.connectionSetup)fields.forEach{field->
+            binarySettingValue(field.getString("key"),field.getString("value"))?.let{field.put("value",it)}
+        }
+        if(session.status.isNotEmpty()){session.status="";session.emit()}
         try {session.api.post("save-$key",encodeSettings(fields))}
         catch(e:Exception){session.status="儲存失敗：${e.message}。編輯內容已保留，請確認檔案狀態後重試。";session.emit();throw e}
-        session.status="儲存成功";session.emit()
-        android.os.Handler(android.os.Looper.getMainLooper()).post {android.widget.Toast.makeText(context,"設定儲存成功",android.widget.Toast.LENGTH_SHORT).show()}
         fields.forEach{it.put("original",it.getString("value"))};draftDirty=true;try{flushDraft()}catch(e:Exception){session.status="設定已儲存，但草稿暫存失敗；請保留目前畫面。";session.diagnostic("native-settings-draft-failed")}
     }
     private fun timelineNodes():List<JSONObject>{
@@ -402,6 +473,13 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         val sources=timeline.getJSONArray("sources").modelObjects().map{it.getString("id") to it.getString("label")}
         val targets=timeline.getJSONArray("targets").modelObjects().map{it.getString("id") to it.getString("label")}
         val kind=choice.optString("mode","match")
+        if(targets.isEmpty()){
+            val note=c.node("timeline:no-target","text","未找到已登入的目的 Google 帳號。按原帳號恢復時，沒有相符帳號就會略過時間軸。")
+            if(kind=="match")return listOf(note)
+            return listOf(note,c.button("timeline:reset-mode","改用原帳號對應恢復"){
+                selection.timeline=obj("mode" to "match","target" to "","sources" to JSONArray());changed()
+            })
+        }
         val selected=if(kind=="account")"account:"+choice.optString("target") else if(kind in setOf("cross","merge"))"cross" else "match"
         val nodes=mutableListOf(c.select("timeline:mode","地圖時間軸恢復方式",selected,listOf("match" to "按原帳號對應恢復")+targets.map{"account:"+it.first to it.second}+listOf("cross" to "跨帳號恢復")){value->
             selection.timeline=obj("mode" to if(value.startsWith("account:"))"account" else value,"target" to if(value.startsWith("account:"))value.substringAfter(':') else "","sources" to JSONArray());changed()
@@ -417,7 +495,9 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         }
         return nodes.map{if(it.optString("kind")=="select")it.put("standard",true) else it}
     }
+    private fun isMaps(app:JSONObject)=!app.optBoolean("removed")&&app.optString("displayPackage").ifEmpty{app.getString("pkg")}=="com.google.android.apps.maps"
     private fun timelineSubmission():String {
+        timelineError?.let{reason->require(selection.apps.none{isMaps(it)&&it.optBoolean("selected")&&!it.optBoolean("apk")}){reason}}
         if(flow !in setOf("restore","remote")||timeline.getJSONArray("sources").length()==0||selection.apps.none{!it.optBoolean("removed")&&it.optBoolean("selected")&&!it.optBoolean("apk")&&it.optString("displayPackage").ifEmpty{it.getString("pkg")}=="com.google.android.apps.maps"})return ""
         val choice=selection.timeline;val kind=choice.getString("mode");val target=choice.getString("target");val sources=choice.getJSONArray("sources").strings()
         require(kind in setOf("match","account","cross","merge"))
@@ -426,22 +506,32 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         return "\n@timeline\t$kind\t$target\t${sources.joinToString(",")}"
     }
     private fun appNodes():List<JSONObject>{
-        val nodes=mutableListOf(c.input("apps:search","搜尋應用名稱或包名",selection.search){selection.search=it;selection.page=0;changed()}.put("inGroup",true).put("placeholder","搜尋應用名稱或包名"))
-        nodes+=c.group("apps:toolbar","toolbar",listOf(c.select("apps:filter","篩選",selection.filter,listOf("all" to "全部應用","yes" to "已選取","no" to "未選取")){selection.filter=it;selection.page=0;changed()})+listOf("all" to "全選","none" to "清空","invert" to "反選").map{(key,label)->c.button("apps:$key",label){selection.filtered().filterNot{it.optBoolean("removed")}.forEach{val active=if(key=="invert")!it.getBoolean("selected") else key=="all";it.put("selected",active);if(!active)it.put("apk",false)};changed()}})
+        val totalCount=selection.apps.size
+        val selectedCount=selection.apps.count{it.getBoolean("selected")}
+        val unselectedCount=(totalCount-selectedCount).coerceAtLeast(0)
+        val nodes=mutableListOf(c.input("apps:search","搜尋應用名稱或包名",selection.search){selection.search=it;selection.page=0;changed()}.put("inGroup",true).put("search",true).put("placeholder","搜尋應用名稱或包名"))
+        nodes+=c.group("apps:toolbar","toolbar",listOf(c.select("apps:filter","篩選",selection.filter,listOf("all" to "全部 $totalCount","yes" to "已選 $selectedCount","no" to "未選 $unselectedCount")){selection.filter=it;selection.page=0;changed()})+listOf("all" to "全選","none" to "清空","invert" to "反選").map{(key,label)->c.button("apps:$key",label){val edited=selection.filtered().filterNot{it.optBoolean("removed")};edited.forEach{val active=if(key=="invert")!it.getBoolean("selected") else key=="all";it.put("selected",active);if(!active)it.put("apk",false)};selection.remember(edited);changed()}})
         val found=selection.filtered();val pages=((found.size+99)/100).coerceAtLeast(1);selection.page=selection.page.coerceIn(0,pages-1)
-        nodes+=c.node("apps:count","text","已選 ${selection.apps.count{it.getBoolean("selected")}} / ${selection.apps.size} · 搜尋結果 ${found.size}").put("muted",true)
+        val countBadge=if(selection.search.isNotBlank())"${found.size} · $selectedCount/$totalCount" else "$selectedCount / $totalCount"
+        nodes+=c.node("apps:count","text",countBadge).put("muted",true)
         val controls=c.group("apps:controls","controls",nodes.toList());nodes.clear();nodes+=controls
         val pageApps=found.drop(selection.page*100).take(100)
-        val readyApps=if(mode=="media")pageApps else pageApps.takeWhile{it.getString("pkg").let{id->id.startsWith("removed:")||id in iconSettled}}
+        val readyApps=if(mode=="media")pageApps else pageApps.takeWhile{it.getString("pkg").let{id->id.startsWith("removed:")||id.startsWith("@picker:")||id in iconSettled}}
         for(app in readyApps){
             val id=app.getString("pkg");val removed=app.optBoolean("removed");val selected=app.getBoolean("selected");val apk=app.getBoolean("apk")
-            val appSingle=single&&!app.optBoolean("apkSupported")
+            val appSingle=id.startsWith("@picker:") || single&&!app.optBoolean("apkSupported")
             val children=mutableListOf<JSONObject>()
-            if(!appSingle)children+=toggle("app:$id:apk","僅 APK",selected&&apk,removed){val active=!selected||!apk;app.put("selected",active).put("apk",active);changed()}.put("caption","僅 APK")
-            children+=toggle("app:$id:full",if(appSingle)"選取" else "完整",selected&&(!apk||appSingle),removed){app.put("selected",!selected||apk).put("apk",false);changed()}.put("caption",if(appSingle)"選取" else "完整")
+            if(!appSingle)children+=toggle("app:$id:apk","僅 APK",selected&&apk,removed){val active=!selected||!apk;app.put("selected",active).put("apk",active);selection.remember(listOf(app));changed()}.put("caption","僅 APK")
+            children+=toggle("app:$id:full",if(appSingle)"選取" else "完整",selected&&(!apk||appSingle),removed){app.put("selected",!selected||apk).put("apk",false);selection.remember(listOf(app));changed()}.put("caption",if(appSingle)"選取" else "完整")
             if(!removed&&app.optString("displayPackage").ifEmpty{id}=="com.google.android.apps.maps"&&flow in setOf("restore","remote")&&timeline.getJSONArray("sources").length()>0)children+=timelineNodes()
-            val presentation=if(mode=="remote-delete")null else nativeSelectionPresentation(app)
-            nodes+=c.node("app:$id","app",presentation?.name?:app.getString("label")).put("detail",presentation?.detail?:app.optString("displayPackage").ifEmpty{if(appSingle)"" else id}).put("translateLabel",presentation?.friendly==true).put("translateDetail",presentation!=null).put("iconKey",presentation?.icon?:"").put("icon",icons[id]?:"").put("badge",app.optString("badge")).put("removed",removed).put("children",arr(children))
+            if(isMaps(app))timelineError?.let{children+=c.node("timeline:error","text",it)}
+            val presentation=if(mode=="remote-delete" && !app.optString("displayPackage").startsWith("@manage:"))null else nativeSelectionPresentation(app)
+            val node=c.node("app:$id","app",presentation?.name?:app.getString("label")).put("detail",presentation?.detail?:app.optString("displayPackage").ifEmpty{if(appSingle)"" else id}).put("translateLabel",presentation?.friendly==true).put("translateDetail",presentation!=null).put("iconKey",presentation?.icon?:"").put("icon",icons[id]?:"").put("badge",app.optString("badge")).put("removed",removed).put("children",arr(children))
+            val hasApk=app.has("apkBytes");val hasData=app.has("dataBytes")
+            if(hasApk)node.put("apkBytes",app.optLong("apkBytes",-1L))
+            if(hasData)node.put("dataBytes",app.optLong("dataBytes",-1L))
+            if(!hasApk&&!hasData&&sizesEnabled&&!sizesDone&&!removed)node.put("sizesPending",true)
+            nodes+=node
         }
         if(readyApps.size<pageApps.size)nodes+=c.node("apps:icons-loading","loading","正在載入其餘應用圖示…").put("indicator","orbit").put("muted",true)
         nodes+=c.group("apps:paging","row",listOf(c.button("apps:prev","上一頁",selection.page==0){selection.page--;changed()},c.node("apps:page","text","${selection.page+1} / $pages").put("centerLabel",true),c.button("apps:next","下一頁",selection.page+1>=pages){selection.page++;changed()}))
@@ -456,7 +546,15 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             try{
                 if(flow.isNotEmpty())require(selection.apps.any{!it.optBoolean("removed")&&it.getBoolean("selected")}){"請至少選擇一個項目"}
                 if(form.authSetup){session.status="正在儲存帳密…";session.emit()}
-                val trailer=if(form.authSetup)"" else timelineSubmission()
+                val trailer=try { if(form.authSetup)"" else timelineSubmission() }
+                catch(e:IllegalArgumentException){
+                    val message=e.message ?: "請檢查地圖時間軸選項。"
+                    session.status=message
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    session.emit();return@run
+                }
                 for((key,fields) in settings)if(fields.any{it.getString("value")!=it.getString("original")}){saveSettings(key);saved+=key}
                 val submit=!form.authSetup&&(selection.changed().isNotEmpty()||flow.isNotEmpty())
                 val retryStatus=if(saved.isNotEmpty())"帳密已儲存，正在重新驗證…" else "帳密未修改，正在重新驗證…"
@@ -465,17 +563,19 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
                 session.finish(if(form.authSetup)retryStatus else response)
             }catch(e:Exception){if(e is java.io.IOException&&e !is NativeApi.ApiFailure)submissionUnknown=true;session.status=(if(saved.isNotEmpty())"已儲存：${saved.joinToString("、")}。" else "")+"儲存／提交未完成：${e.message}。若連線中斷，請確認日誌與原檔狀態，勿假設未寫入。";session.emit()}
         }
-        if(flow.isEmpty()&&!form.authSetup)session.confirm(if(mode=="remote-delete")"提交所選遠端備份？接下來仍需兩次確認才會刪除。" else "儲存並返回？各檔案分別儲存；中途失敗時已儲存的檔案會保留。",run)else run()
+        if(flow.isEmpty()&&!form.authSetup)session.confirm(if(mode=="remote-delete")"提交所選備份？接下來會顯示刪除清單，需兩次確認才會刪除。" else "儲存並返回？各檔案分別儲存；中途失敗時已儲存的檔案會保留。",run)else run()
     }
     override fun render(model:JSONObject){
         val baseRoute="editor:$panel:${if(panel=="apps")selection.page else "settings"}"
-        // Only a managed, clean editor can promise cancellation back to its menu.
-        // External launches and authentication retries have no in-app parent.
+        // Only a managed editor whose Back returns directly to the menu (no confirm dialog)
+        // can advertise predictive back to its parent menu. Flow pickers (backup/restore)
+        // cancel directly without confirmation even when app selections changed.
+        val directMenuCancel=(flow.isNotEmpty()&&settingsChanged()==0)||
+            (selection.changed().isEmpty()&&settingsChanged()==0&&selection.timeline.optString("mode","match")=="match")
         model.put("returnToMenu",manager.optBoolean("managed")&&!form.authSetup&&
             !submissionUnknown&&!discoveryVisible()&&editing==null&&picker==null&&
             !(panel!="apps"&&manager.optString("panel")=="manager")&&
-            !(panel=="apps"&&selection.page>0)&&selection.changed().isEmpty()&&
-            settingsChanged()==0&&selection.timeline.optString("mode","match")=="match")
+            !(panel=="apps"&&selection.page>0)&&directMenuCancel)
         model.put("backRoute",when {
             submissionUnknown->""
             discoveryVisible()||editing!=null->baseRoute
@@ -494,30 +594,51 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(discoveryVisible()){model.put("screen",discoveryScreen()).put("sectionRoute","editor:discovery");return}
         picker?.let{model.put("picker",it.model());model.put("sectionRoute","picker:${it.identity}");return}
         editing?.let{field->model.put("screen",listScreen(field));return}
-        val nodes=if(panel=="apps")appNodes() else form.rows(panel,if(manager.optBoolean("discoverySetup"))settings.getValue(panel).filter{it.optString("key") in setOf("remote_type","remote_address_mode","remote_smb_identity","remote_webdav_identity","smb_url","smb_remote_user","smb_remote_pass","webdav_url","webdav_remote_user","webdav_remote_pass")}else settings.getValue(panel),c,{changed()},{field->
-            picker=NativePickerController(session,panel,field){picker=null;changed()};picker!!.loadInitial();changed()
-        },{field->openList(field)},{openDiscovery()},lanAvailable,networkMessage,{startAutoConnection()}).toMutableList().apply{
-            if(!form.connectionSetup)add(c.group("settings:actions","row",listOf(c.button("settings:undo","還原未儲存修改"){session.confirm("還原這份設定尚未儲存的修改？"){settings.getValue(panel).forEach{it.put("value",it.getString("original"))};changed()}},
-            c.button("settings:save","儲存此設定"){session.confirm("儲存此設定？其他檔案不會一起寫入。"){saveSettings(panel);session.status="設定已儲存";session.emit()}}.put("materialPrimary",true))))
-        }
-        val tabs=if(manager.optString("panel")=="manager")listOf("backup" to "備份設定","restore" to "恢復設定").filter{manager.optBoolean(it.first)}.map{(key,label)->c.button("editor:panel:$key",label,session.finished){openSettings(key);changed()}.put("selected",key==panel)} else emptyList()
-        val title=if(form.authSetup)"認證失敗，請重新輸入帳密" else if(panel!="apps"&&form.connectionSetup)(if(settings.getValue(panel).any{it.optString("key")=="remote_type"&&it.optString("value")=="smb"})"SMB" else "WebDAV")+" 連線設定" else if(panel!="apps")if(panel=="restore")"恢復設定" else "備份設定" else if(flow=="backup")"選擇備份應用" else if(flow.isNotEmpty())"選擇恢復項目" else if(mode=="remote-delete")"編輯遠端備份" else "應用清單"
+        val nodes=if(panel=="apps")appNodes() else form.rows(panel,if(manager.optBoolean("discoverySetup"))settings.getValue(panel).filter{it.optString("key") in setOf("remote_type","remote_address_mode","remote_smb_identity","remote_webdav_identity","smb_url","smb_remote_user","smb_remote_pass","webdav_url","webdav_remote_user","webdav_remote_pass")}else settings.getValue(panel),c,{settingChanged()},{field->
+            picker=NativePickerController(session,panel,field){picker=null;settingChanged()};picker!!.loadInitial();changed()
+        },{field->openList(field)},{openDiscovery()},lanAvailable,networkMessage,{startAutoConnection()})
+        val tabs=if(manager.optString("panel")=="manager" || (manager.optString("panel")=="settings" && manager.optBoolean("backup") && manager.optBoolean("restore") && !form.connectionSetup))listOf("backup" to "備份","restore" to "恢復").filter{manager.optBoolean(it.first)}.map{(key,label)->c.button("editor:panel:$key",label,session.finished){openSettings(key);changed()}.put("selected",key==panel)} else emptyList()
+        val title=if(form.authSetup)"認證失敗，請重新輸入帳密" else if(panel!="apps"&&form.connectionSetup)(if(settings.getValue(panel).any{it.optString("key")=="remote_type"&&it.optString("value")=="smb"})"SMB" else "WebDAV")+" 連線設定" else if(panel!="apps")"配置選項" else if(flow=="backup")"選擇備份應用" else if(flow.isNotEmpty())"選擇恢復項目" else if(mode=="remote-delete")"選擇要刪除的備份" else "應用清單"
         val label=if(form.authSetup)"儲存並重試" else if(manager.optBoolean("discoverySetup"))"連線並繼續" else if(flow=="backup")"下一步 · 開始備份" else if(flow.isNotEmpty())"下一步 · 開始恢復" else if(mode=="remote-delete")"刪除所選備份" else "儲存並返回"
         val count=selection.changed().size+settingsChanged()
-        val hint=if(form.authSetup){if(count>0)"帳密尚未儲存" else "目前儲存的帳密未通過認證，請檢查使用者名稱與密碼。"}else (if(count>0)"$count 項已修改" else "尚未修改")+if(flow in setOf("restore","remote"))"\n恢復前請記得開啟目的 Google 帳號的時間軸，否則可能看不到歷史紀錄。" else ""
-        val subtitle=if(form.authSetup)"伺服器拒絕目前儲存的帳密。請修改後按「儲存並重試」，或返回。" else if(panel!="apps"&&form.connectionSetup)"確認地址與登入帳密後儲存。" else if(panel!="apps")"調整本次入口的設定；儲存後套用於下一次操作，無須重啟腳本。" else if(flow.isNotEmpty())"清單已同步；保留既有選取與註釋。選擇完成後按下一步執行。" else if(single)"勾選要處理的項目；儲存或取消後返回。" else "選擇要處理的應用；儲存或取消後返回。"
-        val note=c.node("editor:note:$panel","text",if(panel!="apps")"修改設定後儲存；返回將保留已儲存的內容。" else if(single)"儲存選擇後返回；取消會保留原清單。" else "僅 APK／完整只能擇一；都不勾則略過。").put("muted",true)
-        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+listOf(note)+nodes,listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown){save()}.put("materialPrimary",true)),session.status.ifEmpty{hint},subtitle)
+        val selectedApps=if(panel=="apps")selection.apps.filter{!it.optBoolean("removed")&&it.optBoolean("selected")} else emptyList()
+        val appSummary=if(panel=="apps"){
+            val fullCount=selectedApps.count{!it.optBoolean("apk")}
+            val apkCount=selectedApps.size-fullCount
+            var estBytes=0L;var hasEst=false;var anyPending=false
+            for(a in selectedApps){
+                val apkB=a.optLong("apkBytes",-1L)
+                val dataB=a.optLong("dataBytes",-1L)
+                if(apkB>=0L){estBytes+=apkB;hasEst=true}
+                if(!a.optBoolean("apk")&&dataB>=0L){estBytes+=dataB;hasEst=true}
+                if(sizesEnabled&&!sizesDone&&(apkB<0L&&dataB<0L))anyPending=true
+            }
+            val estStr=if(anyPending)" · 計算中…" else if(hasEst&&estBytes>0L) " · ${formatBytesShort(estBytes)}" else ""
+            val modStr=if(count>0)" · $count 項已改" else ""
+            if(single || apkCount==0)"已選 ${selectedApps.size} 項$estStr$modStr"
+            else "已選 ${selectedApps.size} 個$estStr\n完整 $fullCount 個 · 僅 APK $apkCount 個$modStr"
+        } else (if(count>0)"$count 項已修改" else "尚未修改")
+        val hint=if(form.authSetup){if(count>0)"帳密尚未儲存" else "目前儲存的帳密未通過認證，請檢查使用者名稱與密碼。"}else appSummary+if(flow in setOf("restore","remote"))"\n恢復前請記得開啟目的 Google 帳號的時間軸，否則可能看不到歷史紀錄。" else ""
+        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+nodes,if(autoSaveSettings)emptyList() else listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown||(mode=="remote-delete" && selectedApps.isEmpty())){save()}.put("materialPrimary",true)),session.status.ifEmpty{if(autoSaveSettings)"" else hint})
         if(panel=="apps")screen.put("appPage",selection.page)
         model.put("screen",screen).put("sectionRoute","editor:$panel:${if(panel=="apps")selection.page else "settings"}")
     }
-    override fun action(value:String){if(value.startsWith("picker:")){picker?.action(JSONObject(value.substringAfter(':')));changed();return};when(value){"cancel"->cancel();"back"->back();"save"->save()}}
+    override fun action(value:String){if(value.startsWith("picker:")){picker?.action(JSONObject(value.substringAfter(':')));changed();return};when(value){"cancel"->cancel();"back"->back();"save"->if(autoSaveSettings)settingChanged() else save()}}
     override fun back(){
         if(submissionUnknown){session.exit();return}
-        if(discoveryLogin!=null){discoveryLogin=null;session.emit();return}
+        if(discoveryLogin!=null)return
         discovery?.let{val visible=discoveryVisible();it.close();discovery=null;if(visible){session.emit();return}}
         picker?.let{it.back();changed();return}
         if(editing!=null){editing=null;session.emit();return}
+        if(autoSaveSettings && settings.getValue(panel).any{it.getString("value")!=it.getString("original")}){
+            try { saveSettings(panel) } catch(_:Exception){
+                session.confirm("設定尚未儲存，放棄這次修改並返回？"){
+                    settings.getValue(panel).forEach{it.put("value",it.getString("original"))}
+                    session.status="";back()
+                }
+                return
+            }
+        }
         if(panel!="apps"&&manager.optString("panel")=="manager"){panel="apps";changed();return}
         if(panel=="apps"&&selection.page>0){selection.page--;changed();return}
         cancel()
@@ -525,13 +646,13 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     private fun cancel(){
         if(submissionUnknown){session.exit();return}
         if(silentDiscovery){discovery?.close();discovery=null}
-        val cancel={session.finish(session.api.post("cancel",""))}
-        if(form.authSetup)cancel() else if(selection.changed().isNotEmpty()||settingsChanged()>0||selection.timeline.optString("mode","match")!="match")session.confirm("取消並返回？未儲存修改將放棄；先前已儲存的設定會保留。",cancel)else cancel()
+        val cancel={session.finish(session.api.post("cancel",""),returning=manager.optBoolean("managed")&&!form.authSetup)}
+        if(form.authSetup || flow.isNotEmpty() && settingsChanged()==0)cancel() else if(selection.changed().isNotEmpty()||settingsChanged()>0||selection.timeline.optString("mode","match")!="match")session.confirm("取消並返回？未儲存修改將放棄；先前已儲存的設定會保留。",cancel)else cancel()
     }
     override fun tick(){
         if(android.os.SystemClock.elapsedRealtime()-pingAt>=30000){pingAt=android.os.SystemClock.elapsedRealtime();session.api.get("ping")}
     }
     override val tickIntervalMillis:Long get()=30000
-    override fun close(){closed.set(true);usersTransport?.close();stopNetwork();discovery?.close();iconsPreload?.cancel(false);iconsRetry?.cancel(false);draftTimer?.cancel(false)}
+    override fun close(){closed.set(true);usersTransport?.close();stopSizes();stopNetwork();discovery?.close();iconsPreload?.cancel(false);iconsRetry?.cancel(false);draftTimer?.cancel(false)}
     override fun lifecycle(visible:Boolean){networkVisible=visible;if(visible)startNetwork() else stopNetwork();if(session.finished)return;try{flushDraft(!visible)}finally{session.api.post("lifecycle",if(visible)"visible" else "hidden")}}
 }

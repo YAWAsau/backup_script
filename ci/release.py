@@ -1,8 +1,7 @@
-"""Local release entry point: snapshot, ordered build, and reviewed delta packaging."""
+"""Local release entry point: snapshot, ordered build, and reviewed APK packaging."""
 from pathlib import Path
-import argparse,hashlib,json,os,re,subprocess,sys,zipfile
+import argparse,hashlib,json,os,re,subprocess,sys
 ROOT=Path(__file__).resolve().parent.parent
-RUNTIME={'VERSION','versions.properties','CHANGELOG.md','start.sh','webui.sh'}
 ARTIFACTS={'tools/classes.dex','tools/speednative','webview/embedded/speedbackup-webview.apk','webview/embedded/metadata.json'}
 def digest(data):return hashlib.sha256(data).hexdigest()
 def inventory():
@@ -17,7 +16,19 @@ def snapshot(target):
 def run(command,log):
     print('Running',log.name,flush=True)
     with log.open('w',encoding='utf8') as out:subprocess.run(command,cwd=ROOT,stdout=out,stderr=subprocess.STDOUT,check=True)
+def verify_signing_identity(java_home,signing_dir):
+    # Release builds must reuse the pinned identity, before configure_signing can repin it.
+    signing_dir=signing_dir.resolve()
+    key=signing_dir/'webview-release.p12';password=signing_dir/'password'
+    if not key.is_file() or not password.is_file():raise ValueError('Release signing identity missing; restore the original key and password')
+    pins=re.findall(r'CERT="([0-9a-f]{64})"',(ROOT/'dex/app/src/main/java/com/xayah/dex/AppListReturn.java').read_text(encoding='utf8'))
+    if len(pins)!=1:raise ValueError('Missing or ambiguous release certificate pin')
+    keytool=java_home.resolve()/'bin'/('keytool.exe' if os.name=='nt' else 'keytool')
+    certificate=subprocess.check_output([str(keytool),'-exportcert','-keystore',str(key),'-storepass:file',str(password),'-alias','webview'])
+    if digest(certificate)!=pins[0]:raise ValueError('Release signing certificate mismatch; use the original signing directory. Source pin was not changed.')
+
 def build(args):
+    verify_signing_identity(args.java_home,args.signing_dir)
     args.logs.mkdir(parents=True,exist_ok=True)
     command=['pwsh','-NoProfile','-File',str(ROOT/'build.ps1'),'-JavaHome',str(args.java_home.resolve()),'-SigningDir',str(args.signing_dir.resolve()),'-Offline']
     if args.license_metadata:
@@ -44,42 +55,24 @@ def package(args):
     verified=json.loads((args.logs/'verified-hashes.json').read_text(encoding='utf8'))
     current={n:digest((ROOT/n).read_bytes()) for n in inventory()}
     if current!=verified:raise ValueError('Sources/artifacts changed since verified build')
-    baseline=json.loads(args.baseline.read_text(encoding='utf8'))
-    if set(baseline)-set(current):raise ValueError('Deleted files require a full release or explicit migration')
-    reviews=[]
     for path in args.review:
         review=json.loads(path.read_text(encoding='utf8'))
         if review.get('is_error') or not re.match(r'^\s*(?:\*\*)?APPROVED\b',review.get('result','')) or review.get('permission_denials'):
             raise ValueError('Review must be successful and explicitly APPROVED')
         if review.get('_reviewed_hashes')!=current:raise ValueError('Review belongs to another source snapshot')
-        reviews.append({'result':review['result'],'session_id':review.get('session_id')})
-    changed={n:(ROOT/n).read_bytes() for n,h in current.items() if baseline.get(n)!=h}
-    if not changed:raise ValueError('No changed files')
-    versions=dict(line.split('=',1) for line in (ROOT/'versions.properties').read_text().splitlines() if line and not line.startswith('#'))
-    ui=json.loads((ROOT/'webview/embedded/metadata.json').read_text())['version']
+    version=(ROOT/'VERSION').read_text().strip()
+    apk=(ROOT/'webview/embedded/speedbackup-webview.apk').read_bytes()
     args.output.mkdir(parents=True,exist_ok=True)
-    for suffix,files in [('FROM_'+args.base_version+'_CHANGED_ONLY',{n:b for n,b in changed.items() if n.startswith('tools/') or n in RUNTIME}),('PROJECT_CHANGED_ONLY',changed)]:
-        payload=dict(files);payload['UPDATE_VALIDATION.md']=args.validation.read_bytes()
-        payload['UPDATE_CLAUDE_REVIEW.json']=json.dumps(reviews,ensure_ascii=False,indent=2).encode()
-        payload['UPDATE_SHA256SUMS.txt']=''.join(digest(b)+'  '+n+'\n' for n,b in sorted(payload.items())).encode()
-        target=args.output/f'SpeedBackup_{versions["build"]}_UI1.{ui}_{suffix}.zip'
-        with zipfile.ZipFile(target,'x',zipfile.ZIP_DEFLATED,compresslevel=9) as archive:
-            for n,b in sorted(payload.items()):archive.writestr(n,b)
-        with zipfile.ZipFile(target) as archive:
-            # read() validates each member's CRC while comparing the exact bytes.
-            # Check the inventory too, so an unexpected/duplicate member cannot escape validation.
-            try:
-                if sorted(archive.namelist())!=sorted(payload) or any(archive.read(n)!=b for n,b in payload.items()):raise ValueError('Package verification failed')
-            except zipfile.BadZipFile as error:
-                raise ValueError('Package verification failed') from error
-        print(target,digest(target.read_bytes()),flush=True)
+    target=args.output/f'SpeedBackup-{version}.apk'
+    with target.open('xb') as out:out.write(apk)
+    print(target,digest(apk),flush=True)
 def main():
     parser=argparse.ArgumentParser();sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('snapshot');p.add_argument('--output',type=Path,required=True)
     p=sub.add_parser('build');p.add_argument('--logs',type=Path,required=True);p.add_argument('--java-home',type=Path,required=True);p.add_argument('--signing-dir',type=Path,required=True);p.add_argument('--license-metadata',type=Path,nargs=2)
     p=sub.add_parser('review');p.add_argument('--claude-exe',type=Path,required=True);p.add_argument('--prompt',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
     p=sub.add_parser('verify');p.add_argument('--logs',type=Path,required=True)
-    p=sub.add_parser('package');p.add_argument('--logs',type=Path,required=True);p.add_argument('--baseline',type=Path,required=True);p.add_argument('--base-version',required=True);p.add_argument('--review',type=Path,action='append',required=True);p.add_argument('--validation',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p=sub.add_parser('package');p.add_argument('--logs',type=Path,required=True);p.add_argument('--review',type=Path,action='append',required=True);p.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
     if args.command=='snapshot':snapshot(args.output)
     elif args.command=='build':build(args)

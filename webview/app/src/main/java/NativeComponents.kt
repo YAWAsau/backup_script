@@ -10,7 +10,6 @@ import androidx.compose.foundation.Canvas
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.Alignment
@@ -30,23 +29,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.DpSize
 import org.json.JSONObject
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.catalog.components.GlassMaterial
-import androidx.compose.foundation.shape.RoundedCornerShape
 
 internal val LocalNativeUiScale=staticCompositionLocalOf { 1f }
 internal val LocalNativeBackdrop=staticCompositionLocalOf<Backdrop?>{null}
 internal val LocalNativeSurfaceBacked=staticCompositionLocalOf{false}
 internal data class NativeSurface(val modifier:Modifier,val color:Color,val frosted:Boolean)
-@Composable internal fun nativeSurface(color:Color,shape:androidx.compose.ui.graphics.Shape?=null,cornerRadius:androidx.compose.ui.unit.Dp=24.dp,showOutline:Boolean=true,isolated:Boolean=false,backdrop:Backdrop?=LocalNativeBackdrop.current):NativeSurface {
+@Composable internal fun nativeSurface(color:Color,shape:androidx.compose.ui.graphics.Shape?=null,cornerRadius:androidx.compose.ui.unit.Dp=24.dp,isolated:Boolean=false,backdrop:Backdrop?=LocalNativeBackdrop.current):NativeSurface {
     if(LocalNativeMaterial.current)return NativeSurface(Modifier,color,false)
     val blurStrength=GlassMaterial.LocalControls.current.blurStrength
     val frosted=backdrop!=null&&GlassMaterial.LocalBlurEnabled.current&&android.os.Build.VERSION.SDK_INT>=31
     if(!frosted)return NativeSurface(Modifier,color,false)
     // Child controls share the parent's blur; popups own a separate window surface.
-    val edge=(if(color.luminance()>.4f)Color.Black else Color.White).copy(alpha=if(isolated).26f else .20f)
     val squircle=top.yukonga.miuix.kmp.squircle.isSquircleEnabled()
     val componentShape=remember(cornerRadius,squircle){object:androidx.compose.ui.graphics.Shape{
         private var cachedSize=androidx.compose.ui.geometry.Size.Unspecified
@@ -59,16 +59,34 @@ internal data class NativeSurface(val modifier:Modifier,val color:Color,val fros
         }
     }}
     val actualShape=shape?:componentShape
-    val outline=if(!showOutline)Modifier else if(shape!=null)Modifier.border(1.dp,edge,shape) else Modifier.squircleBorder(1.dp,edge,cornerRadius)
-    if(!isolated&&LocalNativeSurfaceBacked.current)return NativeSurface(outline,color.copy(alpha=color.alpha*.85f),true)
+    if(!isolated&&LocalNativeSurfaceBacked.current)return NativeSurface(Modifier,color.copy(alpha=color.alpha*.85f),true)
+    val popupOutline=if(isolated){
+        val edge=(if(color.luminance()>.4f)Color.Black else Color.White).copy(alpha=.26f)
+        Modifier.squircleBorder(1.dp,edge,cornerRadius)
+    }else Modifier
     return NativeSurface(Modifier.drawBackdrop(backdrop=backdrop!!,shape={actualShape},highlight=null,shadow=null,
-        effects={blur((36f*blurStrength/100f).dp.toPx())},onDrawSurface={drawRect(color.copy(alpha=color.alpha*(if(isolated).78f else .68f)))}).then(outline),Color.Transparent,true)
+        effects={blur((36f*blurStrength/100f).dp.toPx())},onDrawSurface={drawRect(color.copy(alpha=color.alpha*(if(isolated).78f else .68f)))}).then(popupOutline),Color.Transparent,true)
+}
+
+/** Selection windows render separately, so blur only the page that opened them. */
+@Composable internal fun NativePopupBackgroundBlur(open:Boolean) {
+    if (!open || android.os.Build.VERSION.SDK_INT < 31 || !GlassMaterial.LocalBlurEnabled.current) return
+    val radius = with(androidx.compose.ui.platform.LocalDensity.current) {
+        (36f * GlassMaterial.LocalControls.current.blurStrength / 100f).dp.toPx()
+    }
+    if (radius <= 0f) return
+    val host = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(host, radius) {
+        host.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP))
+        onDispose { host.setRenderEffect(null) }
+    }
 }
 
 /** Call inside the trigger's Box: Miuix measures that native anchor, never WebView coordinates. */
 @Composable internal fun NativeSelectionPopup(show:Boolean,style:String,options:List<JSONObject>,value:String,foreground:Color,background:Color,accent:Color,onDismiss:()->Unit,onSelect:(String)->Unit) {
     // A navigation snapshot must never create a separate interactive window.
     if(!LocalNativeNavigationActive.current)return
+    NativePopupBackgroundBlur(show)
     if(LocalNativeMaterial.current){MaterialSelectionPopup(show,options,value,onDismiss,onSelect);return}
 
     val surface=nativeSurface(background,isolated=true)
@@ -99,8 +117,8 @@ internal data class NativeSurface(val modifier:Modifier,val color:Color,val fros
 internal val NativeActionHeight = 56.dp
 
 /** Standard Miuix actions share the global surface setting and their parent blur. */
-@Composable internal fun NativeDialogButton(label:String,style:String,foreground:Color,background:Color,textStyle:TextStyle,enabled:Boolean=true,modifier:Modifier=Modifier,centered:Boolean=true,singleLine:Boolean=false,visualEnabled:Boolean=enabled,dropdown:Boolean=false,navigation:Boolean=false,returnArrow:Boolean=false,primary:Boolean=false,onClick:()->Unit) {
-    if(LocalNativeMaterial.current){MaterialAction(label,textStyle,enabled,modifier,primary,dropdown,navigation,returnArrow,onClick);return}
+@Composable internal fun NativeDialogButton(label:String,style:String,foreground:Color,background:Color,textStyle:TextStyle,enabled:Boolean=true,modifier:Modifier=Modifier,centered:Boolean=true,visualEnabled:Boolean=enabled,dropdown:Boolean=false,navigation:Boolean=false,returnArrow:Boolean=false,primary:Boolean=false,destructive:Boolean=false,onClick:()->Unit) {
+    if(LocalNativeMaterial.current){MaterialAction(label,textStyle,enabled,modifier,primary,dropdown,navigation,returnArrow,destructive,onClick);return}
 
     if(navigation&&label.isNotBlank()&&!returnArrow&&!label.startsWith("返回")){
         NativePreferenceScale { top.yukonga.miuix.kmp.preference.ArrowPreference(title=label,
@@ -133,24 +151,33 @@ internal val NativeActionHeight = 56.dp
     }
     // Match KSU's standard Miuix text actions; retain the requested shared height.
     if(label!="×"){
+        val isDark=foreground.luminance()>.5f
+        val btnColors=when{
+            destructive -> {
+                val roseBg=Color(0xFFE11D48).copy(alpha=if(isDark).22f else .12f)
+                val roseFg=if(isDark)Color(0xFFFB7185) else Color(0xFFE11D48)
+                top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
+                    color=roseBg,
+                    disabledColor=roseBg.copy(alpha=.45f),
+                    textColor=roseFg,
+                    disabledTextColor=roseFg.copy(alpha=.45f)
+                )
+            }
+            primary -> top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary()
+            else -> top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors()
+        }
         top.yukonga.miuix.kmp.basic.TextButton(text=label,onClick=onClick,enabled=enabled,
             modifier=modifier.heightIn(min=NativeActionHeight),minHeight=NativeActionHeight,
-            colors=if(primary)top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary() else top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(),
-            textStyle=textStyle.copy(color=Color.Unspecified,textAlign=if(centered)TextAlign.Center else TextAlign.Start))
+            colors=btnColors,
+            textStyle=textStyle.copy(color=Color.Unspecified,fontWeight=if(destructive)androidx.compose.ui.text.font.FontWeight.SemiBold else textStyle.fontWeight,textAlign=if(centered)TextAlign.Center else TextAlign.Start))
         return
     }
-    val iconOnly=label=="×"
-    val actionHeight=if(iconOnly)48.dp else NativeActionHeight
-    val surface=nativeSurface(background,cornerRadius=if(iconOnly)16.dp else 28.dp,showOutline=false)
+    val surface=nativeSurface(background,cornerRadius=16.dp)
     val ink=foreground.copy(alpha=if(visualEnabled)1f else .4f)
     top.yukonga.miuix.kmp.basic.Button(onClick=onClick,enabled=enabled,indication=if(enabled)androidx.compose.foundation.LocalIndication.current else null,
-        modifier=modifier.then(surface.modifier).heightIn(min=actionHeight),minHeight=actionHeight,minWidth=48.dp,insideMargin=if(iconOnly)PaddingValues(10.dp,4.dp)else PaddingValues(16.dp,12.dp),
+        modifier=modifier.then(surface.modifier).heightIn(min=48.dp),minHeight=48.dp,minWidth=48.dp,insideMargin=PaddingValues(10.dp,4.dp),
         colors=top.yukonga.miuix.kmp.basic.ButtonColors(surface.color,if(visualEnabled)surface.color else surface.color.copy(alpha=surface.color.alpha*.4f),foreground,ink)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp,if(centered)Alignment.CenterHorizontally else Alignment.Start)){
-            if(label.startsWith("返回"))NativePreferenceArrow(false,ink,backwards=true)
-            if(label=="×")Box(Modifier.weight(1f),contentAlignment=Alignment.Center){top.yukonga.miuix.kmp.basic.Icon(MiuixIcons.Basic.Close,null,Modifier.size(16.dp),tint=ink)}
-            else BasicText(label,Modifier.weight(1f,fill=!centered),maxLines=if(singleLine)1 else Int.MAX_VALUE,softWrap=!singleLine,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=textStyle.copy(color=ink,textAlign=if(centered)TextAlign.Center else TextAlign.Start))
-        }
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){top.yukonga.miuix.kmp.basic.Icon(MiuixIcons.Basic.Close,null,Modifier.size(16.dp),tint=ink)}
     }
 }
 
@@ -164,7 +191,7 @@ internal val NativeActionHeight = 56.dp
 /** Shared preference layout. One click target includes title, summary, value and arrow. */
 @Composable internal fun NativePreferenceRow(title:String,value:String,summary:String,dropdown:Boolean,foreground:Color,textStyle:TextStyle,enabled:Boolean=true,visualEnabled:Boolean=enabled,spacious:Boolean=false,popupContent:@Composable ()->Unit={},onClick:()->Unit){
     if(LocalNativeMaterial.current){MaterialPreference(title,value,summary,dropdown,enabled,popupContent,onClick);return}
-    if(!LocalNativeMaterial.current&&!dropdown){
+    if(!dropdown){
         NativePreferenceScale { top.yukonga.miuix.kmp.preference.ArrowPreference(
             title=title,summary=summary.ifBlank{null},enabled=enabled,onClick=onClick,
             insideMargin=PaddingValues(vertical=16.dp),
@@ -173,7 +200,7 @@ internal val NativeActionHeight = 56.dp
     }
 
     val ink=foreground.copy(alpha=if(visualEnabled)1f else .4f)
-    Row(Modifier.fillMaxWidth().heightIn(min=if(spacious)60.dp else 48.dp).clickable(enabled=enabled,role=Role.Button,onClick=onClick).padding(vertical=if(spacious)8.dp else 6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+    Row(Modifier.fillMaxWidth().heightIn(min=if(spacious)60.dp else 48.dp).clickable(enabled=enabled,role=Role.Button,onClick=onClick).padding(vertical=if(spacious)8.dp else 6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
         NativeSettingIcon(tint=ink)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             BasicText(title,style=textStyle.copy(color=ink,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium))
@@ -198,7 +225,7 @@ internal val NativeActionHeight = 56.dp
 }
 
 @Composable internal fun NativeSliderLabel(title:String,value:String,style:TextStyle,summary:String=""){
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(LocalNativeMaterial.current)12.dp else 8.dp)){
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(LocalNativeMaterial.current)16.dp else 8.dp)){
         NativeSettingIcon(tint=style.color)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             BasicText(title,style=style.copy(fontWeight=androidx.compose.ui.text.font.FontWeight.Medium))
@@ -209,20 +236,22 @@ internal val NativeActionHeight = 56.dp
 }
 
 /** A single renderer choice shared by editors, menus and confirmation dialogs. */
-@Composable internal fun NativeComponentDialog(show:Boolean,style:String,background:Color,text:Color,onDismissRequest:()->Unit,onDismissFinished:()->Unit,content:@Composable ()->Unit) {
+@Composable internal fun NativeComponentDialog(show:Boolean,style:String,background:Color,text:Color,onDismissRequest:()->Unit,onDismissFinished:()->Unit,dismissible:Boolean=true,content:@Composable ()->Unit) {
     // A navigation snapshot must never create a separate interactive window.
     if(!LocalNativeNavigationActive.current)return
-    if(LocalNativeMaterial.current){MaterialComponentDialog(show,onDismissRequest,onDismissFinished,content);return}
+    if(LocalNativeMaterial.current){MaterialComponentDialog(show,onDismissRequest,onDismissFinished,dismissible,content);return}
 
     var requested by remember { mutableStateOf(false) }
     LaunchedEffect(show,requested){
         if(!show)requested=false
         else if(requested){kotlinx.coroutines.delay(400);requested=false}
     }
-    val dismiss={if(show&&!requested){requested=true;onDismissRequest()}}
+    val dismiss={if(dismissible&&show&&!requested){requested=true;onDismissRequest()}}
     top.yukonga.miuix.kmp.window.WindowDialog(
-        show=show,onDismissRequest=dismiss,onDismissFinished=onDismissFinished,
+        show=show,onDismissRequest=if(dismissible)dismiss else null,onDismissFinished=onDismissFinished,
         insideMargin=DpSize(0.dp,0.dp),largeScreen=true){
+        // Consume Back in this window before the library's dismiss animation.
+        NavigationBackHandler(state=rememberNavigationEventState(currentInfo=NavigationEventInfo.None),isBackEnabled=show&&!dismissible,onBackCompleted={})
         CompositionLocalProvider(LocalNativeBackdrop provides null,LocalNativeSurfaceBacked provides false){content()}
     }
 }
@@ -264,18 +293,18 @@ internal val NativeActionHeight = 56.dp
 }
 
 /** Card shell changes style while the caller retains stable row keys and layout. */
-@Composable internal fun NativeComponentCard(style:String,color:Color,text:Color,modifier:Modifier=Modifier,backdrop:Backdrop?=LocalNativeBackdrop.current,content:@Composable ColumnScope.()->Unit) {
+@Composable internal fun NativeComponentCard(style:String,color:Color,text:Color,modifier:Modifier=Modifier,backdrop:Backdrop?=LocalNativeBackdrop.current,materialContainer:Color=Color.Unspecified,miuixRadius:androidx.compose.ui.unit.Dp=24.dp,content:@Composable ColumnScope.()->Unit) {
     if(LocalNativeMaterial.current){
         val colors=androidx.compose.material3.CardDefaults.cardColors()
-        val surface=materialSurface(colors.containerColor,androidx.compose.material3.MaterialTheme.shapes.medium,backdrop)
+        val surface=materialSurface(if(materialContainer==Color.Unspecified)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else materialContainer,androidx.compose.material3.MaterialTheme.shapes.medium,backdrop)
         androidx.compose.material3.Card(modifier=modifier.fillMaxWidth().then(surface.modifier),colors=colors.copy(containerColor=surface.color)){
             CompositionLocalProvider(LocalNativeSurfaceBacked provides surface.frosted){content()}
         }
         return
     }
 
-    val surface=nativeSurface(color,backdrop=backdrop)
-    top.yukonga.miuix.kmp.basic.Card(modifier=modifier.fillMaxWidth().then(surface.modifier),cornerRadius=24.dp,
+    val surface=nativeSurface(color,cornerRadius=miuixRadius,backdrop=backdrop)
+    top.yukonga.miuix.kmp.basic.Card(modifier=modifier.fillMaxWidth().then(surface.modifier),cornerRadius=miuixRadius,
         colors=top.yukonga.miuix.kmp.basic.CardColors(surface.color,text)) {
         CompositionLocalProvider(LocalNativeSurfaceBacked provides surface.frosted){content()}
     }

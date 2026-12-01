@@ -1,8 +1,13 @@
 package com.xayah.dex;
 
 import android.os.Build;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.PackageManagerHidden;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import dev.rikka.tools.refine.Refine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -40,7 +45,7 @@ final class CgroupFreezeUtil {
     private static final int MAX_PIDS = 16;
     private static final long ROOT_CACHE_TTL_MS = 60000L;
     private static final long HELPER_CACHE_TTL_MS = 60000L;
-    private static final String DAEMON_SOCKET = RunStateCleanup.scopedPath("SPEEDBACKUP_CGROUP_FREEZER_SOCKET", "speedbackup_cgfreezerd.sock");
+    private static final String DAEMON_SOCKET = RunStateCleanup.scopedPath("SPEEDBACKUP_CGROUP_FREEZER_SOCKET", "cg.sock");
     private static final String NATIVE_KILL_PACKAGE_CAP = "kill-package-live-rescan-v1";
     private static final long DAEMON_CACHE_TTL_MS = 60000L;
     private static long helperCacheAt = 0L;
@@ -54,7 +59,7 @@ final class CgroupFreezeUtil {
     private static volatile boolean batchDaemonPinned = false;
     private static volatile long batchDaemonPinnedAt = 0L;
     private static final String[] HELPER_CANDIDATES = new String[] {
-            "/data/.speedbackup/tools/cgfreezer",
+            GuardLifecycle.hostFiles("/.speedbackup/tools/cgfreezer"),
             "/data/adb/modules/SpeedBackup/tools/cgfreezer",
             "/data/local/tmp/cgfreezer"
     };
@@ -117,13 +122,39 @@ final class CgroupFreezeUtil {
             if (prior.userId == userId && pkg.equals(prior.packageName))
                 throw new java.io.IOException("timeline_persisted_freeze_requires_cleanup");
         }
-        String result = startLocked(userId, pkg, -1, 1000, "timeline");
-        int token = OperationResult.token(result, "cgroup-start");
+        String result = "";
+        int token = -1;
+        String[] receipt = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            result = startLocked(userId, pkg, -1, 3000, "timeline");
+            token = OperationResult.token(result, "cgroup-start");
+            receipt = OperationResult.read(result, "cgroup-start");
+            if (receipt != null && OperationResult.isCompleted(result, "cgroup-start")
+                    && receipt[6].equals(receipt[7]) && result.contains("stateWritten=true")) {
+                break;
+            }
+            if (token >= 0) {
+                stopLocked(token, userId, pkg);
+                token = -1;
+            }
+            if (attempt == 0) {
+                try { Thread.sleep(250); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+            }
+        }
         try {
-            String[] receipt = OperationResult.read(result, "cgroup-start");
             if (receipt == null || !OperationResult.isCompleted(result, "cgroup-start") || !receipt[6].equals(receipt[7])
-                    || !result.contains("stateWritten=true"))
-                throw new java.io.IOException("timeline_complete_freeze_required");
+                    || !result.contains("stateWritten=true")) {
+                String detail = "no_receipt";
+                int rIdx = result.lastIndexOf("reason=");
+                if (rIdx >= 0) {
+                    int end = rIdx + 7;
+                    while (end < result.length() && result.charAt(end) > ' ') end++;
+                    if (end > rIdx + 7) detail = result.substring(rIdx + 7, end);
+                } else if (receipt != null && receipt.length > 7) {
+                    detail = receipt[3] + "_" + receipt[7] + "of" + receipt[6];
+                }
+                throw new java.io.IOException("timeline_complete_freeze_required:" + sanitize(detail));
+            }
             FreezeSession session = SESSIONS.get(token);
             if (session == null || (session.entries.isEmpty() && !OperationResult.isSkipped(result, "cgroup-start")))
                 throw new java.io.IOException("timeline_freeze_session_missing");
@@ -143,7 +174,7 @@ final class CgroupFreezeUtil {
             // Persist release instructions before changing the UID parent.
             try (FileOutputStream state = new FileOutputStream(STATE_FILE, true)) { state.getFD().sync(); }
             writeFileText(parent, "1\n");
-            if (!waitFrozenValue(parentPath, "1", 1000, new StringBuilder(), "TIMELINE_UID"))
+            if (!waitFrozenValue(parentPath, "1", 2500, new StringBuilder(), "TIMELINE_UID"))
                 throw new java.io.IOException("timeline_uid_freeze_timeout");
             return token;
         } catch (Exception failure) {
@@ -337,6 +368,16 @@ final class CgroupFreezeUtil {
                     checked, frozen, skipped, "partial_package_freeze", startMs));
             return out.toString();
         }
+        if ("backup_app_scope".equals(session.owner) && !beginBackupReadScope(session, out)) {
+            // A lost reply can follow a successful native mutation. End this exact
+            // token before restoring its leaves or forgetting the recovery rows.
+            String rollback = stopLocked(session.token, session.userId, session.packageName);
+            out.append(rollback).append('\n');
+            markPrimaryIntegrityFailure(userId, pkg, "backup_scope_unconfirmed");
+            out.append(doneLine("START", false, SESSIONS.containsKey(session.token) ? session.token : -1,
+                    checked, frozen, skipped, "backup_scope_unconfirmed", startMs));
+            return out.toString();
+        }
         session.activePrimary = isPrimaryAppScopeOwner(session.owner);
         out.append("CGROUP_FREEZE_START_OK token=").append(session.token)
                 .append(" user=").append(userId)
@@ -365,6 +406,13 @@ final class CgroupFreezeUtil {
     static String stop(int token, int expectedUserId, String expectedPackageName) {
         return CgroupLockMetrics.measure(CgroupFreezeUtil.class, "stop",
                 () -> stopLocked(token, expectedUserId, expectedPackageName));
+    }
+
+    static synchronized boolean isRestoreAppScope(int token, int user, String pkg) {
+        FreezeSession session = SESSIONS.get(token);
+        if (session == null) session = readPersistentSession(token);
+        return session != null && session.userId == user && pkg.equals(session.packageName)
+                && "restore_app_scope".equals(session.owner);
     }
 
     private static String stopLocked(int token, int expectedUserId, String expectedPackageName) {
@@ -405,6 +453,14 @@ final class CgroupFreezeUtil {
                     .append(" restored=0 missingPath=0 failed=0 stateDeleted=false reason=package_mismatch elapsedMs=")
                     .append(System.currentTimeMillis() - startMs).append('\n');
             return new OperationResult("cgroup-stop", false).token(token).restoration(false, false).appendTo(out.toString());
+        }
+        if ("backup_app_scope".equals(session.owner) && !session.entries.isEmpty()
+                && !backupScopeCommand(session, "SCOPE_END", -1, "", out)) {
+            session.activePrimary = false;
+            SESSIONS.put(token, session);
+            markPrimaryIntegrityFailure(session.userId, session.packageName, "backup_scope_release_unconfirmed");
+            return new OperationResult("cgroup-stop", false).token(token).restoration(false, false)
+                    .appendTo(out.append("CGROUP_FREEZE_STOP_DONE ok=false reason=backup_scope_release_unconfirmed stateDeleted=false\n"));
         }
         session.activePrimary = false;
         boolean restoreDeferredToPrimaryScope = (isProcessObserverOwner(session.owner) || isPrimaryAppScopeOwner(session.owner))
@@ -448,6 +504,40 @@ final class CgroupFreezeUtil {
                 .append(" elapsedMs=").append(System.currentTimeMillis() - startMs)
                 .append('\n');
         return new OperationResult("cgroup-stop", ok).token(token).counts(session.entries.size(), stats.restored, 0, stats.failed, stats.missingPath).restoration(stats.failed == 0, stateDeleted).appendTo(out.toString());
+    }
+
+    static synchronized String observePrimaryUid(int user, String pkg, int uid, int pid, boolean died) {
+        List<FreezeSession> sessions = activePrimaryAppScopeSessions(user, pkg, -1);
+        if (sessions.size() != 1 || !sessions.get(0).nativeUidParent) return "RESCAN";
+        try {
+            String command = "SCOPE_OBSERVER_EVENT " + user + " " + pkg + " " + uid + " "
+                    + sessions.get(0).token + " " + pid + (died ? " death" : " refresh");
+            NativeRun reply = runNativeDaemonCommand(command, 3000);
+            if (!reply.timedOut && reply.exitCode == 0) {
+                String line = reply.output.trim();
+                if ("CGFREEZER_SCOPE result=COVERED".equals(line)) return "COVERED";
+                if ("CGFREEZER_SCOPE result=INVALIDATED".equals(line)) return "INVALIDATED";
+                if ("CGFREEZER_SCOPE result=RESCAN".equals(line)) return "RESCAN";
+            }
+        } catch (Exception unavailable) {
+            // An admitted UID hold requires a reply from its own daemon.
+        }
+        return "HARD";
+    }
+
+    static synchronized boolean recordPrimaryProcessDeath(int user, String pkg, int uid, int pid) {
+        List<FreezeSession> sessions = activePrimaryAppScopeSessions(user, pkg, -1);
+        if (sessions.size() != 1 || pid <= 0) return false;
+        try {
+            String command = "SCOPE_PROCESS_DIED " + user + " " + pkg + " " + uid + " " + sessions.get(0).token + " " + pid;
+            NativeRun reply = runNativeDaemonCommand(command, 1000);
+            String status = reply.output.trim();
+            return !reply.timedOut && reply.exitCode == 0
+                    && ("CGFREEZER_SCOPE result=COVERED".equals(status)
+                    || "CGFREEZER_SCOPE result=INVALIDATED".equals(status));
+        } catch (Exception unavailable) {
+            return false;
+        }
     }
 
     static String refreshPrimaryAppScopePackageFreeze(int userId, String packageName, String reason, int timeoutMs) {
@@ -503,6 +593,8 @@ final class CgroupFreezeUtil {
             if (probe.refreshSkipped) {
                 skipped++;
             } else if (!probe.refreshComplete) failed++;
+            alivePids.addAll(probe.inheritedRefreshPids);
+            refreshed += probe.inheritedRefreshPids.size();
             FreezeSession delta = new FreezeSession();
             delta.token = session.token;
             delta.userId = session.userId;
@@ -637,8 +729,15 @@ final class CgroupFreezeUtil {
                 String beforeFrozen = normalizeFreezeValue(valueOfKey(trimmed, "beforeFrozen"));
                 if (pid <= 0 || path.isEmpty() || "-".equals(path)) continue;
                 if (uid < 10000 || userIdFromUid(uid) != session.userId
-                        || !isPackageProcess(process, session.packageName)
+                        || !isLivePackageProcess(pid, uid, process, session.packageName)
                         || nativeStartTime(trimmed) <= 0) continue;
+                if (containsToken(trimmed, "inheritedManaged=true")) {
+                    if (run.viaDaemon && verifiedInheritedRefresh(session, trimmed, pid, uid, process, path))
+                        session.inheritedRefreshPids.add(pid);
+                    // Parent-only observations count towards coverage, never
+                    // towards the per-PID restoration or ownership journal.
+                    continue;
+                }
                 if (containsToken(trimmed, "existingManaged=true")) {
                     FreezeEntry owned = null;
                     for (FreezeEntry prior : ownedEntries) {
@@ -669,14 +768,15 @@ final class CgroupFreezeUtil {
                 preserveScopeBaseline(e, entries);
                 entries.add(e);
             }
-            boolean accepted = !run.timedOut && run.exitCode == 0 && containsToken(doneLine, "ok=true") && !entries.isEmpty();
+            int verified = entries.size() + session.inheritedRefreshPids.size();
+            boolean accepted = !run.timedOut && run.exitCode == 0 && containsToken(doneLine, "ok=true") && verified > 0;
             session.refreshScanned = parseInt(valueOfKey(doneLine, "scanned"), -1);
-            boolean noAlive = nativeNoAlive(run.timedOut, run.exitCode, doneLine, entries.size());
+            boolean noAlive = nativeNoAlive(run.timedOut, run.exitCode, doneLine, verified);
             session.refreshSkipped = noAlive;
             session.refreshComplete = noAlive || (accepted
                     && parseInt(valueOfKey(doneLine, "failed"), -1) == 0
-                    && parseInt(valueOfKey(doneLine, "frozen"), -1) == entries.size()
-                    && parseInt(valueOfKey(doneLine, "checked"), -1) == entries.size());
+                    && parseInt(valueOfKey(doneLine, "frozen"), -1) == verified
+                    && parseInt(valueOfKey(doneLine, "checked"), -1) == verified);
             // Successful rows remain recovery evidence on a partial/error response.
         } catch (Throwable t) {
             out.append("CGROUP_FREEZE_PRIMARY_REFRESH_NATIVE_PACKAGE_ERROR tag=").append(sanitize(tag))
@@ -684,6 +784,35 @@ final class CgroupFreezeUtil {
                     .append('\n');
         }
         return entries;
+    }
+
+    private static boolean verifiedInheritedRefresh(FreezeSession session, String row, int pid, int uid,
+                                                     String process, String path) {
+        if (!"backup_app_scope".equals(session.owner) || !containsToken(row, "mutation=false")
+                || !containsToken(row, "beforeFreeze=0") || !containsToken(row, "beforeFrozen=1")
+                || parseInt(valueOfKey(row, "scopeToken"), -1) != session.token) return false;
+        String parent = valueOfKey(row, "parent");
+        String suffix = "/uid_" + uid;
+        if (!(parent.equals(CGROUP_ROOT + suffix) || parent.equals(CGROUP_ROOT + "/apps" + suffix)
+                || parent.equals(CGROUP_ROOT + "/app" + suffix))) return false;
+        try {
+            File control = new File(path);
+            File group = control.getParentFile();
+            if (group == null || !control.getName().equals("cgroup.freeze")
+                    || !path.equals(control.getCanonicalPath()) || !group.getPath().startsWith(parent + "/")
+                    || readStatusUid(pid) != uid || !process.equals(readProcCmdline(pid))) return false;
+            // Membership plus starttime reject a reused PID, moved process or replaced leaf.
+            String cgroup = "0::" + group.getPath().substring(CGROUP_ROOT.length());
+            boolean member = false;
+            for (String line : readFileTrim(new File("/proc/" + pid + "/cgroup"), 16384).split("\\n"))
+                if (cgroup.equals(line)) member = true;
+            return member && "1".equals(readFileTrim(new File(parent, "cgroup.freeze"), 64))
+                    && "1".equals(parseEventsValue(readFileTrim(new File(parent, "cgroup.events"), 4096), "frozen"))
+                    && "1".equals(parseEventsValue(readFileTrim(new File(group, "cgroup.events"), 4096), "frozen"))
+                    && procStartTime(pid) == nativeStartTime(row);
+        } catch (Exception unavailable) {
+            return false;
+        }
     }
 
     static boolean nativeNoAlive(boolean timedOut, int exitCode, String done, int entries) {
@@ -817,7 +946,8 @@ final class CgroupFreezeUtil {
     private static boolean recoverNativeLeases(StringBuilder out) {
         File directory = new File(new File(DAEMON_SOCKET).getParentFile(), ".cgroup_leases");
         if (!directory.exists()) return true;
-        File[] entries = directory.listFiles((dir, name) -> name.endsWith(".lease"));
+        File[] entries = directory.listFiles((dir, name) -> name.endsWith(".lease")
+                || (name.startsWith("uid-") && name.endsWith(".hold")));
         if (entries != null && entries.length == 0) return true;
         try {
             if (entries == null || !ensureNativeDaemon()) throw new java.io.IOException("native_lease_recovery_unavailable");
@@ -1310,6 +1440,14 @@ final class CgroupFreezeUtil {
                 .append(" hello=").append(sanitize(helloBeforeOutput))
                 .append(" caps=").append(sanitize(caps))
                 .append('\n');
+        // Keep the display preview above for older callers. Negotiation reads a
+        // separate single native record; sanitizing it destroys token boundaries.
+        if (caps.startsWith("CGFREEZER_DAEMON_CAPS ") && caps.indexOf('\n') < 0
+                && caps.indexOf('\r') < 0 && caps.indexOf('\0') < 0) {
+            out.append(caps).append('\n');
+        } else {
+            out.append("CGFREEZER_DAEMON_CAPS ok=false\n");
+        }
         return new OperationResult("cgroup-daemon-ensure", ok).appendTo(out.toString());
     }
 
@@ -1328,7 +1466,7 @@ final class CgroupFreezeUtil {
     private static long procStartTime(int pid) {
         try {
             String stat = new String(java.nio.file.Files.readAllBytes(new File("/proc/" + pid + "/stat").toPath()), java.nio.charset.StandardCharsets.UTF_8);
-            return Long.parseLong(stat.substring(stat.lastIndexOf(')') + 2).split("\\s+")[19]);
+            return Long.parseLong(ProcStat.fields(stat)[19]);
         } catch (Exception e) { return -1; }
     }
 
@@ -1337,16 +1475,30 @@ final class CgroupFreezeUtil {
             if (session.userId != user || !pkg.equals(session.packageName)) continue;
             for (FreezeEntry entry : session.entries) {
                 if (entry.pid != pid || entry.procStartTime <= 0 || entry.procStartTime != procStartTime(pid)) continue;
-                if (readStatusUid(pid) != entry.uid || !isPackageProcess(readProcCmdline(pid), pkg)) continue;
+                if (readStatusUid(pid) != entry.uid || !isLivePackageProcess(pid, entry.uid, readProcCmdline(pid), pkg)) continue;
                 if (isV1FreezerPath(entry.path)) return false; // Let native revalidate v1 membership.
                 try {
                     String members = readFileTrim(new File(new File(entry.path).getParentFile(), "cgroup.procs"), 65536);
                     boolean present = false;
                     for (String member : members.split("\\s+")) if (member.equals(Integer.toString(pid))) present = true;
                     if (!present) continue;
-                    return "1".equals(normalizeFreezeValue(readFileTrim(new File(entry.path), 64)))
-                        && "1".equals(parseEventsValue(readFileTrim(eventsFileForFreezePath(entry.path), 4096), "frozen")); }
+                    if ("1".equals(normalizeFreezeValue(readFileTrim(new File(entry.path), 64)))
+                        && "1".equals(parseEventsValue(readFileTrim(eventsFileForFreezePath(entry.path), 4096), "frozen"))) return true; }
                 catch (Exception ignored) { return false; }
+            }
+        }
+        // A process born below our frozen UID can have a zero leaf request.
+        // Such a PID deliberately has no per-leaf restoration entry.
+        List<FreezeSession> owners = activePrimaryAppScopeSessions(user, pkg, -1);
+        long birth = procStartTime(pid);
+        if (owners.size() == 1 && birth > 0) {
+            try {
+                NativeRun response = runNativeDaemonCommand("SCOPE_PID_COVERED " + user + " " + pkg + " "
+                        + owners.get(0).token + " " + pid + " " + birth, 1000);
+                return !response.timedOut && response.exitCode == 0
+                        && "CGFREEZER_SCOPE result=COVERED".equals(response.output.trim());
+            } catch (Exception unavailable) {
+                return false;
             }
         }
         return false;
@@ -1602,10 +1754,16 @@ final class CgroupFreezeUtil {
     }
 
     static String correctiveThawPackage(int userId, String pkg,int timeoutMs) throws Exception {
-        int uid = resolvePackageUid(userId, pkg, new StringBuilder(), "GUARD_CORRECTIVE_UID");
-        if (uid < 10000) throw new IllegalArgumentException("non-app uid");
-        String out = runNativeDaemonCommand("THAW_UID " + uid + " " + timeoutMs, Math.max(1500,timeoutMs+500)).output;
-        return out + "\n" + restorePersistedPackage(userId, pkg, "local-read-corrective");
+        if (userId < 0 || pkg == null || pkg.isEmpty() || !pkg.equals(safePackage(pkg))) {
+            throw new IllegalArgumentException("invalid package");
+        }
+        String restored = restorePersistedPackage(userId, pkg, "local-read-corrective");
+        if (!OperationResult.isOk(restored, "cgroup-restore-package")) return restored;
+        // A shared UID or externally held parent may have unrelated frozen members.
+        // Limit the corrective pass to the original package's live processes.
+        String thaw = runNativeDaemonCommand("THAW_PKG " + pkg + " " + userId + " " + timeoutMs,
+                Math.max(1500, timeoutMs + 500)).output;
+        return restored + "\n" + thaw;
     }
 
     static NativeRun runNativeDaemonCommand(String command, int timeoutMs) throws Exception {
@@ -1889,32 +2047,86 @@ final class CgroupFreezeUtil {
                 + " elapsedMs=" + (System.currentTimeMillis() - startMs) + "\n");
     }
 
-    private static int resolvePackageUid(int userId, String pkg, StringBuilder out, String tag) {
-        try {
-            String raw = AppInventoryUtil.pkgUidSingle(userId, pkg, true);
-            int uid = parseUidFromInventory(raw, pkg);
-            out.append(tag).append(" source=appInventory uid=").append(uid)
-                    .append(" raw=").append(sanitize(firstLine(raw))).append('\n');
-            return uid;
-        } catch (Throwable t) {
-            out.append(tag).append(" source=appInventory uid=-1 error=")
-                    .append(sanitize(t.getClass().getSimpleName() + ":" + t.getMessage())).append('\n');
-            return -1;
+    private static boolean hasUnattributableProcess(android.content.pm.ComponentInfo[] components, String pkg) {
+        if (components == null) return false;
+        for (android.content.pm.ComponentInfo component : components) {
+            if (component == null || !isPackageProcess(component.processName, pkg)) return true;
         }
+        return false;
     }
 
-    private static int parseUidFromInventory(String raw, String pkg) {
-        if (raw == null) return -1;
-        String[] lines = raw.split("\\n");
-        for (String line : lines) {
-            String v = line == null ? "" : line.trim();
-            if (v.isEmpty()) continue;
-            String[] parts = v.split("\\t");
-            if (parts.length >= 2 && pkg.equals(parts[0])) {
-                try { return Integer.parseInt(parts[1].trim()); } catch (Throwable ignored) { return -1; }
+    private static boolean beginBackupReadScope(FreezeSession session, StringBuilder out) {
+        int uid = -1;
+        boolean exclusive = false;
+        boolean opaque = true;
+        try {
+            PackageManager pm = PackageManagerUtil.getPackageManager(HiddenApiHelper.getContext()).packageManager();
+            PackageManagerHidden hidden = Refine.unsafeCast(pm);
+            int flags = PackageManager.GET_ACTIVITIES | PackageManager.GET_RECEIVERS
+                    | PackageManager.GET_PROVIDERS | PackageManager.GET_SERVICES;
+            PackageInfo info = hidden.getPackageInfoAsUser(session.packageName, flags, session.userId);
+            if (info != null && info.applicationInfo != null && session.packageName.equals(info.packageName)) {
+                ApplicationInfo app = info.applicationInfo;
+                uid = app.uid;
+                if (uid < 0 || uid / 100000 != session.userId) throw new IllegalStateException("package_uid_mismatch");
+                // A declared shared UID can acquire a peer during a running backup.
+                // SDK sandboxes, isolated UIDs and persistent system services use the leaf policy.
+                if (uid % 100000 >= 10000 && uid % 100000 <= 19999 && info.sharedUserId == null
+                        && (app.flags & ApplicationInfo.FLAG_PERSISTENT) == 0) {
+                    String[] owners = pm.getPackagesForUid(uid);
+                    if (owners == null || !java.util.Arrays.asList(owners).contains(session.packageName))
+                        throw new IllegalStateException("package_uid_owner_unavailable");
+                    exclusive = owners.length == 1;
+                }
+                // A shared UID cannot attribute custom process names to one of its packages.
+                // For an exclusive UID the native scan also checks every live process with that UID.
+                opaque = !exclusive && (!isPackageProcess(app.processName, session.packageName)
+                        || hasUnattributableProcess(info.activities, session.packageName)
+                        || hasUnattributableProcess(info.receivers, session.packageName)
+                        || hasUnattributableProcess(info.providers, session.packageName)
+                        || hasUnattributableProcess(info.services, session.packageName));
+                if (info.services != null) {
+                    for (android.content.pm.ServiceInfo service : info.services) {
+                        if ((service.flags & android.content.pm.ServiceInfo.FLAG_EXTERNAL_SERVICE) != 0
+                                || ((service.flags & android.content.pm.ServiceInfo.FLAG_ISOLATED_PROCESS) != 0
+                                        && !isPackageProcess(service.processName, session.packageName))) {
+                            // A custom isolated or externally hosted service can have neither
+                            // the package UID nor a name attributable by the native process scan.
+                            opaque = true;
+                            break;
+                        }
+                    }
+                }
             }
+        } catch (Exception | LinkageError unavailable) {
+            exclusive = false;
+            opaque = true;
+            uid = -1;
+            out.append("CGROUP_FREEZE_UID_LOOKUP unavailable=").append(unavailable.getClass().getSimpleName()).append('\n');
         }
-        return -1;
+        return backupScopeCommand(session, "SCOPE_BEGIN", uid, opaque ? "opaque" : exclusive ? "exclusive" : "leaf", out);
+    }
+
+    private static boolean backupScopeCommand(FreezeSession session, String verb, int uid, String policy, StringBuilder out) {
+        if ("SCOPE_BEGIN".equals(verb)) session.nativeUidParent = false;
+        try {
+            if (!ensureNativeDaemon()) throw new java.io.IOException("native_daemon_unavailable");
+            String command = verb + " " + session.userId + " " + session.packageName + " " + uid + " " + session.token;
+            NativeRun run = runNativeDaemonCommand(policy.isEmpty() ? command : command + " " + policy, 8000);
+            out.append("CGROUP_FREEZE_SCOPE command=").append(verb).append(" uid=").append(uid)
+                    .append(" token=").append(session.token).append(" policy=").append(policy).append(" reply=").append(sanitize(run.output)).append('\n');
+            for (String line : run.output.split("\n")) {
+                if (!line.startsWith("CGFREEZER_SCOPE ")) continue;
+                String result = valueOfKey(line, "result");
+                if ("SCOPE_END".equals(verb)) return "RELEASED".equals(result);
+                session.nativeUidParent = "exclusive".equals(policy) && "PARENT".equals(result);
+                return "LEAF".equals(result) || session.nativeUidParent;
+            }
+        } catch (Exception unavailable) {
+            out.append("CGROUP_FREEZE_SCOPE_ERROR command=").append(verb).append(" error=")
+                    .append(sanitize(unavailable.toString())).append('\n');
+        }
+        return false;
     }
 
     private static CgroupRootInfo inspectCgroupRoot() {
@@ -1959,11 +2171,15 @@ final class CgroupFreezeUtil {
             int pid;
             try { pid = Integer.parseInt(name); } catch (Throwable ignored) { continue; }
             String cmdline = readProcCmdline(pid);
-            if (!isPackageProcess(cmdline, pkg)) continue;
+            if (pkg == null || pkg.isEmpty() || cmdline == null || !cmdline.startsWith(pkg)) continue;
+            if (!isPackageProcess(cmdline, pkg) && !(pkg + "_zygote").equals(cmdline)
+                    && !(pkg + "_zygote_native").equals(cmdline)) continue;
+            int uid = readStatusUid(pid);
+            if (!isLivePackageProcess(pid, uid, cmdline, pkg)) continue;
             PidInfo info = new PidInfo();
             info.pid = pid;
             info.cmdline = cmdline;
-            info.uid = readStatusUid(pid);
+            info.uid = uid;
             if (info.uid < 0) {
                 if (entry.exists()) throw new IllegalStateException("Process UID unavailable: " + pid);
                 continue;
@@ -1977,7 +2193,7 @@ final class CgroupFreezeUtil {
         String cmdline = readProcCmdline(pid);
         int uid = readStatusUid(pid);
         boolean userOk = uid >= 0 && userIdFromUid(uid) == userId;
-        boolean pkgOk = isPackageProcess(cmdline, pkg);
+        boolean pkgOk = isLivePackageProcess(pid, uid, cmdline, pkg);
         if (out != null) {
             out.append("CGROUP_FREEZE_EXPLICIT_PID_CHECK pid=").append(pid)
                     .append(" uid=").append(uid)
@@ -2045,6 +2261,22 @@ final class CgroupFreezeUtil {
             result.add(info);
         }
         return result;
+    }
+
+    private static boolean isLivePackageProcess(int pid, int uid, String name, String pkg) {
+        if (isPackageProcess(name, pkg)) return true;
+        if (pkg == null || name == null || uid % 100000 < 10000 || uid % 100000 > 19999
+                || !name.startsWith(pkg)) return false;
+        String suffix = name.substring(pkg.length());
+        String domain;
+        if ("_zygote_native".equals(suffix)) domain = "native_app_zygote";
+        else if ("_zygote".equals(suffix)) domain = "app_zygote";
+        else return false;
+        try {
+            android.system.StructStat st = android.system.Os.lstat("/data/user_de/" + userIdFromUid(uid) + "/" + pkg);
+            return android.system.OsConstants.S_ISDIR(st.st_mode) && st.st_uid == uid
+                    && readFileTrim(new File("/proc/" + pid + "/attr/current"), 4096).startsWith("u:r:" + domain + ":");
+        } catch (Exception unavailable) { return false; }
     }
 
     private static boolean isPackageProcess(String cmdline, String pkg) {
@@ -2416,9 +2648,11 @@ final class CgroupFreezeUtil {
     private static final class FreezeSession {
         // Process-local liveness only: never serialized or inferred from recovery.
         boolean activePrimary;
+        boolean nativeUidParent;
         boolean refreshComplete;
         boolean refreshSkipped;
         int refreshScanned;
+        final Set<Integer> inheritedRefreshPids = new LinkedHashSet<>();
         int token;
         int userId;
         String packageName;

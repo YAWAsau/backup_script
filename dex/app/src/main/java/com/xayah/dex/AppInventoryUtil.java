@@ -1075,8 +1075,14 @@ final class AppInventoryUtil {
         if (strict && packages == null) throw new IllegalStateException("Incomplete package inventory");
         List<Item> items = new ArrayList<>();
         if (packages != null) {
+            // Only the fresh selection inventory uses bounded parallel reads.
+            // Consume in PackageManager order so stable sort ties remain unchanged.
+            List<Item> scanned = strict && packages.size() >= 32
+                    ? selectionItems(pm, packages, userId, labelTargets) : null;
+            int index = 0;
             for (PackageInfo pkg : packages) {
-                Item item = toItem(pm, pkg, userId, labelTargets);
+                Item item = scanned == null ? toItem(pm, pkg, userId, labelTargets) : scanned.get(index);
+                index++;
                 if (strict && (item == null || item.packageName == null || item.packageName.isEmpty())) {
                     throw new IllegalStateException("Incomplete package inventory item");
                 }
@@ -1094,6 +1100,27 @@ final class AppInventoryUtil {
                 .compareTo(collator.getCollationKey(b.label == null ? "" : b.label)));
         if (!strict) CACHE.put(cacheKey, items);
         return items;
+    }
+
+    private static List<Item> selectionItems(PackageManager pm, List<PackageInfo> packages,
+            int userId, Set<String> labelTargets) throws Exception {
+        List<Item> result = new ArrayList<>(packages.size());
+        if (labelTargets == null || packages.size() < 32) {
+            for (PackageInfo pkg : packages) result.add(toItem(pm, pkg, userId, labelTargets));
+            return result;
+        }
+        java.util.concurrent.ExecutorService workers = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<Item>> pending = new ArrayList<>(packages.size());
+            for (PackageInfo pkg : packages) pending.add(workers.submit(() -> toItem(pm, pkg, userId, labelTargets)));
+            for (java.util.concurrent.Future<Item> item : pending) result.add(item.get());
+            return result;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } finally {
+            workers.shutdownNow();
+        }
     }
 
     static synchronized void clearCache() {

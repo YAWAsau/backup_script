@@ -18,6 +18,9 @@ use std::cell::RefCell;
 mod subscription_watch;
 #[path = "../cgroup_lease.rs"]
 mod cgroup_lease;
+#[path = "../attempt_stage.rs"]
+mod attempt_stage;
+use cgroup_lease::backup_scope;
 
 #[derive(Clone, Copy)]
 struct CgfreezerPrintSink {
@@ -55,6 +58,16 @@ fn cgfreezer_write_bytes(bytes: &[u8]) {
             let _ = out.flush();
         }
     });
+}
+
+// A dead controller closes the diagnostic pipe before lease recovery finishes.
+// Logging must never abort the daemon or interrupt its restore/cleanup path.
+fn diagnostic_to(out: &mut impl Write, args: std::fmt::Arguments<'_>) {
+    let _ = out.write_fmt(args);
+    let _ = out.write_all(b"\n");
+}
+fn cgfreezer_stderr(args: std::fmt::Arguments<'_>) {
+    diagnostic_to(&mut io::stderr().lock(), args);
 }
 
 fn cgfreezer_println(args: std::fmt::Arguments<'_>) {
@@ -120,7 +133,7 @@ const MAX_UID_PIDS: usize = 512;
 const MAX_DAEMON_CHILDREN: usize = 64;
 const WNOHANG: c_int = 1;
 const SIGTERM_DAEMON: c_int = 15;
-const CAPS: &str = "check-root,backend-probe,scan,freeze,freeze-package-single-request-v1,freeze-package-refresh-v1,freeze-identity-report-v1,daemon-worker-error-detail-v1,subscribe-peer-close-v1,daemon-worker-admission-v1,daemon-stop-reaped-v1,kill-package-live-rescan-v1,rust-convergence-source-v1,pidfd-signal-optional-v1,thaw,thaw-uid-emergency-v1,thaw-package-isolated-v1,freeze-peer-cancel-v1,binder-freeze,binder-info,subscribe-logd,pid-cache,uid-cache,cgroup-v2-events,cgroup-v2-uid-root-fallback,cgroup-v1-freezer,daemon-parent-control-v1,daemon-diagnostics-batch-v1,daemon-stats-v1,daemon-stats-detail-v1,last-error-v1,daemon-control-plain-lines-v2,kill-report-v2,batch-pid-list-v1,proc-snapshot-v1,pidfd-kill-v1,cgroup-kill-fastpath-v1,cgroup-wchan-confirm-v1,proc-wchan-v1,uid-wchan-v1,backend-select-cache-v1,daemon-single-owner-v1";
+const CAPS: &str = "check-root,backend-probe,scan,freeze,freeze-package-single-request-v1,freeze-package-refresh-v1,freeze-identity-report-v1,daemon-worker-error-detail-v1,subscribe-peer-close-v1,daemon-worker-admission-v1,daemon-stop-reaped-v1,kill-package-live-rescan-v1,rust-convergence-source-v1,pidfd-signal-optional-v1,thaw,thaw-uid-emergency-v1,thaw-package-isolated-v1,freeze-peer-cancel-v1,binder-freeze,binder-info,subscribe-logd,pid-cache,uid-cache,cgroup-v2-events,cgroup-v2-uid-root-fallback,cgroup-v1-freezer,daemon-parent-control-v1,daemon-diagnostics-batch-v1,daemon-stats-v1,daemon-stats-detail-v1,last-error-v1,daemon-control-plain-lines-v2,kill-report-v2,batch-pid-list-v1,proc-snapshot-v1,pidfd-kill-v1,cgroup-kill-fastpath-v1,cgroup-wchan-confirm-v1,proc-wchan-v1,uid-wchan-v1,backend-select-cache-v1,daemon-single-owner-v1,app-uid-attempt-v1";
 
 extern "C" {
     fn _exit(status: c_int) -> !;
@@ -796,31 +809,32 @@ fn events_path_for_freeze(freeze_path: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("cgroup.events"))
 }
 
-/// Faithful port of wait_frozen(): polls cgroup.events "frozen" key every
-/// 20ms until it equals `expected` or the deadline passes. Returns
-/// (matched, last_frozen_char, elapsed_ms).
+/// Wait for the kernel notification and verify the state on the same cgroup file.
 fn wait_frozen(freeze_path: &Path, expected: char, timeout_ms: i64) -> (bool, char, i64) {
     let events_path = events_path_for_freeze(freeze_path);
     let start = Instant::now();
-    let deadline_ms = if timeout_ms < 1 { 1 } else { timeout_ms };
+    use std::io::{Read, Seek, SeekFrom};
+    let timeout = Duration::from_millis(timeout_ms.max(1) as u64);
+    let Ok(mut events) = File::open(&events_path) else { return (false, '-', 0) };
     let mut last_frozen = '-';
+    let mut buf = [0u8; 512];
     loop {
-        if let Some(ev) = read_file_c(&events_path.to_string_lossy(), MAX_TEXT) {
-            let f = parse_events_value(&ev, "frozen");
-            last_frozen = f;
-            if f == expected {
-                return (true, last_frozen, start.elapsed().as_millis() as i64);
-            }
-        } else if matches!(fs::symlink_metadata(&events_path), Err(ref e) if e.kind()==std::io::ErrorKind::NotFound) {
-            // A deleted cgroup cannot reach the requested state. Do not hold
-            // the daemon's event queue until the full freeze timeout; callers
-            // still reconcile the original PID/path and treat live failures as errors.
-            break;
+        match events.seek(SeekFrom::Start(0)).and_then(|_| events.read(&mut buf)) {
+            Ok(n) => last_frozen = parse_events_value(std::str::from_utf8(&buf[..n]).unwrap_or(""), "frozen"),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted && start.elapsed() < timeout => continue,
+            Err(_) => break,
         }
-        if start.elapsed().as_millis() as i64 >= deadline_ms {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+        if last_frozen == expected { return (true, last_frozen, start.elapsed().as_millis() as i64); }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() { break; }
+        let mut fd = DaemonPollFd { fd: events.as_raw_fd(), events: 2, revents: 0 };
+        // Kernfs signals POLLPRI. Bound the wait on kernels without notifications.
+        let slice = remaining.min(Duration::from_millis(20));
+        let rc = unsafe { poll(&mut fd, 1, slice.as_millis().max(1) as i32) };
+        if rc < 0 && errno_now() == EINTR { continue; }
+        // POLLHUP or POLLNVAL invalidates this open handle. Never confirm on a replacement path.
+        if rc > 0 && fd.revents & (16 | 32) != 0 { break; }
+        if rc < 0 || (rc > 0 && fd.revents & 2 == 0) { std::thread::sleep(slice); }
     }
     (false, last_frozen, start.elapsed().as_millis() as i64)
 }
@@ -923,6 +937,13 @@ fn cmd_freeze_pid_v2_inner(pid: i32, timeout_ms: i64) -> i32 {
         return 4;
     }
 
+    if before_freeze=='0' && before_frozen=='1'
+        && (backup_scope::inherited(uid,&path) || parent_uid_is_frozen(&path)) {
+        if !freeze_identity_valid(pid){return 4;}
+        println!("CGFREEZER_FREEZE_DONE ok=true pid={} uid={} path={} cmdline={} beforeFreeze=0 beforeFrozen=1 frozen=1 mutation=false inheritedManaged=true binderAttempted=false elapsedMs={}",
+                 pid,uid,shell_sanitize(&path.to_string_lossy()),shell_sanitize(&cmd),monotonic_ms(&st));
+        return 0;
+    }
     let already_frozen = before_freeze == '1' || before_frozen == '1';
     if !freeze_identity_valid(pid) { return 4; }
     if !already_frozen && cgroup_lease::prepare(pid, uid, &path).is_err() {
@@ -1268,7 +1289,7 @@ fn cmd_freeze_pid_v1(pid: i32, timeout_ms: i64) -> i32 {
 fn cleanup_v1_group(group_dir: &str) {
     if let Err(e) = fs::remove_dir(group_dir) {
         if e.kind() != io::ErrorKind::NotFound {
-            eprintln!("CGFREEZER_V1_CLEANUP ok=false path={} errno={}", shell_sanitize(group_dir), e.raw_os_error().unwrap_or(-1));
+            cgfreezer_stderr(format_args!("CGFREEZER_V1_CLEANUP ok=false path={} errno={}", shell_sanitize(group_dir), e.raw_os_error().unwrap_or(-1)));
         }
     }
 }
@@ -1369,6 +1390,10 @@ fn cmd_thaw_path_internal(
         );
         return 2;
     }
+    if target == '0' && backup_scope::owns_parent_path(Path::new(path)) {
+        println!("CGFREEZER_THAW_DONE ok=false reason=backup_uid_guard_active");
+        return 74;
+    }
     if have_pid && path.contains("cgroup.procs") {
         return cmd_thaw_pid_v1(pid, path, target, timeout_ms);
     }
@@ -1380,8 +1405,14 @@ fn cmd_thaw_path_internal(
         return 3;
     }
     let rb = normalize_freeze(&read_file_c(path, 64).unwrap_or_default());
-    let (event_ok, last_frozen, wait_elapsed) = wait_frozen(Path::new(path), target, timeout_ms);
-    let cgroup_ok = rb == target && event_ok;
+    // Our lease controls the leaf only. Android may independently freeze its UID.
+    let inherited = || target == '0' && rb == '0' && parent_uid_is_frozen(Path::new(path));
+    let (event_ok, last_frozen, wait_elapsed) = wait_frozen(
+        Path::new(path), target, if inherited() { 0 } else { timeout_ms },
+    );
+    let parent_frozen = !event_ok && last_frozen == '1' && inherited()
+        && normalize_freeze(&read_file_c(path, 64).unwrap_or_default()) == '0';
+    let cgroup_ok = rb == target && (event_ok || parent_frozen);
     let binder_attempted = have_pid && target == '0';
     let binder_skipped_originally_frozen = target == '1';
     let binder_thaw = if binder_attempted {
@@ -1400,7 +1431,7 @@ fn cmd_thaw_path_internal(
         "CGFREEZER_THAW_DONE ok={} pid={} path={} target={} readback={} eventOk={} frozen={} waitMs={} cgroupOk={} binderAttempted={} binderSkipped={} reason={}{} binderRestoreOk={} elapsedMs={}",
         ok, if have_pid { pid } else { -1 }, shell_sanitize(path), target, rb, event_ok, last_frozen, wait_elapsed, cgroup_ok,
         binder_attempted, if binder_skipped_originally_frozen { "originally_frozen" } else { "false" },
-        if !cgroup_ok { "verify_failed" } else if !binder_ok { "binder_thaw_failed" } else { "ok" }, binder_fields("thaw", &binder_thaw),
+        if !cgroup_ok { "verify_failed" } else if !binder_ok { "binder_thaw_failed" } else if parent_frozen { "leaf_released_parent_frozen" } else { "ok" }, binder_fields("thaw", &binder_thaw),
         binder_ok, monotonic_ms(&st)
     );
     if ok {
@@ -1424,6 +1455,32 @@ fn valid_thaw_control(raw: &str, have_pid: bool) -> bool {
         let kind = if leaf == "cgroup.freeze" { "cgroup2" } else { "cgroup" };
         let mount = fields[1].replace("\\040", " ").replace("\\134", "\\");
         fields[2] == kind && path.starts_with(Path::new(&mount))
+    })
+}
+
+fn parent_uid_freeze_candidate(control_path: &Path) -> Option<PathBuf> {
+    if control_path.file_name().and_then(|s| s.to_str()) != Some("cgroup.freeze") {
+        return None;
+    }
+    let pid_dir = control_path.parent()?;
+    let pid_name = pid_dir.file_name().and_then(|s| s.to_str())?;
+    if !pid_name.starts_with("pid_") || pid_name.len() <= 4 || !pid_name[4..].bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let uid_dir = pid_dir.parent()?;
+    let uid_name = uid_dir.file_name().and_then(|s| s.to_str())?;
+    let uid: i32 = uid_name.strip_prefix("uid_")?.parse().ok()?;
+    if !is_app_uid_value(uid) {
+        return None;
+    }
+    Some(uid_dir.join("cgroup.freeze"))
+}
+
+fn parent_uid_is_frozen(control: &Path) -> bool {
+    parent_uid_freeze_candidate(control).is_some_and(|p| {
+        let path = p.to_string_lossy();
+        valid_thaw_control(&path, false)
+            && normalize_freeze(&read_file_c(&path, 64).unwrap_or_default()) == '1'
     })
 }
 
@@ -1490,7 +1547,7 @@ fn collect_uid_paths_and_pids(uid: i32, package: Option<(&str, i32)>) -> (Vec<St
             let actual_uid = parse_status_uid_c(pid);
             let matches = if let Some((pkg, user)) = package {
                 actual_uid >= 10000 && user_id_from_uid_rs(actual_uid as u32) == user
-                    && is_package_process_name(&read_cmdline_c(pid, 512).unwrap_or_default(), pkg)
+                    && package_process_identity(pid, actual_uid, &read_cmdline_c(pid, 512).unwrap_or_default(), pkg)
             } else { actual_uid == uid };
             if !matches { continue; }
             if !uid_pid_add(&mut pids, pid) { complete = false; }
@@ -1540,7 +1597,25 @@ fn cmd_thaw_scope(uid_u: u32, timeout: i64, package: Option<(&str, i32)>) -> i32
     } else {
         timeout
     };
-    let (paths, pids, scan_complete) = collect_uid_paths_and_pids(uid, package);
+    let (mut paths, mut pids, scan_complete) = collect_uid_paths_and_pids(uid, package);
+    if backup_scope::restrict_sweep(uid,package) {
+        // Normal restoration uses the recorded original state. An emergency
+        // sweep may release remaining owned PID leases, never an external UID
+        // parent or Binder endpoint. Read the entire plan before the first write.
+        let mut selected_paths=Vec::new();
+        for path in paths {
+            match backup_scope::owns_sweep_member(-1,Some(&path)){
+                Ok(true)=>selected_paths.push(path),Ok(false)=>{},Err(_)=>return 74
+            }
+        }
+        let mut selected_pids=Vec::new();
+        for pid in pids {
+            match backup_scope::owns_sweep_member(pid,None){
+                Ok(true)=>selected_pids.push(pid),Ok(false)=>{},Err(_)=>return 74
+            }
+        }
+        paths=selected_paths;pids=selected_pids;
+    }
     let mut v1_states = std::collections::HashSet::new();
     if let Some(mount) = find_v1_freezer_mount() {
         for pid in &pids {
@@ -1742,6 +1817,7 @@ struct ScanPackageResult {
     rc: i32,
     count: i32,
     csv: String,
+    identities: std::collections::HashMap<i32, KillTarget>,
 }
 
 fn is_package_process_name(cmd: &str, pkg: &str) -> bool {
@@ -1750,8 +1826,33 @@ fn is_package_process_name(cmd: &str, pkg: &str) -> bool {
         && (cmd == pkg || (cmd.starts_with(pkg) && cmd.as_bytes().get(pkg.len()) == Some(&b':')))
 }
 
+// Android's app zygote is named by the OS outside the pkg:process convention.
+// Require both the package data owner and the kernel-assigned app-zygote domain.
+fn package_process_identity(pid: i32, uid: i32, cmd: &str, pkg: &str) -> bool {
+    if is_package_process_name(cmd, pkg) { return true; }
+    if !(10000..=19999).contains(&(uid % 100000)) || !is_valid_pkg_name(pkg) { return false; }
+    let expected_domain = match cmd.strip_prefix(pkg) {
+        Some("_zygote_native") => "native_app_zygote",
+        Some("_zygote") => "app_zygote",
+        _ => return false,
+    };
+    let user = user_id_from_uid_rs(uid as u32);
+    let Ok(meta) = fs::symlink_metadata(format!("/data/user_de/{user}/{pkg}")) else { return false };
+    meta.is_dir() && meta.uid() == uid as u32
+        && fs::read_to_string(format!("/proc/{pid}/attr/current")).is_ok_and(|label|
+            label.split(':').take(3).eq(["u","r",expected_domain]))
+}
+
 fn scan_package_collect(pkg: &str, user_id: i32, print_lines: bool) -> ScanPackageResult {
+    scan_package_checked(pkg,user_id,print_lines,None,false)
+}
+fn scan_package_checked(pkg:&str,user_id:i32,print_lines:bool,guard_uid:Option<i32>,exclusive:bool) -> ScanPackageResult {
+    scan_package_rows(pkg, user_id, print_lines, guard_uid, exclusive, false)
+}
+fn scan_package_rows(pkg: &str, user_id: i32, print_lines: bool, guard_uid: Option<i32>, exclusive: bool, capture_birth: bool) -> ScanPackageResult {
     let mut out = ScanPackageResult::default();
+    let mut sandbox_owners=Vec::new();
+    let mut target_uids=Vec::new();
     let entries = match fs::read_dir("/proc") {
         Ok(e) => e,
         Err(_) => {
@@ -1778,10 +1879,31 @@ fn scan_package_collect(pkg: &str, user_id: i32, print_lines: bool) -> ScanPacka
         if uid >= 0 && user_id_from_uid_rs(uid as u32) != user_id {
             continue;
         }
+        if guard_uid.is_some() && (20000..=29999).contains(&(uid % 100000)){
+            let owner=uid-10000;
+            if guard_uid==Some(owner){out.rc=-3;return out;}
+            sandbox_owners.push(owner);
+        }
         let cmd = read_cmdline_c(pid, 512).unwrap_or_default();
-        if !is_package_process_name(&cmd, pkg) {
+        if !package_process_identity(pid, uid, &cmd, pkg) {
+            // A custom process name on an exclusive app UID still has access
+            // to this app's data. The package-name leaf scan cannot cover it.
+            if exclusive && guard_uid == Some(uid) && !matches!(proc_state_char_rs(pid), 'Z'|'X'|'x') {
+                out.rc = -4;
+                return out;
+            }
             continue;
         }
+        if capture_birth {
+            if let Some(birth) = read_proc_start_time(pid) {
+                if let Some(identity) = snapshot_package_target(pid, pkg, user_id) {
+                    if identity.uid == uid && identity.process == cmd && identity.start_time == birth {
+                        out.identities.insert(pid, identity);
+                    }
+                }
+            }
+        }
+        if guard_uid==Some(-1){target_uids.push(uid);}
         out.count += 1;
         if print_lines {
             println!(
@@ -1802,7 +1924,7 @@ fn scan_package_collect(pkg: &str, user_id: i32, print_lines: bool) -> ScanPacka
             return out;
         }
     }
-    out.rc = 0;
+    out.rc = if target_uids.iter().any(|u|sandbox_owners.contains(u)){-3}else{0};
     out
 }
 
@@ -1941,7 +2063,7 @@ fn cmd_proc_snapshot(pkg: &str, user: i32) -> i32 {
             Some(v) => v,
             None => continue,
         };
-        if !is_package_process_name(&process, pkg) {
+        if !package_process_identity(pid, uid, &process, pkg) {
             continue;
         }
         let mut cg = match read_file_c(&format!("/proc/{}/cgroup", pid), 1024) {
@@ -2118,6 +2240,15 @@ fn capture_v1_restore_path(pid: i32) -> Option<(String, char)> {
 /// checked for "does it actually freeze the right pids", which it did, but
 /// the log format itself was materially different.
 fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bool) -> i32 {
+    freeze_package_pass(pkg, user_id, timeout_in, refresh, refresh)
+}
+
+fn departed_pid(pid: i32, birth: Option<u64>) -> bool {
+    matches!(fs::metadata(format!("/proc/{pid}")), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        || birth.zip(read_proc_start_time(pid)).is_some_and(|(old, now)| old != now)
+}
+
+fn freeze_package_pass(pkg: &str, user_id: i32, timeout_in: i64, refresh: bool, rescan: bool) -> i32 {
     let start = Instant::now();
     if !is_valid_pkg_name(pkg) || user_id < 0 {
         println!(
@@ -2134,7 +2265,7 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
         timeout_in
     };
 
-    let scan = scan_package_collect(pkg, user_id, false);
+    let scan = scan_package_rows(pkg, user_id, false, None, false, refresh);
     println!(
         "CGFREEZER_FREEZE_PKG_BEGIN ok={} package={} user={} timeoutMs={} scanned={} requestAtomic=true transactionalRollback=false pids={}",
         scan.rc == 0, shell_sanitize(pkg), user_id, timeout_ms, scan.count, scan_csv_token(&scan.csv)
@@ -2154,12 +2285,13 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
         .filter(|v| !v.is_empty())
         .map(|v| v.to_string())
         .collect();
+    let mut departed = 0;
     let mut owned: Vec<(KillTarget, String)> = Vec::new();
     for item in &freeze_items {
         if freeze_peer_closed() { break; }
         let t = match parse_scan_csv_item_rs(item) {
             Some(v) => v,
-            None => {
+            _ => {
                 failed += 1;
                 println!("CGFREEZER_FREEZE_PKG_ENTRY ok=false package={} user={} reason=bad_scan_item item={}", shell_sanitize(pkg), user_id, shell_sanitize(item));
                 continue;
@@ -2167,8 +2299,14 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
         };
         checked += 1;
         let identity = match snapshot_package_target(t.pid, pkg, user_id) {
-            Some(identity) => identity,
-            None => {
+            Some(identity) if identity.uid == t.uid && identity.process == t.process
+                && scan.identities.get(&t.pid).is_none_or(|old| identity.same_as(old)) => identity,
+            _ if refresh && scan.identities.get(&t.pid).is_some_and(|old|
+                old.uid == t.uid && old.process == t.process && departed_pid(t.pid, Some(old.start_time))) => {
+                departed += 1;
+                continue;
+            }
+            _ => {
                 failed += 1;
                 println!("CGFREEZER_FREEZE_PKG_ENTRY ok=false pid={} reason=identity_unverified", t.pid);
                 continue;
@@ -2188,6 +2326,32 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
             }
         }
         let v1_capture = capture_v1_restore_path(t.pid);
+        // The framework may clear a child's request while our UID ancestor
+        // still holds it. This observation owns no per-PID thaw or Binder state.
+        if refresh && v2_before_freeze == '0' && v2_before_frozen == '1' {
+            if let Some(path) = v2_path.as_ref() {
+                if let Some((token, parent)) = backup_scope::inherited_receipt(pkg, t.uid, path) {
+                    let current = snapshot_package_target(t.pid, pkg, user_id);
+                    let leaf = path.parent();
+                    if current.is_some_and(|now| identity.same_as(&now))
+                        && cg_v2_dir_for_pid(t.pid).as_deref() == leaf
+                        && read_file_c(&events_path_for_freeze(path).to_string_lossy(), MAX_TEXT)
+                            .is_some_and(|ev| parse_events_value(&ev, "frozen") == '1')
+                    {
+                        frozen += 1;
+                        already += 1;
+                        println!("CGFREEZER_FREEZE_PKG_ENTRY ok=true package={} user={}{} backend=v2 path={} beforeFreeze=0 beforeFrozen=1 inheritedManaged=true mutation=false scopeToken={} parent={} rc=0",
+                                 shell_sanitize(pkg), user_id, identity.fields(), shell_sanitize(&path.to_string_lossy()), token, shell_sanitize(&parent.to_string_lossy()));
+                    } else if departed_pid(t.pid, Some(identity.start_time)) {
+                        departed += 1;
+                    } else {
+                        failed += 1;
+                        println!("CGFREEZER_FREEZE_PKG_ENTRY ok=false pid={} reason=inherited_identity_changed", t.pid);
+                    }
+                    continue;
+                }
+            }
+        }
         // Refresh may observe an existing owned v1 group, but must not mutate
         // it or manufacture an original restore path. Dex resolves this row
         // against the active owner's identity-checked journal.
@@ -2209,6 +2373,10 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
         let rc = cmd_freeze_pid(t.pid, timeout_ms);
         EXPECTED_FREEZE.with(|slot| *slot.borrow_mut() = None);
         if rc==74 { return 74; }
+        if rc != 0 && refresh && departed_pid(t.pid, Some(identity.start_time)) {
+            departed += 1;
+            continue;
+        }
         if rc != 0 {
             failed += 1;
             println!("CGFREEZER_FREEZE_PKG_ENTRY ok=false package={} user={} pid={} uid={} process={} rc={} reason=freeze_failed", shell_sanitize(pkg), user_id, t.pid, t.uid, shell_sanitize(&t.process), rc);
@@ -2259,6 +2427,14 @@ fn cmd_freeze_package_mode(pkg: &str, user_id: i32, timeout_in: i64, refresh: bo
             }
         }
         return 75;
+    }
+    if departed != 0 {
+        if backup_scope::invalidate_departure(pkg, user_id).is_err() { return 74; }
+        println!("CGFREEZER_REFRESH_DEPARTED package={} count={}", shell_sanitize(pkg), departed);
+        if rescan && failed == 0 && frozen == 0 {
+            return freeze_package_pass(pkg, user_id, timeout_ms, refresh, false);
+        }
+        checked -= departed;
     }
     let ok = frozen > 0;
     println!(
@@ -2333,10 +2509,7 @@ fn snapshot_package_target_rc(pid: i32, pkg: &str, user_id: i32) -> Result<KillT
         return Err(-3);
     }
     let process = read_cmdline_c(pid, 512).unwrap_or_default();
-    if process.is_empty()
-        || !(process == pkg
-            || (process.starts_with(pkg) && process.as_bytes().get(pkg.len()) == Some(&b':')))
-    {
+    if !package_process_identity(pid, uid, &process, pkg) {
         return Err(-4);
     }
     let start_time = read_proc_start_time(pid).filter(|v| *v > 0).ok_or(-5)?;
@@ -4448,8 +4621,16 @@ fn handle_parent(line: &str, stats: &DaemonStats, socket: &str) -> Option<(bool,
     // argv[0]; trailing tokens do not force the command into worker dispatch.
     let cmd = daemon_ascii_fields(line, 1).into_iter().next()?;
     match cmd {
+        "SCOPE_OBSERVER_EVENT"|"SCOPE_PID_COVERED"|"SCOPE_PROCESS_DIED"|"SCOPE_BEGIN"|"SCOPE_END"|"ATTEMPT_STATUS"|"ATTEMPT_BEGIN"|"ATTEMPT_FINISH"|"ATTEMPT_ABORT"=>{
+            let busy=stats.children.iter().any(|w|w.command.starts_with("FREEZE")||w.command.starts_with("THAW"));
+            Some((false,backup_scope::request(line,busy)))
+        }
+        "THAW_UID"|"THAW_PKG" if backup_scope::conflicts(line)=>{
+            Some((false,"CGFREEZER_COMMAND_UNCERTAIN noRetry=true reason=backup_scope_active\n".to_owned()))
+        }
         "RECOVER_LEASES" => {
-            let ok=stats.active_mutators()==0 && cgroup_lease::recover(None,false).is_ok();
+            if backup_scope::active(){return Some((false,"CGFREEZER_LEASE_RECOVERY_DONE ok=false reason=backup_scope_active\n".to_owned()))}
+            let ok=stats.active_mutators()==0 && backup_scope::recover_previous().is_ok() && cgroup_lease::recover(None,false).is_ok();
             if !ok { cgroup_lease::block("recover_command_failed"); }
             cgroup_lease::dirty();
             Some((false,format!("CGFREEZER_LEASE_RECOVERY_DONE ok={} activeChildren={}\n",ok,stats.active_children())))
@@ -4576,7 +4757,7 @@ fn cmd_daemon(socket_path: &str) -> i32 {
     };
     if let Err(e) = cgroup_lease::configure(socket_path) {
         cgroup_lease::block("configure_failed");
-        eprintln!("CGFREEZER_DAEMON_START ok=false reason=lease_recovery error={e}");
+        cgfreezer_stderr(format_args!("CGFREEZER_DAEMON_START ok=false reason=lease_recovery error={e}"));
         return 74;
     }
     match daemon_socket_available(socket_path) {
@@ -4641,7 +4822,7 @@ fn cmd_daemon(socket_path: &str) -> i32 {
     if let Err(e) = fs::set_permissions(socket_path, fs::Permissions::from_mode(0o600)) {
         unsafe { close(listen_fd); }
         let _ = fs::remove_file(socket_path);
-        eprintln!("CGFREEZER_DAEMON_START ok=false reason=socket_permissions error={e}");
+        cgfreezer_stderr(format_args!("CGFREEZER_DAEMON_START ok=false reason=socket_permissions error={e}"));
         return 4;
     }
     if unsafe { listen(listen_fd, 8) } != 0 {
@@ -4670,6 +4851,11 @@ fn cmd_daemon(socket_path: &str) -> i32 {
     let mut lease_owner_check = Instant::now();
     while G_RUNNING.load(Ordering::Relaxed) {
         reap_children_nonblock(&mut stats);
+        if !cgroup_lease::blocked() {
+            if let Err(e) = backup_scope::service(stats.active_mutators() == 0) {
+                cgroup_lease::block(&format!("uid_guard_failed_service_{:?}_errno{}", e.kind(), e.raw_os_error().unwrap_or(0)));
+            }
+        }
         if lease_owner_check.elapsed() >= Duration::from_secs(1) {
             lease_owner_check=Instant::now();
             if cgroup_lease::owner_gone() {
@@ -4677,7 +4863,7 @@ fn cmd_daemon(socket_path: &str) -> i32 {
                 daemon_stop_children_bounded(&mut stats);
                 if stats.active_mutators()==0 {
                     if let Err(e)=cgroup_lease::recover(None,false) {
-                        eprintln!("CGFREEZER_OWNER_RECOVERY_FAILED error={e}");
+                        cgfreezer_stderr(format_args!("CGFREEZER_OWNER_RECOVERY_FAILED error={e}"));
                     }
                 }
                 break;
@@ -4686,11 +4872,11 @@ fn cmd_daemon(socket_path: &str) -> i32 {
         if stats.active_mutators()==0 {
             if let Err(e)=cgroup_lease::drain_recovery() {
                 cgroup_lease::block("worker_recovery_failed");
-                eprintln!("CGFREEZER_LEASE_RECOVERY_FAILED error={e}");
+                cgfreezer_stderr(format_args!("CGFREEZER_LEASE_RECOVERY_FAILED error={e}"));
             }
             if let Err(e)=cgroup_lease::service_watches() {
                 cgroup_lease::block("watch_failed");
-                eprintln!("CGFREEZER_SCOPE_WATCH_FAILED error={e}");
+                cgfreezer_stderr(format_args!("CGFREEZER_SCOPE_WATCH_FAILED error={e}"));
             }
         }
         let mut ready = vec![DaemonPollFd {
@@ -4699,6 +4885,7 @@ fn cmd_daemon(socket_path: &str) -> i32 {
             revents: 0,
         }];
         if stats.active_mutators()==0 && !cgroup_lease::blocked() { ready.extend(cgroup_lease::watch_pollfds()); }
+        if !cgroup_lease::blocked(){ready.extend(backup_scope::poll_fds());}
         if unsafe { poll(ready.as_mut_ptr(), ready.len(), 100) } <= 0 {
             continue;
         }
@@ -4805,6 +4992,18 @@ fn cmd_daemon(socket_path: &str) -> i32 {
             );
             continue;
         }
+        if cmd_name == "FREEZE_PKG_REFRESH" {
+            let user = args.get(2).and_then(|arg| arg.parse::<i32>().ok());
+            if args.len() != 4 || !is_valid_pkg_name(&args[1]) || !matches!(user, Some(0..)) {
+                let _ = writeln!(stream, "CGFREEZER_DAEMON_RESULT ok=false reason=bad_args");
+                continue;
+            }
+            if let Err(e) = backup_scope::renew_on_refresh(&args[1], user.unwrap(), stats.active_mutators() != 0) {
+                cgroup_lease::block(&format!("uid_guard_failed_refresh_{:?}_errno{}", e.kind(), e.raw_os_error().unwrap_or(0)));
+                let _ = writeln!(stream, "CGFREEZER_DAEMON_RESULT ok=false reason=uid_guard_failed noRetry=true");
+                continue;
+            }
+        }
         let child = unsafe { fork() };
         if child == 0 {
             // Closing a duplicate fd does not unlock the parent's flock.
@@ -4877,7 +5076,8 @@ fn cmd_daemon(socket_path: &str) -> i32 {
     }
     let _ = fs::remove_file(socket_path);
     daemon_stop_children_bounded(&mut stats);
-    let clean = stats.active_children() == 0 && cgroup_lease::recover(None,false).is_ok();
+    let parent_clean = backup_scope::release_all().is_ok();
+    let clean = stats.active_children() == 0 && cgroup_lease::recover(None,false).is_ok() && parent_clean;
     println!("CGFREEZER_DAEMON_DONE ok={} socket={} requests={} directRequests={} workerRequests={} activeChildren={} cleanupVerified={}", clean, shell_sanitize(socket_path), stats.requests, stats.direct, stats.worker, stats.active_children(), clean);
     if clean {
         0
@@ -4895,6 +5095,9 @@ fn main_rc(args: &[String]) -> i32 {
         return 0;
     }
     match args[1].as_str() {
+        "attempt-wait-quiet" => attempt_stage::wait_quiet(&args[2..]),
+        "attempt-stage" => attempt_stage::run(&args[2..]),
+        "backup-uid-watch"=>if backup_scope::guardian(&args[2..]).is_ok(){0}else{74},
         "capabilities" => {
             println!("{}", CAPS);
             0
@@ -5241,5 +5444,50 @@ mod noalive_audit_tests {
         assert_eq!(rc,12);
         assert_eq!(worker_exit_status("WCHAN_PID_LIST",rc),12);
         assert_eq!(worker_exit_status("FREEZE",11),11);
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_pipe_tests {
+    use super::*;
+    struct ClosedPipe;
+    impl Write for ClosedPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::Error::from(io::ErrorKind::BrokenPipe)) }
+        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    }
+    #[test]
+    fn real_closed_stderr_child() {
+        if std::env::var_os("SB_TEST_CLOSED_STDERR").is_none(){return;}
+        let mut ready=[0];io::stdin().read_exact(&mut ready).unwrap();
+        cgfreezer_stderr(format_args!("CGFREEZER_OWNER_RECOVERY_FAILED error=fixture"));
+    }
+    #[test]
+    fn real_closed_stderr_does_not_abort() {
+        use std::process::{Command,Stdio};
+        let mut child=Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","cgfreezer::diagnostic_pipe_tests::real_closed_stderr_child","--nocapture"])
+            .env("SB_TEST_CLOSED_STDERR","1").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(child.stderr.take()); // Real pipe: no readers remain before the diagnostic.
+        child.stdin.take().unwrap().write_all(b"1").unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+    #[test]
+    fn closed_stderr_does_not_interrupt_recovery() {
+        diagnostic_to(&mut ClosedPipe, format_args!("CGFREEZER_OWNER_RECOVERY_FAILED error={}", "fixture"));
+        // Reaching the next recovery step is essential even when diagnostics cannot be written.
+        let mut open=Vec::new();
+        diagnostic_to(&mut open, format_args!("cleanup continues"));
+        assert_eq!(open,b"cleanup continues\n");
+    }
+    #[test]
+    fn parent_uid_freeze_candidate_accepts_only_app_uid_pid_paths() {
+        assert_eq!(
+            parent_uid_freeze_candidate(Path::new("/sys/fs/cgroup/apps/uid_10395/pid_1445/cgroup.freeze")),
+            Some(PathBuf::from("/sys/fs/cgroup/apps/uid_10395/cgroup.freeze"))
+        );
+        assert_eq!(parent_uid_freeze_candidate(Path::new("/sys/fs/cgroup/apps/uid_0/pid_1445/cgroup.freeze")), None);
+        assert_eq!(parent_uid_freeze_candidate(Path::new("/sys/fs/cgroup/apps/uid_1000/pid_1445/cgroup.freeze")), None);
+        assert_eq!(parent_uid_freeze_candidate(Path::new("/sys/fs/cgroup/apps/uid_10395/cgroup.freeze")), None);
+        assert_eq!(parent_uid_freeze_candidate(Path::new("/sys/fs/cgroup/apps/uid_10395/other/cgroup.freeze")), None);
     }
 }

@@ -7,11 +7,21 @@ import java.util.*;
 
 /** Run-scoped guard release and confirmed token retirement. Shell owns phase selection. */
 public final class GuardLifecycle {
+    static int hostUser() {
+        String value = System.getenv("SPEEDBACKUP_HOST_USER");
+        if (value == null) return 0;
+        if (!value.matches("[0-9]+")) throw new IllegalArgumentException("invalid SpeedBackup host user");
+        return Integer.parseInt(value);
+    }
+    static String hostFiles(String suffix) {
+        return "/data/user/" + hostUser() + "/io.github.yawasau.speedbackup.webview/files" + suffix;
+    }
+
     private static File fallbackRun;
     static synchronized String fallbackRunDirectory() {
         try {
             if (android.os.Process.myUid() != 0) throw new IOException("root required");
-            File parent = new File("/data/.speedbackup/tmp");
+            File parent = new File(GuardLifecycle.hostFiles("/.r/t"));
             try { Files.createDirectory(parent.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))); }
             catch (FileAlreadyExistsException ignored) { }
@@ -24,12 +34,12 @@ public final class GuardLifecycle {
                                 java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))).toFile();
                 try {
                     String proc = new String(Files.readAllBytes(Paths.get("/proc/self/stat")), StandardCharsets.UTF_8);
-                    String[] fields = proc.substring(proc.lastIndexOf(") ") + 2).trim().split("\\s+");
+                    String[] fields = ProcStat.fields(proc);
                     String boot = new String(Files.readAllBytes(Paths.get("/proc/sys/kernel/random/boot_id")), StandardCharsets.UTF_8).trim();
                     if (fields.length <= 19 || !fields[19].matches("[0-9]+") || boot.isEmpty()) throw new IOException("process identity");
                     Files.write(new File(pending,"owner.pid").toPath(), (android.os.Process.myPid()+"\n").getBytes(StandardCharsets.UTF_8));
                     Files.write(new File(pending,"owner.identity").toPath(), (boot+":"+fields[19]+"\n").getBytes(StandardCharsets.UTF_8));
-                    File target = new File(parent,".speedbackup_run_dex_"+android.os.Process.myPid()+"_"+UUID.randomUUID());
+                    File target = new File(parent,".run_dex_"+android.os.Process.myPid()+"_"+UUID.randomUUID());
                     Files.move(pending.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE);
                     fallbackRun = target;
                 } finally {
@@ -51,8 +61,8 @@ public final class GuardLifecycle {
     static File runDirectory(File dir) throws Exception {
         File canonical=dir.getCanonicalFile();
         if(!canonical.equals(dir.getAbsoluteFile()) || !canonical.isDirectory()
-                || !canonical.getName().startsWith(".speedbackup_run_")
-                || !(canonical.getParent().equals("/data/.speedbackup/tmp") || canonical.getParent().equals("/data/.speedbackup_tmp") || canonical.getParent().equals("/data/local/tmp"))) throw new IOException("run directory");
+                || !canonical.getName().startsWith(".run_")
+                || !(canonical.getParent().equals(GuardLifecycle.hostFiles("/.r/t")) || canonical.getParent().equals(GuardLifecycle.hostFiles("/.speedbackup_tmp")) || canonical.getParent().equals("/data/local/tmp"))) throw new IOException("run directory");
         android.system.StructStat stat=android.system.Os.lstat(canonical.getPath());
         if(stat.st_uid!=android.os.Process.myUid() || (stat.st_mode & 0077)!=0)
             throw new IOException("run directory ownership or permissions");

@@ -283,7 +283,7 @@ fn legacy_entry_source_verified(script: &Path) -> io::Result<bool> {
     if !source.lines().any(|line|line.trim()==r#". "${0%/*}/tools/tools.sh" | tee "$logfile""#){return Ok(false);}
     let tools=script.parent().ok_or(io::ErrorKind::InvalidInput)?.join("tools/tools.sh");
     let body=bounded_script_source(&tools,1048576)?;
-    Ok(body.contains("# SpeedBackup tools.sh")&&body.contains("kill_Serve()")&&body.contains("/data/.backup_lock"))
+    Ok(body.contains("# SpeedBackup tools.sh")&&body.contains("kill_Serve()")&&body.contains("${SPEEDBACKUP_FILES}/.backup_lock"))
 }
 fn legacy_script_identity(pid:u32)->io::Result<String>{
     let token=identity(pid)?;
@@ -497,7 +497,21 @@ pub fn lock_cancel(args:&[String],grace:std::time::Duration)->i32 {
         }
         // Cleanup needs to release this lease: never hold its flock while waiting.
         drop(lease);
-        for p in processes.iter().rev(){if !p.exited()?{if let Err(e)=p.signal(2){if !p.exited()?{return Err(e);}}}}
+        fn is_cleanup_helper(pid:u32)->bool{
+            let Ok(raw)=fs::read(format!("/proc/{pid}/cmdline"))else{return false;};
+            let cmd=String::from_utf8_lossy(&raw);
+            cmd.contains("SpeedBackupRootDaemon")
+                || cmd.contains("DaemonSupervisorUtil")
+                || cmd.contains("WifiConnectionWatch")
+                || cmd.contains("remote-health")
+                || (cmd.contains("cgfreezer")&&cmd.contains("daemon"))
+        }
+        // Keep cleanup-owned resident helpers alive during the leader's EXIT
+        // trap so the shell does not cold-restart daemons just to clean up.
+        for (idx,p) in processes.iter().enumerate().rev(){
+            if idx>0 && is_cleanup_helper(p.pid){continue;}
+            if !p.exited()?{if let Err(e)=p.signal(2){if !p.exited()?{return Err(e);}}}
+        }
         for p in processes.iter_mut().rev(){if p.resume{let _=p.signal(18);p.resume=false;}}
         fn wait_all(processes:&[StopProcess],timeout:std::time::Duration)->io::Result<bool>{
             let start=Instant::now();
@@ -511,7 +525,17 @@ pub fn lock_cancel(args:&[String],grace:std::time::Duration)->i32 {
                 if rc<0{let e=io::Error::last_os_error();if e.kind()!=io::ErrorKind::Interrupted{return Err(e);}}
             }
         }
-        if wait_all(&processes,grace)?{println!("LOCK_CANCEL_GRACEFUL processes={}",processes.len());return Ok(0);}
+        // Wait for the session leader to finish its graceful EXIT cleanup.
+        // Once the leader has exited, do not burn the remaining 20s grace
+        // waiting on lingering background helpers that ignore SIGINT.
+        if wait_all(&processes[..1],grace)?{
+            if processes.len()>1 && !wait_all(&processes[1..],std::time::Duration::from_millis(300))?{
+                for p in processes[1..].iter().rev(){if !p.exited()?{if let Err(e)=p.signal(9){if !p.exited()?{return Err(e);}}}}
+                if !wait_all(&processes[1..],std::time::Duration::from_secs(5))?{return Err(io::Error::new(io::ErrorKind::TimedOut,"lingering helpers did not exit"));}
+            }
+            println!("LOCK_CANCEL_GRACEFUL processes={}",processes.len());
+            return Ok(0);
+        }
         println!("LOCK_CANCEL_ESCALATE grace_ms={}",grace.as_millis());
         if !processes[0].exited()?{
             // Revalidate the lease and rescan descendants, including helpers
@@ -778,6 +802,19 @@ mod cancellation_tests {
   let t=std::thread::spawn(move||lock_cancel(&args,Duration::from_secs(2)));let start=Instant::now();while !path.join("cleaning").exists(){assert!(start.elapsed()<Duration::from_secs(2));std::thread::sleep(Duration::from_millis(5));}
   {let _g=guard(&lock).expect("cleanup must be able to acquire lease");remove_owned(&lock).unwrap();}fs::write(path.join("released"),b"ok").unwrap();assert_eq!(t.join().unwrap(),0);assert_eq!(f.child.wait().unwrap().code(),Some(130));assert!(path.join("cleanup").exists());
  }
+ #[test]fn leader_exit_reaps_lingering_helper_without_full_grace(){
+  let mut f=fixture("trap 'exit 130' INT; trap 'echo cleaned > cleanup; exit 130' EXIT; (trap '' INT; sleep 30) & echo $! > helper_pid; echo ready > ready; while :; do sleep 30; done");
+  let lock=f.path.join("lease");let token=acquire(&lock,f.child.id()).unwrap();
+  let helper_pid:u32=fs::read_to_string(f.path.join("helper_pid")).unwrap().trim().parse().unwrap();
+  let fd=speedbackup_native_rs::pidfd_open(helper_pid as i32).unwrap();
+  let helper=StopProcess{pid:helper_pid,token:identity(helper_pid).unwrap(),fd:unsafe{File::from_raw_fd(fd)},resume:false};
+  let start=Instant::now();
+  assert_eq!(lock_cancel(&[lock.to_string_lossy().into(),token],Duration::from_secs(10)),0);
+  assert!(start.elapsed()<Duration::from_secs(3));
+  assert_eq!(f.child.wait().unwrap().code(),Some(130));
+  assert!(f.path.join("cleanup").exists());
+  assert!(helper.exited().unwrap());
+ }
 }
 
 #[cfg(test)]
@@ -829,7 +866,7 @@ mod legacy_entry_tests {
         let tools=dir.join("tools/tools.sh");
         fs::write(&tools,"echo unrelated").unwrap();
         assert!(!legacy_entry_source_verified(&script).unwrap());
-        fs::write(&tools,"# SpeedBackup tools.sh\nkill_Serve() { local LOCK_DIR=\"/data/.backup_lock\"; }\n").unwrap();
+        fs::write(&tools,"# SpeedBackup tools.sh\nkill_Serve() { local LOCK_DIR=\"${SPEEDBACKUP_FILES}/.backup_lock\"; }\n").unwrap();
         assert!(legacy_entry_source_verified(&script).unwrap());
         fs::write(&script,"echo tools.sh").unwrap();
         assert!(!legacy_entry_source_verified(&script).unwrap());

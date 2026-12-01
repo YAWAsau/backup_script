@@ -43,17 +43,30 @@ public final class WorkGuardService extends Service {
         return com.xayah.dex.SpeedBackupIcons.notificationBitmap(96);
     }
 
+    private PendingIntent resumeTap;
+    private PendingIntent notificationTap(){
+        if(resumeTap!=null)return resumeTap;
+        Intent open=new Intent(this,MainActivity.class).setAction("io.github.yawasau.speedbackup.RESUME").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(this,ID,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
     private Notification notification(){
         if(notificationIcon==null)notificationIcon=Icon.createWithBitmap(drawSpeedBackupSmallIconBitmap());
-        Intent open=new Intent(this,MainActivity.class).setAction("io.github.yawasau.speedbackup.RESUME").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent tap=PendingIntent.getActivity(this,ID,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+
         return new Notification.Builder(this,CHANNEL).setSmallIcon(notificationIcon).setColor(0xff3975f6).setContentTitle(NativeLanguage.text(this,"SpeedBackup 工作進行中"))
             .setContentText(NativeLanguage.text(this,detached?"我的進程鼠掉了，點此接回目前工作":"點此開啟目前工作；關閉畫面不會停止作業"))
-            .setContentIntent(tap).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).build();
+            .setContentIntent(notificationTap()).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         String next=intent==null?getSharedPreferences(PREFS,0).getString(KEY,""):intent.getStringExtra(KEY);
         if(!valid(next)){stopSelf();return START_NOT_STICKY;}
+        if(intent!=null)resumeTap=intent.getParcelableExtra("workResumeTap");
+        else if(resumeTap==null){
+            for(android.service.notification.StatusBarNotification posted:getSystemService(NotificationManager.class).getActiveNotifications()){
+                if(posted.getId()==ID && posted.getTag()==null && CHANNEL.equals(posted.getNotification().getChannelId())){
+                    resumeTap=posted.getNotification().contentIntent;break;
+                }
+            }
+        }
         String language=intent==null?null:intent.getStringExtra("uiLanguage");
         if(language==null)language=getSharedPreferences(PREFS,0).getString("uiLanguage","zh-Hant");
         NativeLanguage.set(language);getSharedPreferences(PREFS,0).edit().putString("uiLanguage",NativeLanguage.get()).commit();updateChannel();

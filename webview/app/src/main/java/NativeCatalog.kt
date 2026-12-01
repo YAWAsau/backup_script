@@ -43,8 +43,9 @@ internal class NativeCatalog(context:Context) {
                 for(key in value.keys().asSequence().toList()){
                     if(key=="picker")continue // File names and paths are exact user data.
                     val child=value.opt(key)
-                    if(child is String&&key=="detail"&&value.optBoolean("translateDetail"))value.put(key,if(child.startsWith("目前自訂值："))convert("目前自訂值：")+child.substringAfter("目前自訂值：") else convert(child))
-                    else if(child is String&&key in setOf("label","title","subtitle","hint","cancel","caption","description","status","zeroLabel","unset")&&!((literal||value.optBoolean("literalLabel"))&&key=="label")&&!(key=="description"&&value.optBoolean("literalDescription")))value.put(key,if(child.startsWith("目前自訂值："))convert("目前自訂值：")+child.substringAfter("目前自訂值：") else convert(child))
+                    if(child is String && key=="value" && value.optBoolean("translateValue")) value.put(key,convert(child))
+                    else if(child is String&&key=="detail"&&value.optBoolean("translateDetail"))value.put(key,if(child.startsWith("目前自訂值："))convert("目前自訂值：")+child.substringAfter("目前自訂值：") else convert(child))
+                    else if(child is String&&key in setOf("label","title","subtitle","hint","cancel","caption","description","status","placeholder","zeroLabel","unset","outcomeTitle","outcomeDetail","jobTitle","stepText","etaText","grade","error","cleanupWarning","blockedHint","monitorStatus")&&!((literal||value.optBoolean("literalLabel"))&&key=="label")&&!(key=="description"&&value.optBoolean("literalDescription")))value.put(key,if(child.startsWith("目前自訂值："))convert("目前自訂值：")+child.substringAfter("目前自訂值：") else convert(child))
                     else visit(child)
                 }
                 if(value.has("literalDetailSuffix")){value.put("detail",value.optString("detail")+value.optString("literalDetailSuffix"));value.remove("literalDetailSuffix")}
@@ -55,9 +56,9 @@ internal class NativeCatalog(context:Context) {
     val communityUrl=context.assets.open("community.json").bufferedReader().use{JSONObject(it.readText()).getString("url")}
     private val settings=context.assets.open("settings-labels.json").bufferedReader().use{JSONObject(it.readText())}
     fun label(key:String)=if(key=="backup_location")"備份位置" else settings.getJSONObject("labels").optString(key,key)
-    fun help(key:String,mode:String)=when(key){
+    fun help(key:String)=when(key){
         "backup_location"->"切換本地或遠端備份；保留已設定的遠端協定、地址與帳密。"
-        "setDisplayPowerMode"->(if(mode=="restore")"恢復" else "備份")+"開始後啟用亮屏偽裝。"
+        "setDisplayPowerMode"->"備份或恢復開始後啟用亮屏偽裝。"
         "Background_apps_ignore"->"選擇略過執行中的應用，或繼續處理這些應用。"
         else->settings.getJSONObject("help").optString(key,"沿用原設定值；留空不會自動套入其他值。")
     }

@@ -10,7 +10,6 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.IOException
@@ -444,6 +443,20 @@ object WebDavUtil {
             exitProcess(2)
         }
         when (args[0]) {
+            "cleanupOwnedTicket" -> {
+                require(args.size == 2)
+                val creds = ByteArray(65536)
+                var size = 0
+                while (size < creds.size) {
+                    val n = System.`in`.read(creds, size, creds.size - size)
+                    if (n < 0) break
+                    size += n
+                }
+                require(size < creds.size)
+                val fields = String(creds, 0, size, StandardCharsets.UTF_8).split('\u0000')
+                require(fields.size == 4 && fields.last().isEmpty())
+                exitProcess(cleanupOwnedTicket(fields[0], fields[1], fields[2], args[1]))
+            }
             "discoveryCheck" -> {
                 // Selected endpoint only. Credentials travel over a private pipe,
                 // never argv; reuse the transfer client's TLS/auth/redirect rules.
@@ -456,6 +469,18 @@ object WebDavUtil {
                     if(status==207){if(parseDavEntries(body).any{it.isDirectory&&it.status in 200..299})207 else 422}else status
                 }.getOrElse{HttpCore.extractCode(it)}
                 println("{\"code\":$code}")
+            }
+            "statsRel" -> {
+                val bytes=ByteArray(16385);var count=0
+                while(count<bytes.size){val n=System.`in`.read(bytes,count,bytes.size-count);if(n<0)break;count+=n}
+                require(count<=16384)
+                val request=org.json.JSONObject(String(bytes,0,count,Charsets.UTF_8))
+                val code=runCatching {
+                    val result=classifyListRel(request.optString("user"),request.optString("password"),request.getString("url"),request.getString("rel"),-1)
+                    if(result.first in 200..299) print(result.second)
+                    result.first
+                }.getOrElse{HttpCore.extractCode(it)}
+                exitProcess(if(code in 200..299) 0 else 1)
             }
             "version" -> { println(DexBuildInfo.VERSION_DISPLAY); exitProcess(0) }
             "mkdirrel" -> cmdMkdirRel(args)
@@ -481,6 +506,7 @@ object WebDavUtil {
             "quotarel" -> cmdQuotaRel(args)
             "verifyuploadmaprel" -> cmdVerifyUploadMapRel(args)
             "getrel" -> cmdGetRel(args)
+            "getbatchrel" -> cmdGetBatchRel(args)
             "getstdoutrel" -> cmdGetStdoutRel(args)
             "deleterel" -> cmdDeleteRel(args)
             "moverel" -> cmdMoveRel(args)
@@ -761,7 +787,7 @@ object WebDavUtil {
                 putStdinManagedRel(user, pass, url, extra1(), extra2(), extra3(), input) { receipt -> respBody = receipt.toByteArray(StandardCharsets.UTF_8) }
             }
             "putmanagedrel" -> if (expectExtra(3, "relPath<TAB>localFile<TAB>mode")) httpCode = safe {
-                putFileManagedRel(user, pass, url, extra1(), extra2(), extra3(), "ensureParentMkdir")
+                putFileManagedRel(user, pass, url, extra1(), extra2(), extra3(), "ensureParentMkdir") { respBody = "SBRETRY_PREPUBLISH\n".toByteArray(StandardCharsets.UTF_8) }
             }
             "managedbatchputrelwithparents" -> if (expectExtraRange(0, 3, "[mode<TAB>parentMode<TAB>rootRel]")) httpCode = safe {
                 val body = readRequestBody(input, requestBodyLen).toString(StandardCharsets.UTF_8)
@@ -883,11 +909,30 @@ object WebDavUtil {
             "getrel" -> if (expectExtra(2, "relPath<TAB>localFile")) httpCode = safe {
                 getFileAtomically(user, pass, relUrl(), File(extra2()))
             }
-            "getstdoutrel" -> if (expectExtra(1, "relPath")) httpCode = safe {
-                streamDaemonGet(user, pass, relUrl(), output) { chunkOutput ->
+            "getbatchrel" -> if (expectExtraRange(0, 1, "[workers]")) httpCode = safe {
+                val body = readRequestBody(input, requestBodyLen).toString(StandardCharsets.UTF_8)
+                val workers = extra1().toIntOrNull() ?: 3
+                val result = getBatchRel(user, pass, url, body, workers)
+                respBody = result.second.toByteArray(StandardCharsets.UTF_8)
+                result.first
+            }
+            "getstdoutrel" -> if (expectExtraRange(1, 2, "relPath [selectionDir]")) httpCode = safe {
+                streamDaemonGet(user, pass, relUrl(), output, extra2()) { chunkOutput ->
                     streamingResponseStarted = true
                     streamingChunkOutput = chunkOutput
                 }
+            }
+            "publishownedpartrel" -> if (expectExtra(3, "part, final, length")) httpCode = safe {
+                val part=extra1(); val final=extra2(); val bytes=extra3().toLong()
+                require(final.isNotEmpty() && bytes >= 0 && part.startsWith("$final.part.") && uploadId.matches(part.removePrefix("$final.part.")))
+                move(user, pass, buildRelUrl(url, part), buildRelUrl(url, final), expectedLength = bytes, verifyAmbiguous = false)
+            }
+            "recoverownedpartrel" -> if (expectExtra(4, "part, final, length, sha256")) httpCode = safe {
+                reconcileStage(user, pass, url, extra1(), extra2(), extra3().toLong(), extraParts[3])
+            }
+            "retryownedpartsrel" -> httpCode = safe { retryUploadCleanup(user, pass, url); 204 }
+            "cleanownedpartrel" -> if (expectExtra(2, "finalRel<TAB>partRel")) httpCode = safe {
+                cleanUploadPart(user, pass, url, extra1(), extra2())
             }
             "deleterel" -> if (expectExtra(1, "relPath")) httpCode = safe {
                 require(sanitizeRelPath(extra1()).isNotEmpty()) { "refusing to delete remote root" }
@@ -989,9 +1034,38 @@ object WebDavUtil {
         pass: String,
         url: String,
         output: OutputStream,
+        selectionDir: String,
         onStarted: (RelayChunkedOutputStream?) -> Unit
     ): Int {
-        val code = http.getToStreaming(url, user, pass) { status, originLength ->
+        val watched = selectionDir.isNotEmpty()
+        val client = if (watched) HttpCore.Client(keepAlive = false) else http
+        val socket = java.util.concurrent.atomic.AtomicReference<java.net.Socket?>()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val observer = if (watched) {
+            val dir = java.io.File(selectionDir)
+            require(dir.isDirectory && dir.name.matches(Regex("selection-flow\\.[A-Za-z0-9]{8}")))
+            object : android.os.FileObserver(dir.path, android.os.FileObserver.CREATE) {
+                override fun onEvent(event: Int, path: String?) {
+                    if (path == "cancel-read") {
+                        cancelled.set(true)
+                        socket.get()?.let { runCatching { it.close() } }
+                    }
+                }
+            }.also {
+                it.startWatching()
+                if (java.io.File(dir, "cancel-read").exists()) cancelled.set(true)
+            }
+        } else null
+        try {
+        val code = client.getToStreaming(url, user, pass, isCancelled = { cancelled.get() }, onSocket = { active ->
+            if (watched) {
+                socket.set(active)
+                if (cancelled.get()) {
+                    active.close()
+                    throw java.io.InterruptedIOException("selection cancelled")
+                }
+            }
+        }) { status, originLength ->
             val protocolLength = if (status in 200..299 && originLength < 0) DAEMON_CHUNKED_BODY else originLength.coerceAtLeast(0L)
             writeDaemonResponseHead(output, status, protocolLength)
             if (protocolLength == DAEMON_CHUNKED_BODY) {
@@ -1002,6 +1076,11 @@ object WebDavUtil {
             }
         }
         return code
+        } finally {
+            observer?.stopWatching()
+            socket.set(null)
+            if (watched) client.closeAll()
+        }
     }
 
     private class RelayChunkedOutputStream(private val target: OutputStream) : OutputStream() {
@@ -1035,9 +1114,12 @@ object WebDavUtil {
 
     // ---------------------------------------------------------------- commands ----
 
+    private fun credArg(raw: String, envKey: String): String =
+        if (raw == "--env") System.getenv(envKey).orEmpty() else raw
+
     private fun cmdMkdirRel(args: Array<String>) {
         require(args.size >= 5) { "mkdirrel <user> <pass> <baseUrl> <relPath>" }
-        finish(runCatching { mkcol(args[1], args[2], buildRelUrl(args[3], args[4])) }.getOrElse { HttpCore.extractCode(it) })
+        finish(runCatching { mkcol(credArg(args[1], "SPEEDBACKUP_WEBDAV_USER"), credArg(args[2], "SPEEDBACKUP_WEBDAV_PASS"), buildRelUrl(args[3], args[4])) }.getOrElse { HttpCore.extractCode(it) })
     }
 
     private fun cmdMkdirsRel(args: Array<String>) {
@@ -1067,7 +1149,7 @@ object WebDavUtil {
     private fun cmdPutStdinChunkedRel(args: Array<String>) {
         require(args.size >= 5) { "putstdinchunkedrel <user> <pass> <baseUrl> <relPath>" }
         val code = runCatching {
-            put(args[1], args[2], buildRelUrl(args[3], args[4]), System.`in`, contentLength = null, chunked = true)
+            put(credArg(args[1], "SPEEDBACKUP_WEBDAV_USER"), credArg(args[2], "SPEEDBACKUP_WEBDAV_PASS"), buildRelUrl(args[3], args[4]), System.`in`, contentLength = null, chunked = true)
         }.getOrElse { HttpCore.extractCode(it) }
         finish(code)
     }
@@ -1299,9 +1381,104 @@ object WebDavUtil {
         finish(code)
     }
 
+    private fun cmdGetBatchRel(args: Array<String>) {
+        require(args.size >= 4) { "getbatchrel <user> <pass> <baseUrl> [workers]  (stdin: rel\tlocalFile lines)" }
+        val workers = args.getOrNull(4)?.toIntOrNull() ?: 3
+        val body = readRequestBody(System.`in`, -1L).toString(StandardCharsets.UTF_8)
+        val result = runCatching { getBatchRel(args[1], args[2], args[3], body, workers) }
+            .getOrElse { HttpCore.extractCode(it) to "SUMMARY\ttotal=0\tok=0\tfailed=1\tmode=exception\n" }
+        print(result.second)
+        finish(result.first)
+    }
+
+    private fun getBatchRel(user: String, pass: String, baseUrl: String, manifest: String, requestedWorkers: Int = 3): Pair<Int, String> {
+        data class GetJob(val idx: Int, val rel: String, val localPath: String)
+        val jobs = ArrayList<GetJob>()
+        val rawLines = manifest.lineSequence().filter { it.isNotBlank() && !it.trimStart().startsWith("#") }.toList()
+        if (rawLines.isEmpty()) return 200 to "SUMMARY\ttotal=0\tok=0\tfailed=0\tworkers=0\n"
+        val results = arrayOfNulls<String>(rawLines.size)
+        val codes = IntArray(rawLines.size) { 500 }
+        for ((idx, line) in rawLines.withIndex()) {
+            val parts = line.split('\t', limit = 2)
+            val rel = parts[0]
+            val safeRel = runCatching { sanitizeRelPath(rel) }.getOrNull()
+            val local = parts.getOrNull(1)?.trim() ?: ""
+            if (safeRel.isNullOrEmpty() || local.isEmpty()) {
+                codes[idx] = 400
+                results[idx] = "FAIL\t$rel\t$local\t400\t0\tBAD_ENTRY\n"
+            } else {
+                jobs.add(GetJob(idx, safeRel, local))
+            }
+        }
+        val workers = requestedWorkers.coerceIn(1, 3).coerceAtMost(jobs.size.coerceAtLeast(1))
+        if (workers <= 1) {
+            for (job in jobs) {
+                val dest = File(job.localPath)
+                val code = runCatching {
+                    dest.parentFile?.mkdirs()
+                    getFileAtomically(user, pass, buildRelUrl(baseUrl, job.rel), dest)
+                }.getOrElse { HttpCore.extractCode(it) }
+                codes[job.idx] = code
+                val bytes = if (code in 200..299 && dest.isFile) dest.length() else 0L
+                val status = if (code in 200..299) "OK" else "FAIL"
+                results[job.idx] = "$status\t${job.rel}\t${job.localPath}\t$code\t$bytes\tbatch-get\n"
+            }
+        } else {
+            val nextIdx = AtomicInteger(0)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
+            try {
+                val latch = java.util.concurrent.CountDownLatch(workers)
+                repeat(workers) {
+                    pool.execute {
+                        try {
+                            while (true) {
+                                val j = nextIdx.getAndIncrement()
+                                if (j >= jobs.size) break
+                                val job = jobs[j]
+                                val dest = File(job.localPath)
+                                val code = runCatching {
+                                    dest.parentFile?.mkdirs()
+                                    getFileAtomically(user, pass, buildRelUrl(baseUrl, job.rel), dest)
+                                }.getOrElse { HttpCore.extractCode(it) }
+                                codes[job.idx] = code
+                                val bytes = if (code in 200..299 && dest.isFile) dest.length() else 0L
+                                val status = if (code in 200..299) "OK" else "FAIL"
+                                results[job.idx] = "$status\t${job.rel}\t${job.localPath}\t$code\t$bytes\tbatch-get\n"
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+                latch.await()
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+        val sb = StringBuilder(rawLines.size * 80)
+        var ok = 0
+        var fail = 0
+        var finalCode = 200
+        for (i in rawLines.indices) {
+            val row = results[i] ?: "FAIL\t.\t.\t500\t0\tINTERNAL\n"
+            sb.append(row)
+            if (codes[i] in 200..299) {
+                ok++
+            } else {
+                fail++
+                if (finalCode in 200..299) finalCode = codes[i]
+            }
+        }
+        sb.append("SUMMARY\ttotal=").append(rawLines.size)
+            .append("\tok=").append(ok)
+            .append("\tfailed=").append(fail)
+            .append("\tworkers=").append(workers).append('\n')
+        return (if (fail == 0) 200 else finalCode) to sb.toString()
+    }
+
     private fun cmdGetStdoutRel(args: Array<String>) {
         require(args.size >= 5) { "getstdoutrel <user> <pass> <baseUrl> <relPath>" }
-        val code = runCatching { getTo(args[1], args[2], buildRelUrl(args[3], args[4]), System.out) }.getOrElse { HttpCore.extractCode(it) }
+        val code = runCatching { getTo(credArg(args[1], "SPEEDBACKUP_WEBDAV_USER"), credArg(args[2], "SPEEDBACKUP_WEBDAV_PASS"), buildRelUrl(args[3], args[4]), System.out) }.getOrElse { HttpCore.extractCode(it) }
         System.out.flush()
         System.err.println("HTTP $code")
         exitProcess(if (code in 200..299) 0 else 1)
@@ -1310,7 +1487,7 @@ object WebDavUtil {
     private fun cmdDeleteRel(args: Array<String>) {
         require(args.size >= 5) { "deleterel <user> <pass> <baseUrl> <relPath>" }
         require(sanitizeRelPath(args[4]).isNotEmpty()) { "refusing to delete remote root" }
-        finish(runCatching { delete(args[1], args[2], buildRelUrl(args[3], args[4])) }.getOrElse { HttpCore.extractCode(it) })
+        finish(runCatching { delete(credArg(args[1], "SPEEDBACKUP_WEBDAV_USER"), credArg(args[2], "SPEEDBACKUP_WEBDAV_PASS"), buildRelUrl(args[3], args[4])) }.getOrElse { HttpCore.extractCode(it) })
     }
 
     private fun cmdMoveRel(args: Array<String>) {
@@ -2053,7 +2230,7 @@ object WebDavUtil {
                 val len = headers.firstHeaderCompat("content-length")?.toLongOrNull() ?: -1L
                 val etag = headers.firstHeaderCompat("etag") ?: ""
                 val modified = headers.firstHeaderCompat("last-modified") ?: ""
-                headEntry = DavEntry(normalizeDavHref(url), len, url.endsWith("/"), etag, modified, "", status)
+                headEntry = DavEntry(normalizeDavHref(url), len, url.endsWith("/"), etag, modified, "", status, headers.firstHeaderCompat("repr-digest").orEmpty())
             }
             // HEAD responses must not have a message body even when Content-Length
             // describes the selected representation. Do not call discardResponseBody()
@@ -2913,26 +3090,24 @@ object WebDavUtil {
     }
 
     private fun putBatchRel(user: String, pass: String, baseUrl: String, baseRel: String, manifest: String): Pair<Int, String> {
+        data class PutJob(val idx: Int, val rel: String, val fullRel: String, val file: File)
         val base = baseRel.trim('/').takeIf { it.isNotEmpty() && it != "." } ?: ""
-        val sb = StringBuilder()
-        var total = 0
-        var ok = 0
-        var fail = 0
-        for (line in manifest.lineSequence()) {
-            if (line.isBlank()) continue
-            total++
+        val rawLines = manifest.lineSequence().filter { it.isNotBlank() }.toList()
+        val total = rawLines.size
+        val results = arrayOfNulls<String>(total)
+        val okFlags = BooleanArray(total)
+        val jobs = ArrayList<PutJob>()
+        for ((idx, line) in rawLines.withIndex()) {
             val parts = line.split('\t', limit = 2)
             val rel = parts.getOrNull(0)?.trim()?.trimStart('/') ?: ""
             val local = parts.getOrNull(1)?.trim() ?: ""
             if (rel.isEmpty() || rel.contains("..") || local.isEmpty()) {
-                fail++
-                sb.append(rel).append('\t').append(0).append('\t').append(0).append('\t').append("BAD_ENTRY").append('\n')
+                results[idx] = "$rel\t0\t0\tBAD_ENTRY\n"
                 continue
             }
             val file = File(local)
             if (!file.isFile) {
-                fail++
-                sb.append(rel).append('\t').append(0).append('\t').append(0).append('\t').append("NO_FILE").append('\n')
+                results[idx] = "$rel\t0\t0\tNO_FILE\n"
                 continue
             }
             val fullRel = if (base.isEmpty()) rel else "$base/$rel"
@@ -2944,18 +3119,54 @@ object WebDavUtil {
                     cur = if (cur.isEmpty()) seg else "$cur/$seg"
                     val mk = mkcolCached(user, pass, buildRelUrl(baseUrl, cur))
                     if (mk !in 200..299) {
-                        fail++
-                        sb.append(rel).append('\t').append(mk).append('\t').append(file.length()).append('\t').append("MKCOL_FAIL").append('\n')
+                        results[idx] = "$rel\t$mk\t${file.length()}\tMKCOL_FAIL\n"
                         cur = ""
                         break
                     }
                 }
                 if (cur.isEmpty() && parentRel.isNotEmpty()) continue
             }
-            val code = putReplayableLocalFile(user, pass, baseUrl, fullRel, file, verifyContext = "putbatchrel")
-            if (code in 200..299) ok++ else fail++
-            sb.append(rel).append('\t').append(code).append('\t').append(file.length()).append('\t')
-                .append(if (code in 200..299) "OK" else "PUT_FAIL").append('\n')
+            jobs.add(PutJob(idx, rel, fullRel, file))
+        }
+        val workers = 3.coerceAtMost(jobs.size.coerceAtLeast(1))
+        if (workers <= 1) {
+            for (job in jobs) {
+                val code = runCatching { putReplayableLocalFile(user, pass, baseUrl, job.fullRel, job.file, verifyContext = "putbatchrel") }.getOrElse { HttpCore.extractCode(it) }
+                okFlags[job.idx] = code in 200..299
+                results[job.idx] = "${job.rel}\t$code\t${job.file.length()}\t${if (code in 200..299) "OK" else "PUT_FAIL"}\n"
+            }
+        } else {
+            val nextIdx = AtomicInteger(0)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
+            try {
+                val latch = java.util.concurrent.CountDownLatch(workers)
+                repeat(workers) {
+                    pool.execute {
+                        try {
+                            while (true) {
+                                val j = nextIdx.getAndIncrement()
+                                if (j >= jobs.size) break
+                                val job = jobs[j]
+                                val code = runCatching { putReplayableLocalFile(user, pass, baseUrl, job.fullRel, job.file, verifyContext = "putbatchrel") }.getOrElse { HttpCore.extractCode(it) }
+                                okFlags[job.idx] = code in 200..299
+                                results[job.idx] = "${job.rel}\t$code\t${job.file.length()}\t${if (code in 200..299) "OK" else "PUT_FAIL"}\n"
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+                latch.await()
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+        val sb = StringBuilder(total * 64)
+        var ok = 0
+        var fail = 0
+        for (i in 0 until total) {
+            sb.append(results[i] ?: ".\t500\t0\tPUT_FAIL\n")
+            if (okFlags[i]) ok++ else fail++
         }
         if (ok > 0) invalidateListCache()
         sb.append("SUMMARY\t").append(if (fail == 0) 200 else 500).append('\t').append(total).append('\t')
@@ -3554,10 +3765,141 @@ object WebDavUtil {
         return ManagedDecision(direct, modeName, kind, profile, mode, knownMissing)
     }
 
-    private fun managedPartRel(relPath: String): String {
-        val rel = relPath.trimStart('/')
-        val seq = managedUploadSeq.incrementAndGet()
-        return "$rel.part.${System.currentTimeMillis()}.$seq"
+    private val uploadId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+    private fun managedPartRel(relPath: String) = "$relPath.part.${java.util.UUID.randomUUID()}"
+
+    // Only failed attempts create markers. Derive the remote path from the current
+    // endpoint/account/item and a generated id, never from marker contents.
+    private fun uploadCleanupDir() = System.getenv("SB_DAV_CLEANUP_DIR")?.let(::File)
+
+    private fun cleanupKey(base: String, user: String, rel: String): String {
+        val bytes = listOf(base.trimEnd('/'), user, rel).joinToString("\u0000").toByteArray(StandardCharsets.UTF_8)
+        return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun reconcileStage(user: String, pass: String, base: String, part: String, final: String, bytes: Long, sha: String): Int {
+        require(final.isNotEmpty() && part.startsWith("$final.part.") && uploadId.matches(part.removePrefix("$final.part.")))
+        require(bytes >= 0 && sha.matches(Regex("[a-f0-9]{64}")))
+        fun matches(url: String): Boolean {
+            val (code, entry) = statDav(user, pass, url)
+            if (code == 404 || code == 410) return false
+            check(code in 200..299 && entry != null && !entry.isDirectory)
+            if (entry.length >= 0 && entry.length != bytes) return false
+            // An opaque ETag is resource-specific. Prefer a SHA-256 representation
+            // digest on servers that supply one; otherwise hash the recovered body.
+            val encoded = entry.representationDigest.split(',').map { it.trim() }.singleOrNull {
+                it.startsWith("sha-256=:") && it.endsWith(":")
+            }?.removePrefix("sha-256=:")?.dropLast(1)
+            val serverDigest = encoded?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            if (entry.length == bytes && serverDigest?.size == 32)
+                return serverDigest.joinToString("") { "%02x".format(it) } == sha
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            var count = 0L
+            val sink = object : OutputStream() {
+                override fun write(b: Int) { check(count < bytes); digest.update(b.toByte()); count++ }
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    check(len <= bytes - count); digest.update(b, off, len); count += len
+                }
+            }
+            check(http.getTo(url, sink, user, pass, followRedirects = false) == 200)
+            return count == bytes && digest.digest().joinToString("") { "%02x".format(it) } == sha
+        }
+        val dst = buildRelUrl(base, final)
+        if (matches(dst)) {
+            cleanUploadPart(user, pass, base, final, part)
+            return 200
+        }
+        val src = buildRelUrl(base, part)
+        if (!matches(src)) return 409
+        return move(user, pass, src, dst, expectedLength = bytes, verifyAmbiguous = false)
+    }
+
+    private fun cleanupLeaseAlive(lease: File): Boolean = runCatching {
+        val st = android.system.Os.stat(lease.path)
+        android.system.OsConstants.S_ISREG(st.st_mode) && "${st.st_dev}:${st.st_ino}" == System.getenv("SPEEDBACKUP_CLEANUP_LEASE_ID")
+    }.getOrDefault(false)
+
+    private fun cleanupOwnedTicket(user: String, pass: String, base: String, name: String): Int {
+        val id = name.substringAfterLast('.')
+        if (!uploadId.matches(id) || name.contains('/') || !name.startsWith(cleanupKey(base, user, "") + ".")) return 69
+        val marker = File(uploadCleanupDir() ?: return 1, name)
+        if (!marker.exists()) return 0
+        if (!marker.isFile || android.system.OsConstants.S_ISLNK(android.system.Os.lstat(marker.path).st_mode) || marker.length() !in 1..65535) return 1
+        val record = marker.readText(StandardCharsets.UTF_8)
+        val boundary = record.indexOf('\n')
+        if (boundary <= 0) return 1
+        val rel = record.substring(boundary + 1)
+        if (name != cleanupKey(base, user, "") + "." + cleanupKey(base, user, rel) + "." + id) return 69
+        val lease = File(System.getenv("SPEEDBACKUP_CLEANUP_LEASE") ?: return 1)
+        if (!cleanupLeaseAlive(lease)) return 75
+        val code = cleanUploadPart(user, pass, base, rel, "$rel.part.$id", replay = true, maintenanceLease = lease)
+        return if (code == 204 && !marker.exists()) 0 else 75
+    }
+
+    private fun cleanUploadPart(user: String, pass: String, base: String, rel: String, part: String, replay: Boolean = false, maintenanceLease: File? = null, quick: Boolean = false): Int {
+        val prefix = "$rel.part."
+        val id = part.removePrefix(prefix)
+        require(rel.isNotEmpty() && part.startsWith(prefix) && uploadId.matches(id))
+        val partUrl = buildRelUrl(base, part)
+        val dir = uploadCleanupDir()
+        val marker = dir?.let { File(it, cleanupKey(base, user, "") + "." + cleanupKey(base, user, rel) + "." + id) }
+        var code = 0
+        for (delayMs in if (replay || quick) intArrayOf(0) else intArrayOf(0, 1000, 3000, 7000)) {
+            if (delayMs > 0) try { Thread.sleep(delayMs.toLong()) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+            if (maintenanceLease != null && !cleanupLeaseAlive(maintenanceLease)) return 503
+            code = runCatching {
+                http.request("DELETE", partUrl, user, pass, mapOf("Content-Length" to "0"),
+                    followRedirects = false, retryOnConnectionFailure = { false },
+                    responseHeadTimeoutMs = if (maintenanceLease == null) HttpCore.LONG_TRANSFER_TIMEOUT_MS else 8000)
+            }.getOrElse { HttpCore.extractCode(it) }
+            if (code == 200 || code == 204 || code == 404 || code == 410) {
+                if (marker != null && marker.exists() && !marker.delete()) infoLog("WEBDAV_PART_MARKER_REMOVE_FAILED id=$id")
+                invalidateListCache()
+                invalidateDirectoryCache()
+                return 204
+            }
+            if (code != 403 && code != 202 && !isTransientWebDavCode(code)) break
+        }
+        // A replay already owns a ticket; retain its original job and LAN binding.
+        if (replay) return if (code in 200..299) 503 else code
+        if (marker != null) runCatching {
+            check(dir!!.isDirectory || dir.mkdirs() || dir.isDirectory)
+            val tmp = File.createTempFile("pending-", ".tmp", dir)
+            try {
+                val job = System.getenv("SB_UPLOAD_CLEANUP_JOB").orEmpty()
+                val lan = if (job.isEmpty()) "" else runCatching {
+                    File(job, ".owned-part-lan").readText(StandardCharsets.UTF_8).trimEnd('\n')
+                }.getOrDefault("")
+                tmp.writeText(job + (if (lan.isEmpty()) "" else "\t$lan") + "\n" + rel, StandardCharsets.UTF_8)
+                check(tmp.renameTo(marker))
+            } finally { tmp.delete() }
+        }.onFailure { infoLog("WEBDAV_PART_MARKER_WRITE_FAILED id=$id") }
+        infoLog("WEBDAV_PART_CLEANUP_PENDING id=$id http=$code")
+        return if (code in 200..299) 503 else code
+    }
+
+    private fun retryUploadCleanup(user: String, pass: String, base: String, currentRel: String? = null) {
+        val dir = uploadCleanupDir() ?: return
+        if (!dir.isDirectory) return
+        val scope = cleanupKey(base, user, "") + "."
+        val prefix = if (currentRel == null) scope else scope + cleanupKey(base, user, currentRel) + "."
+        for (marker in dir.listFiles().orEmpty()) {
+            if (!marker.name.startsWith(prefix) || !marker.isFile || marker.length() !in 1..65535) continue
+            val id = marker.name.substringAfterLast('.')
+            if (!uploadId.matches(id)) continue
+            val record = runCatching { marker.readText(StandardCharsets.UTF_8) }.getOrNull() ?: continue
+            val boundary = record.indexOf('\n')
+            if (boundary <= 0) continue
+            if (currentRel == null && record.substring(0, boundary).substringBefore('\t') != System.getenv("SB_UPLOAD_CLEANUP_JOB")) continue
+            val rel = record.substring(boundary + 1)
+            if (currentRel != null && rel != currentRel) continue
+            if (marker.name != scope + cleanupKey(base, user, rel) + "." + id) continue
+            cleanUploadPart(user, pass, base, rel, "$rel.part.$id", replay = true)
+        }
     }
 
     private enum class ParentMkdirMode(val wire: String) {
@@ -3625,10 +3967,20 @@ object WebDavUtil {
         }
     }
 
+    private fun retryableUpload(code: Int, failure: Throwable?): Boolean {
+        if (code != 0) return isTransientWebDavCode(code)
+        return failure is java.net.SocketException || failure is java.net.SocketTimeoutException ||
+            failure is java.io.EOFException || failure is java.net.UnknownHostException
+    }
+
     private fun putStdinManagedRel(user: String, pass: String, baseUrl: String, relPath: String, mode: String?, parentMode: String?, input: InputStream, receipt: ((String) -> Unit)? = null): Int {
-        val parentCode = ensureManagedPutParent(user, pass, baseUrl, relPath, parentMode)
-        if (parentCode !in 200..299) return parentCode
         val deferred = mode == "staged"
+        retryUploadCleanup(user, pass, baseUrl, relPath)
+        val parentCode = ensureManagedPutParent(user, pass, baseUrl, relPath, parentMode)
+        if (parentCode !in 200..299) {
+            if (deferred && retryableUpload(parentCode, null)) receipt?.invoke("SBRETRY_PREPUBLISH\n")
+            return parentCode
+        }
         val selected = managedDecision(user, pass, baseUrl, relPath, if (deferred) "auto" else mode)
         val decision = if (deferred) selected.copy(direct = false, modeName = "staged", requestedMode = "staged", knownMissing = false) else selected
         val baseHost = runCatching { URL(baseUrl).host.lowercase(java.util.Locale.US) }.getOrDefault("")
@@ -3642,8 +3994,10 @@ object WebDavUtil {
         val postBodyTimeoutMs = decision.profile.postBodyTimeoutMs
         val meter = WebDavStreamMeter(relPath, decision.modeName, decision.serverKind, targetRel, postBodyTimeoutMs)
         meter.begin()
-        val meteredInput = meter.wrap(sourceInput)
+        val digest = if (deferred) java.security.MessageDigest.getInstance("SHA-256") else null
+        val meteredInput = meter.wrap(if (digest == null) sourceInput else java.security.DigestInputStream(sourceInput, digest))
         var terminalFailure: Throwable? = null
+        var retryUnpublished = false
         val code = if (decision.direct) {
             val targetUrl = buildRelUrl(baseUrl, relPath)
             val putCode = runCatching {
@@ -3665,19 +4019,23 @@ object WebDavUtil {
                 clientBodyComplete = meter.clientBodyComplete(), context = "stream-atomic-part", allowSizeOnly = true
             )
             if (putCode !in 200..299 && !putRecovered) {
-                runCatching { deleteCleanup(user, pass, targetUrl, "atomic-part-put-failed") }
+                retryUnpublished = deferred && retryableUpload(putCode, terminalFailure)
+                runCatching { cleanUploadPart(user, pass, baseUrl, relPath, targetRel) }
                 putCode
             } else {
                 val putOk = if (putRecovered) true else verifiedPut2xxAfterStat(user, pass, baseUrl, targetUrl, targetRel, meter.sentBytes(), "stream-atomic-part", requireKnownRemoteSize = true, allowSizeOnly = true)
                 if (!putOk) {
-                    runCatching { deleteCleanup(user, pass, targetUrl, "atomic-part-verify-failed") }
+                    // No publication occurred. Re-enter the normal guarded producer
+                    // for this item when post-PUT validation could not finish.
+                    retryUnpublished = deferred
+                    runCatching { cleanUploadPart(user, pass, baseUrl, relPath, targetRel) }
                     PUT_SEMANTIC_FAILURE_HTTP_CODE
                 } else if (deferred) {
                     // The shell owns tar/zstd exit status. Publish only after it confirms success.
                     201
                 } else {
                     val moveCode = move(user, pass, targetUrl, buildRelUrl(baseUrl, relPath), overwrite = true, expectedLength = meter.sentBytes())
-                    if (moveCode !in 200..299) runCatching { deleteCleanup(user, pass, targetUrl, "atomic-part-after-move-fail") }
+                    if (moveCode !in 200..299) runCatching { cleanUploadPart(user, pass, baseUrl, relPath, targetRel) }
                     moveCode
                 }
             }
@@ -3694,16 +4052,22 @@ object WebDavUtil {
             }
         }
         val state = if (code !in 200..299) "failed" else if (deferred) "staged" else "ok"
-        val stageReceipt = if (deferred && code in 200..299) "SBSTAGED\t1\t$targetRel\t$relPath\t${meter.sentBytes()}\n" else ""
-        receipt?.invoke("SBRESULT\t1\twebdav-stream\t$state\t$code\t${meter.sentBytes()}\t$relPath\n" + stageReceipt)
+        val stageReceipt = if (deferred && code in 200..299) "SBSTAGED\t2\t$targetRel\t$relPath\t${meter.sentBytes()}\t${digest!!.digest().joinToString("") { "%02x".format(it) }}\n" else ""
+        receipt?.invoke("SBRESULT\t1\twebdav-stream\t$state\t$code\t${meter.sentBytes()}\t$relPath\n" + stageReceipt +
+            if (retryUnpublished) "SBRETRY_PREPUBLISH\n" else "")
         return code
     }
 
-    private fun putFileManagedRel(user: String, pass: String, baseUrl: String, relPath: String, localFile: String, mode: String?, parentMode: String?): Int {
+    private fun putFileManagedRel(user: String, pass: String, baseUrl: String, relPath: String, localFile: String,
+                                  mode: String?, parentMode: String?, retry: () -> Unit = {}): Int {
         val file = File(localFile)
         if (!file.isFile) return 0
+        retryUploadCleanup(user, pass, baseUrl, relPath)
         val parentCode = ensureManagedPutParent(user, pass, baseUrl, relPath, parentMode)
-        if (parentCode !in 200..299) return parentCode
+        if (parentCode !in 200..299) {
+            if (retryableUpload(parentCode, null)) retry()
+            return parentCode
+        }
         val decision = managedDecision(user, pass, baseUrl, relPath, mode)
         val baseHost = runCatching { URL(baseUrl).host.lowercase(java.util.Locale.US) }.getOrDefault("")
         val publicJianguoyun = decision.serverKind == "jianguoyun" && (baseHost.contains("jianguoyun") || baseHost.contains("nutstore"))
@@ -3725,6 +4089,7 @@ object WebDavUtil {
                 clientBodyComplete = attempt.clientBodyComplete, context = "file-direct",
                 allowSizeOnly = decision.knownMissing, compareLocalFile = if (decision.knownMissing) null else file
             )
+            if (!recovered && retryableUpload(attempt.code, attempt.failure)) retry()
             val normalized = if (recovered) 200 else attempt.code
             if (normalized in 200..299 && !verifiedPut2xxAfterStat(user, pass, baseUrl, targetUrl, relPath, file.length(), "file-direct", requireKnownRemoteSize = true, allowSizeOnly = decision.knownMissing, compareLocalFile = if (decision.knownMissing) null else file)) PUT_SEMANTIC_FAILURE_HTTP_CODE else normalized
         } else {
@@ -3736,16 +4101,17 @@ object WebDavUtil {
                 clientBodyComplete = attempt.clientBodyComplete, context = "file-atomic-part", allowSizeOnly = true
             )
             if (attempt.code !in 200..299 && !putRecovered) {
-                runCatching { deleteCleanup(user, pass, partUrl, "atomic-file-put-failed") }
+                if (retryableUpload(attempt.code, attempt.failure)) retry()
+                runCatching { cleanUploadPart(user, pass, baseUrl, relPath, partRel) }
                 attempt.code
             } else {
                 val putOk = if (putRecovered) true else verifiedPut2xxAfterStat(user, pass, baseUrl, partUrl, partRel, file.length(), "file-atomic-part", requireKnownRemoteSize = true, allowSizeOnly = true)
                 if (!putOk) {
-                    runCatching { deleteCleanup(user, pass, partUrl, "atomic-file-verify-failed") }
+                    runCatching { cleanUploadPart(user, pass, baseUrl, relPath, partRel) }
                     PUT_SEMANTIC_FAILURE_HTTP_CODE
                 } else {
                     val moveCode = move(user, pass, partUrl, buildRelUrl(baseUrl, relPath), overwrite = true, expectedLength = file.length())
-                    if (moveCode !in 200..299) runCatching { deleteCleanup(user, pass, partUrl, "atomic-file-part-after-move-fail") }
+                    if (moveCode !in 200..299) runCatching { cleanUploadPart(user, pass, baseUrl, relPath, partRel) }
                     moveCode
                 }
             }
@@ -3799,22 +4165,55 @@ object WebDavUtil {
             out.append("SUMMARY\ttotal=").append(items.size).append("\tok=0\tfailed=").append(items.size).append("\tparents=").append(seenParents.size).append("\tmode=parent-failed\n")
             return finalCode to out.toString()
         }
-        for (item in items) {
+        val results = arrayOfNulls<String>(items.size)
+        val codes = IntArray(items.size) { 500 }
+        val workers = 3.coerceAtMost(items.size.coerceAtLeast(1))
+        fun upload(idx: Int) {
+            val item = items[idx]
             val file = File(item.localFile)
             if (!file.isFile) {
-                failed++
-                if (finalCode in 200..299) finalCode = 404
-                out.append("FAIL\t").append(item.rel).append('\t').append(item.localFile).append("\t404\tlocal-file-missing\n")
-                continue
+                codes[idx] = 404
+                results[idx] = "FAIL\t${item.rel}\t${item.localFile}\t404\tlocal-file-missing\n"
+                return
             }
-            val code = putFileManagedRel(user, pass, baseUrl, item.rel, item.localFile, mode, "skipParentMkdir")
-            if (code in 200..299) {
+            var retryable = false
+            val code = runCatching { putFileManagedRel(user, pass, baseUrl, item.rel, item.localFile, mode, "skipParentMkdir") { retryable = true } }.getOrElse { HttpCore.extractCode(it) }
+            codes[idx] = code
+            val st = if (code in 200..299) "OK" else if (retryable) "RETRY" else "FAIL"
+            results[idx] = "$st\t${item.rel}\t${item.localFile}\t$code\tmanaged-put\n"
+        }
+        if (workers <= 1) {
+            items.indices.forEach(::upload)
+        } else {
+            val nextIdx = AtomicInteger(0)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
+            try {
+                val latch = java.util.concurrent.CountDownLatch(workers)
+                repeat(workers) {
+                    pool.execute {
+                        try {
+                            while (true) {
+                                val idx = nextIdx.getAndIncrement()
+                                if (idx >= items.size) break
+                                upload(idx)
+                            }
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+                }
+                latch.await()
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+        for (idx in items.indices) {
+            out.append(results[idx] ?: "FAIL\t${items[idx].rel}\t${items[idx].localFile}\t500\tmanaged-put\n")
+            if (codes[idx] in 200..299) {
                 ok++
-                out.append("OK\t").append(item.rel).append('\t').append(item.localFile).append('\t').append(code).append("\tmanaged-put\n")
             } else {
                 failed++
-                if (finalCode in 200..299) finalCode = code
-                out.append("FAIL\t").append(item.rel).append('\t').append(item.localFile).append('\t').append(code).append("\tmanaged-put\n")
+                if (finalCode in 200..299) finalCode = codes[idx]
             }
         }
         out.append("SUMMARY\ttotal=").append(items.size)
@@ -3930,14 +4329,18 @@ object WebDavUtil {
         val message = failure?.message.orEmpty()
         if (message.startsWith("HTTP_REDIRECT_AUTH_")) return false
         val (dstCode, dst) = statDav(user, pass, dstUrl)
-        val sizeOk = dstCode in 200..299 && dst != null && !dst.isDirectory && dst.length == srcBefore.length
+        val sizeOk = dstCode in 200..299 && dst != null && !dst.isDirectory && srcBefore.length >= 0 && dst.length == srcBefore.length
         val recovered = if (!sizeOk) {
             false
         } else if (operation == "MOVE") {
             val (srcAfterCode, srcAfter) = statDav(user, pass, srcUrl)
-            val sourceGone = srcAfterCode == 404 || srcAfter == null && srcAfterCode !in 200..299
+            val sourceGone = srcAfterCode == 404 && srcAfter == null
             infoLog("WEBDAV_MUTATION_VERIFY_SOURCE operation=MOVE sourceHttp=$srcAfterCode sourceGone=${if (sourceGone) 1 else 0}")
-            sourceGone
+            // The old published object can be exactly as long as this attempt. A
+            // failed source lookup is not proof of removal, and a weak or absent
+            // validator cannot identify the staged representation at its new URL.
+            val etag = srcBefore.etag.trim()
+            sourceGone && etag.length > 2 && etag.first() == '"' && etag.last() == '"' && etag == dst?.etag?.trim()
         } else {
             val srcEtag = srcBefore.etag.trim()
             val dstEtag = dst?.etag?.trim().orEmpty()
@@ -3948,7 +4351,7 @@ object WebDavUtil {
     }
 
     private fun move(
-        user: String, pass: String, srcUrl: String, dstUrl: String, overwrite: Boolean = true, expectedLength: Long? = null
+        user: String, pass: String, srcUrl: String, dstUrl: String, overwrite: Boolean = true, expectedLength: Long? = null, verifyAmbiguous: Boolean = true
     ): Int {
         // Managed PUT callers already know the byte count. Reuse it so normal atomic uploads
         // do not pay an extra pre-MOVE PROPFIND; generic moverel still probes the source.
@@ -3965,7 +4368,7 @@ object WebDavUtil {
         var failure: Throwable? = null
         val code = runCatching { http.request("MOVE", srcUrl, user, pass, headers, followRedirects = true, canReplayBody = true, retryOnConnectionFailure = { false }) }.getOrElse { failure = it; HttpCore.extractCode(it) }
         val decision = policyFor(DavOperation.MOVE, code)
-        val recovered = !decision.ok && mutationVerifiedAfterAmbiguous(user, pass, srcBefore, srcUrl, dstUrl, "MOVE", code, failure)
+        val recovered = verifyAmbiguous && !decision.ok && mutationVerifiedAfterAmbiguous(user, pass, srcBefore, srcUrl, dstUrl, "MOVE", code, failure)
         if (decision.ok || recovered) {
             invalidateListCache()
             invalidateDirectoryCache()
@@ -4128,6 +4531,7 @@ object WebDavUtil {
         val lastModified: String = "",
         val displayName: String = "",
         val status: Int = 200,
+        val representationDigest: String = "",
     )
 
 

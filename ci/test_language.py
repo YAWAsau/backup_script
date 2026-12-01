@@ -29,16 +29,16 @@ def extract(name: str) -> str:
 
 
 FUNCTIONS = "\n".join(extract(name) for name in (
-    "ts", "ts_inplace", "_speedbackup_translate_file_once", "_sb_update_translate_target_confs",
+    "ts", "ts_inplace", "_speedbackup_translate_file_once",
 ))
 FIXTURE = r'''
-_dex_raw() {
-    [ "$1" = com.xayah.dex.CCUtil ] || return 90
+_speedscan_cmd() {
+    [ "$1" = opencc ] || return 90
     printf '%s\n' "$2" >> "$TMPDIR/converter.calls"
     [ "${CONVERTER_FAIL:-0}" = 1 ] && return 1
     case $2 in
     t2s) sed 's/資料夾/文件夹/g; s/檔案/文件/g; s/密碼/密码/g' ;;
-    s2t) sed 's/文件夹/資料夾/g; s/文件/檔案/g; s/密码/密碼/g' ;;
+    s2t|s2t-script) sed 's/文件夹/資料夾/g; s/文件/檔案/g; s/密码/密碼/g' ;;
     *) return 91 ;;
     esac
 }
@@ -48,7 +48,6 @@ _conf_sanitize_legacy_comment_noise() {
     return 1
 }
 _sb_file_has_exact_line() { grep -Fxq -- "$1" "$2"; }
-_sb_update_report_line() { printf '%s\n' "$2" >> "$1"; }
 '''
 
 
@@ -106,17 +105,6 @@ class LanguageTests(unittest.TestCase):
         ))
         self.assert_config_unchanged(self.config)
         self.assertEqual((self.root / "done.list").read_text(encoding="utf-8"), f"{self.config}\n")
-
-    def test_update_conf_translation_preserves_values(self) -> None:
-        restore = self.root / "restore_settings.conf"
-        restore.write_text(CONFIG, encoding="utf-8")
-        restore.chmod(0o600)
-        self.assert_success(self.run_shell(
-            '_sb_update_translate_target_confs "$TMPDIR" "$TMPDIR/report.txt"',
-        ))
-        self.assert_config_unchanged(self.config)
-        self.assert_config_unchanged(restore)
-        self.assertIn("preserved conf files: 2", (self.root / "report.txt").read_text(encoding="utf-8"))
 
     def test_non_configuration_file_is_converted(self) -> None:
         target = self.root / "測試 script.sh"

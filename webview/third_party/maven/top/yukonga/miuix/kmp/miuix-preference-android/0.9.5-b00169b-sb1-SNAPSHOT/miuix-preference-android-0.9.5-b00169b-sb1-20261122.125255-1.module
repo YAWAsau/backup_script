@@ -1,0 +1,130 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../miuix-preference/0.9.5-b00169b-sb1-SNAPSHOT/miuix-preference-0.9.5-b00169b-sb1-SNAPSHOT.module",
+    "group": "top.yukonga.miuix.kmp",
+    "module": "miuix-preference",
+    "version": "0.9.5-b00169b-sb1-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui",
+          "version": {
+            "requires": "0.9.5-b00169b-sb1-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0-rc01"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-preference.aar",
+          "url": "miuix-preference-android-0.9.5-b00169b-sb1-SNAPSHOT.aar",
+          "size": 255078,
+          "sha512": "78fb8448b433296f970572ebf3b9bdaa2c778ddb1ef75c38fec37c952a033913df170a1b480f4764e0710c0cfe35291f5657c6e3fe14778b89b43628e40718fc",
+          "sha256": "25bac94b51b78617a129965dcf4719b5f0dae586123300db44b364045c492871",
+          "sha1": "a8e703b5b2d7cbcec2f1f4e72228165245e1ed73",
+          "md5": "e83b68c911640c21e106389130954c88"
+        }
+      ]
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui",
+          "version": {
+            "requires": "0.9.5-b00169b-sb1-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0-rc01"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-preference.aar",
+          "url": "miuix-preference-android-0.9.5-b00169b-sb1-SNAPSHOT.aar",
+          "size": 255078,
+          "sha512": "78fb8448b433296f970572ebf3b9bdaa2c778ddb1ef75c38fec37c952a033913df170a1b480f4764e0710c0cfe35291f5657c6e3fe14778b89b43628e40718fc",
+          "sha256": "25bac94b51b78617a129965dcf4719b5f0dae586123300db44b364045c492871",
+          "sha1": "a8e703b5b2d7cbcec2f1f4e72228165245e1ed73",
+          "md5": "e83b68c911640c21e106389130954c88"
+        }
+      ]
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "files": [
+        {
+          "name": "miuix-preference-android-0.9.5-b00169b-sb1-SNAPSHOT-sources.jar",
+          "url": "miuix-preference-android-0.9.5-b00169b-sb1-SNAPSHOT-sources.jar",
+          "size": 36690,
+          "sha512": "200d76488ec2a204765c8fcce2919c5b4fba9c49aeade38db8bdc1f80acda77e09fdc579fc1b49a2e0a6848e8239ceb6a429373c54ee03478215c502ee90f4a8",
+          "sha256": "f34aeb15bacb4e67faa811fb1b49fa15360851e2e572bb9182cf306be0cec0da",
+          "sha1": "26a6a41d2ffaaa25b3bfeba8e5e7ff78c451af01",
+          "md5": "53a18702731686a387a7ae372da00e93"
+        }
+      ]
+    }
+  ]
+}

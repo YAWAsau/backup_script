@@ -4,13 +4,9 @@
 
 ## 日誌與 debug
 
-日常請在 App 的「執行日誌」查看工作狀態，可跟隨最新或翻頁回看；不需要開啟終端追蹤輸出。背景同時會在 `log/` 保存相容日誌，例如：
+日常請在 App 的「執行日誌」查看工作狀態及回看歷史，不需要開啟終端追蹤輸出。本地備份／恢復入口旁不再建立 `log/` 或相容鏡像；既有舊日誌保留供使用者自行處理。
 
-```text
-log/log_2026-07-25_21-40.txt
-```
-
-同時，完整診斷資料會打包到 speed_debug：
+完整診斷資料集中打包到：
 
 ```text
 /data/.speedbackup/debug/speed_debug_session_<工作階段識別碼>.tar
@@ -47,7 +43,7 @@ stderr 為 0KB 只代表該輸出檔沒有記錄，不代表所有檢查通過�
 <details>
 <summary><b>Q1：批量備份 / 恢復大量提示失敗？</b></summary>
 
-請先查看當輪 speed_debug 的第一個失敗原因及自檢摘要。若提示工具 SHA-256 或能力不符，先結束正在執行的工作，再使用同一完整發行包修復工具；不要在備份途中刪除 `/data/.speedbackup/tools/`。仍失敗時請提交 debug 包。
+請先查看當輪 speed_debug 的第一個失敗原因及自檢摘要。若提示工具 SHA-256 或能力不符，先結束正在執行的工作，再重新開啟或覆蓋安裝最新 SpeedBackup APK 讓內嵌工具重新展開；不要在備份途中刪除 `/data/.speedbackup/tools/`。仍失敗時請提交 debug 包。
 </details>
 
 <details>
@@ -59,7 +55,7 @@ stderr 為 0KB 只代表該輸出檔沒有記錄，不代表所有檢查通過�
 <details>
 <summary><b>Q3：為什麼部分應用備份很久？</b></summary>
 
-可能是 user data、user_de、OBB 或外部 data 很大，也可能包含儲存、傳輸或守護收尾等待。確認不需要這些外部資料後，才在 App「備份設定」關閉「備份obb數據」（`Backup_obb_data=0`） 跳過外部 OBB / data 類大型資料。
+可能是 user data、user_de、OBB 或外部 data 很大，也可能包含儲存、傳輸或守護收尾等待。確認不需要該應用的資料時，可在「備份應用」清單將該應用改勾選「僅 APK」，只備份安裝包。
 </details>
 
 <details>
@@ -144,7 +140,7 @@ stderr 為 0KB 只代表該輸出檔沒有記錄，不代表所有檢查通過�
 <details>
 <summary><b>Q14：為什麼 log 裡有些 stderr 是 0KB？</b></summary>
 
-`stderr.log`、`root_daemon_stderr.log`、`webdav_daemon_stderr.log` 為 0KB 通常是正常現象，代表沒有錯誤輸出。主流程請看 `main.log` 或 `log/log_yyyy-mm-dd_hh-mm.txt`。
+`stderr.log`、`root_daemon_stderr.log`、`webdav_daemon_stderr.log` 為 0KB 通常是正常現象，代表沒有錯誤輸出。主流程請看診斷包內的 `main.log` 或 App「執行日誌」。
 </details>
 
 ## 目前核驗範圍

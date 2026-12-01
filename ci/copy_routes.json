@@ -83,14 +83,6 @@
     },
     {
       "file": "tools/tools.sh",
-      "context": "_speedbackup_install_tool_copy_startup",
-      "line": "cp -f \"$_src\" \"$_tmp\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || { rm -f \"$_tmp\" 2>/dev/null; return 1; }",
-      "count": 1,
-      "category": "retained-existing",
-      "reason": "Existing v925 retained copy in _speedbackup_install_tool_copy_startup; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
-    },
-    {
-      "file": "tools/tools.sh",
       "context": "upload_summary",
       "line": "if mkdir -p \"${_saved%/*}\" && cp -f \"$_metadata_file\" \"$_saved\"; then",
       "count": 1,
@@ -148,7 +140,7 @@
     {
       "file": "tools/tools.sh",
       "context": "_appdetails_bundle_audit_guard",
-      "line": "cp -f \"$_taint_file\" \"${SPEED_DEBUG_RUN_DIR:-/data/.speedbackup/debug}/appdetails_bundle_seedless_taint.flag\" 2>/dev/null || true",
+      "line": "cp -f \"$_taint_file\" \"${SPEED_DEBUG_RUN_DIR:-${SPEEDBACKUP_FILES}/.speedbackup/debug}/appdetails_bundle_seedless_taint.flag\" 2>/dev/null || true",
       "count": 1,
       "category": "private-copy",
       "reason": "Runtime working/debug copy in _appdetails_bundle_audit_guard; retain cp semantics. If its destination is moved to public shared storage, review and use generated-file publication where applicable."
@@ -312,46 +304,6 @@
       "count": 1,
       "category": "retained-existing",
       "reason": "Existing v925 retained copy in _maps_timeline_defer; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_update_backup_target_for_rollback",
-      "line": "[[ -d $_target/tools ]] && { cp -Rp \"$_target/tools\" \"$_rb/tools\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || return 1; }",
-      "count": 1,
-      "category": "preserve-metadata",
-      "reason": "Metadata-preserving or recursive copy in _sb_update_backup_target_for_rollback; byte publication is not a drop-in replacement for cp -p/-R."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_update_backup_target_for_rollback",
-      "line": "cp -p \"$_target/$_rel\" \"$_rb/files/$_rel\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || exit 1",
-      "count": 1,
-      "category": "preserve-metadata",
-      "reason": "Metadata-preserving or recursive copy in _sb_update_backup_target_for_rollback; byte publication is not a drop-in replacement for cp -p/-R."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_update_copy_one_file_fuse_safe",
-      "line": "if cp -f \"$_src\" \"$_tmp\" && cmp -s \"$_src\" \"$_tmp\" && chmod 0755 \"$_tmp\" && mv -f \"$_tmp\" \"$_dst\"; then return 0; fi",
-      "count": 1,
-      "category": "retained-existing",
-      "reason": "Existing v925 retained copy in _sb_update_copy_one_file_fuse_safe; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_update_copy_artifacts_to_debug",
-      "line": "[[ -f $_report ]] && cp -f \"$_report\" \"$_dst/update_report.log\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || true",
-      "count": 1,
-      "category": "retained-existing",
-      "reason": "Existing v925 retained copy in _sb_update_copy_artifacts_to_debug; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_update_copy_artifacts_to_debug",
-      "line": "[[ -f $_state ]] && cp -f \"$_state\" \"$_dst/update_state.json\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || true",
-      "count": 1,
-      "category": "retained-existing",
-      "reason": "Existing v925 retained copy in _sb_update_copy_artifacts_to_debug; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
     },
     {
       "file": "tools/tools.sh",
@@ -724,7 +676,7 @@
     {
       "file": "tools/tools.sh",
       "context": "_remote_orphan_cleanup_stream",
-      "line": "cp -f \"$_bundle_root/.speedbackup_appdetails_bundle_seedless_taint\" \"${SPEED_DEBUG_RUN_DIR:-/data/.speedbackup/debug}/appdetails_bundle_seedless_taint.flag\" 2>/dev/null || true",
+      "line": "cp -f \"$_bundle_root/.speedbackup_appdetails_bundle_seedless_taint\" \"${SPEED_DEBUG_RUN_DIR:-${SPEEDBACKUP_FILES}/.speedbackup/debug}/appdetails_bundle_seedless_taint.flag\" 2>/dev/null || true",
       "count": 1,
       "category": "private-copy",
       "reason": "Runtime working/debug copy in _remote_orphan_cleanup_stream; retain cp semantics. If its destination is moved to public shared storage, review and use generated-file publication where applicable."
@@ -732,7 +684,7 @@
     {
       "file": "tools/tools.sh",
       "context": "_remote_orphan_cleanup_stream",
-      "line": "[[ -f \"$_bundle_root/.speedbackup_appdetails_bundle_ignored_remote_payload_apps.lst\" ]] && cp -f \"$_bundle_root/.speedbackup_appdetails_bundle_ignored_remote_payload_apps.lst\" \"${SPEED_DEBUG_RUN_DIR:-/data/.speedbackup/debug}/appdetails_ignored_remote_payload_apps.lst\" 2>/dev/null || true",
+      "line": "[[ -f \"$_bundle_root/.speedbackup_appdetails_bundle_ignored_remote_payload_apps.lst\" ]] && cp -f \"$_bundle_root/.speedbackup_appdetails_bundle_ignored_remote_payload_apps.lst\" \"${SPEED_DEBUG_RUN_DIR:-${SPEEDBACKUP_FILES}/.speedbackup/debug}/appdetails_ignored_remote_payload_apps.lst\" 2>/dev/null || true",
       "count": 1,
       "category": "private-copy",
       "reason": "Runtime working/debug copy in _remote_orphan_cleanup_stream; retain cp semantics. If its destination is moved to public shared storage, review and use generated-file publication where applicable."
@@ -1091,14 +1043,6 @@
     },
     {
       "file": "tools/tools.sh",
-      "context": "wifi",
-      "line": "if [[ $_wifi_result = 0 && ! -d $Backup/tools ]]; then cp -r \"$tools_path\" \"$Backup/tools\" || _wifi_result=1; fi",
-      "count": 1,
-      "category": "retained-existing",
-      "reason": "Existing v925 retained copy in wifi; this inventory freezes the migration baseline. Destination changes require renewed FUSE and failure-semantics review."
-    },
-    {
-      "file": "tools/tools.sh",
       "context": "_backup_guard_abort_if_invalid",
       "line": "cp -f \"${SPEEDBACKUP_RUN_TMPDIR:-$TMPDIR}/.cgroup_freezer_tainted\" \"$SPEED_DEBUG_RUN_DIR/freezer_first_failure.txt\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || true",
       "count": 1,
@@ -1120,30 +1064,6 @@
       "count": 1,
       "category": "private-copy",
       "reason": "Snapshot only selected application metadata into the per-operation reset private TMPDIR/.nonstream_metadata_saved tree before upload can remove local files. The snapshot is a private input to the later audited bundle merge, not a public generated-file replacement; cp preserves the original JSON bytes."
-    },
-    {
-      "file": "start.sh",
-      "context": "_sb_abs_dir",
-      "line": "(umask 077; cp \"$_sb_console_from\" \"$_sb_console_to.$$.part\") || exit 1",
-      "count": 1,
-      "category": "fresh-stage",
-      "reason": "Stage checksum-verified native executable and Dex in the private executable directory, then atomically rename without truncating a live executable. Bootstrap is embedded in existing entry wrappers."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "<top-level>",
-      "line": "(umask 077; cp \"$_sb_console_from\" \"$_sb_console_to.$$.part\") || exit 1",
-      "count": 1,
-      "category": "fresh-stage",
-      "reason": "Stage checksum-verified native executable and Dex in the private executable directory, then atomically rename without truncating a live executable. Bootstrap is embedded in existing entry wrappers."
-    },
-    {
-      "file": "tools/tools.sh",
-      "context": "_sb_abs_dir",
-      "line": "(umask 077; cp \"$_sb_console_from\" \"$_sb_console_to.$$.part\") || exit 1",
-      "count": 1,
-      "category": "fresh-stage",
-      "reason": "Stage checksum-verified native executable and Dex in the private executable directory, then atomically rename without truncating a live executable. Bootstrap is embedded in existing entry wrappers."
     },
     {
       "file": "tools/tools.sh",

@@ -582,7 +582,11 @@ public class HiddenApiUtil {
         }
         if ("restorePackageVisible".equals(command)) {
             try { return restorePackageVisible(cmdArgs); }
-            catch (Throwable e) { return new DaemonRunResult(125,"RESTORE_PACKAGE_MAPS_UNSAFE retry=false\n"); }
+            catch (Throwable e) {
+                return new DaemonRunResult(125, "RESTORE_PACKAGE_MAPS_UNSAFE retry=false exception="
+                        + sanitizeMachineValue(e.getClass().getName()) + " reason="
+                        + sanitizeMachineValue(e.getMessage()) + "\n");
+            }
         }
         if ("packageVisibleAfterInstall".equals(command)) {
             return packageVisibleAfterInstallDaemonCommand(cmdArgs);
@@ -646,6 +650,10 @@ public class HiddenApiUtil {
             String result = BackupGuardRelease.release(cmdArgs);
             return new DaemonRunResult(OperationResult.exitCode(result, "backup-guard-release"), result);
         }
+        if ("developerVerificationStatus".equals(command)) {
+            return new DaemonRunResult(0, InstallVerification.status(parseIntArg(cmdArgs, 1, -1)) + "\n");
+        }
+
         if ("installAutoRestoreBegin".equals(command) || "installAutoRestoreEnd".equals(command)) {
             String result=InstallAutoRestoreGuard.daemon(cmdArgs);
             return new DaemonRunResult(OperationResult.exitCode(result,"install-auto-restore"),result);
@@ -919,10 +927,16 @@ public class HiddenApiUtil {
     private static void internalFileOperation(String[] args) {
         try {
             if ("restoreInternalClear".equals(args[0]) || "restoreInternalClearQuiet".equals(args[0])) {
-                if (args.length != 5) throw new IllegalArgumentException("restoreInternalClear USER PACKAGE KIND TARGET");
+                boolean conditional="restoreInternalClearQuiet".equals(args[0]) && args.length==6 && "if-gone".equals(args[5]);
+                if (args.length != 5 && !conditional) throw new IllegalArgumentException("restoreInternalClear USER PACKAGE KIND TARGET");
                 String[] policy=appRestorePolicy(new String[]{"getAppRestorePolicy",args[1],args[2],args[3]});
                 String target="/data/"+args[3]+"/"+Integer.parseInt(args[1])+"/"+args[2];
                 if (!target.equals(args[4])) throw new IllegalArgumentException("internal target mismatch");
+                if (conditional) {
+                    boolean cleared=NativeFileClient.run("internal-tree-clear-if-gone",target,policy[0],args[3],args[2]);
+                    DaemonOutput.current().println(cleared ? "INTERNAL_CLEAR_COMPLETE" : "INTERNAL_CLEAR_GUARD_REQUIRED");
+                    return;
+                }
                 NativeFileClient.run("restoreInternalClearQuiet".equals(args[0]) ? "internal-tree-clear-quiet" : "internal-tree-clear",target,policy[0],args[3],args[2]);
             } else {
                 if (args.length != 6) throw new IllegalArgumentException("restoreInternalPermissions USER PACKAGE UID OLD_UID TARGET");
@@ -3381,6 +3395,19 @@ public class HiddenApiUtil {
                 return new DaemonRunResult(2,
                         "DISPLAY_POWER_MODE ok=false reason=bad_mode mode=" + mode
                                 + " viaRootDaemon=" + viaRootDaemon + "\n");
+            }
+            // klimt can acknowledge a compositor ON request while the panel stays dark.
+            if ("klimt".equals(Build.DEVICE) && Build.VERSION.SDK_INT >= 35) {
+                try {
+                    Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
+                    Object manager = global.getMethod("getInstance").invoke(null);
+                    boolean ok = Boolean.TRUE.equals(global.getMethod("requestDisplayPower", int.class, boolean.class)
+                        .invoke(manager, 0, mode == 2));
+                    return new DaemonRunResult(ok ? 0 : 1, "DISPLAY_POWER_MODE ok=" + ok
+                        + " mode=" + mode + " via=DisplayManagerGlobal\n");
+                } catch (NoSuchMethodException | ClassNotFoundException unavailable) {
+                    // A different system build may only implement the compositor API.
+                }
             }
             long[] physicalDisplayIds;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

@@ -15,14 +15,61 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     private IBinder endpoint;
     private IBinder.DeathRecipient death;
     private volatile boolean closing;
-    private boolean linked,sessionReady,cancelOnPause,activityResumed,presentationFailed;
+    private boolean linked,sessionReady,modelReady,activityResumed,presentationFailed;
     private String origin,navigationId,navigationTarget;
-    private String shortcutId;
     private android.widget.FrameLayout frame;
     private android.widget.TextView transition;
     private NativeChrome nativeChrome;
     private NativeSession controller;
+    private NativeBackHistory backHistory;
+    private String documentAddress;
+    String currentDocumentAddress(){return closing ? null : documentAddress;}
     private long documentGeneration;
+    private long renderedGeneration;
+    private boolean desktopOrigin;
+    private static java.lang.ref.WeakReference<MainActivity> desktopWindow=new java.lang.ref.WeakReference<>(null);
+    static final class WarmTask {
+        private final MainActivity activity;
+        private final IBinder root;
+        private final long generation;
+        private WarmTask(MainActivity activity){this.activity=activity;root=activity.session;generation=activity.documentGeneration;}
+        boolean matches(MainActivity host){return host==activity&&host.session==root&&host.documentGeneration==generation&&host.warmReady();}
+        boolean sameContext(LauncherActivity launcher){
+            return activity.getApplicationInfo().uid==launcher.getApplicationInfo().uid
+                    &&activity.getWindowManager().getDefaultDisplay().getDisplayId()==launcher.getWindowManager().getDefaultDisplay().getDisplayId();
+        }
+        boolean move(LauncherActivity launcher){
+            if(!matches(activity)||!sameContext(launcher))return false;
+            android.app.ActivityManager manager=launcher.getSystemService(android.app.ActivityManager.class);
+            if(manager==null)return false;
+            try{
+                for(android.app.ActivityManager.AppTask task:manager.getAppTasks()){
+                    android.app.ActivityManager.RecentTaskInfo info=task.getTaskInfo();
+                    int id=Build.VERSION.SDK_INT>=29?info.taskId:info.id;
+                    if(id!=activity.getTaskId()||!activity.getComponentName().equals(info.topActivity)
+                            ||(Build.VERSION.SDK_INT>=29&&!info.isRunning))continue;
+                    task.moveToFront();
+                    return true;
+                }
+            }catch(RuntimeException removed){/* The live task may disappear after enumeration. */}
+            return false;
+        }
+    }
+    static WarmTask desktopTask(){
+        MainActivity host=desktopWindow.get();
+        return host!=null&&host.warmReady()?new WarmTask(host):null;
+    }
+    private boolean warmReady(){
+        return desktopOrigin&&!closing&&!isFinishing()&&!isDestroyed()&&!isChangingConfigurations()
+                &&!isInMultiWindowMode()&&!isInPictureInPictureMode()&&linked&&sessionReady&&modelReady
+                &&session!=null&&session.isBinderAlive()&&!resumePending&&permissionLaunch==null&&navigationId==null
+                &&!presentationFailed&&renderedGeneration==documentGeneration&&controller!=null&&lastModel!=null
+                &&lastModel.optLong("handoffDeadline")==0&&!lastModel.optBoolean("returningToMenu");
+    }
+    private void renderedDesktopWindow(long generation){
+        renderedGeneration=generation;
+        if(desktopOrigin)desktopWindow=new java.lang.ref.WeakReference<>(this);
+    }
     private long modelTicket;
     private long appliedModelTicket;
     private long lastSlowModelDiagnostic;
@@ -32,7 +79,6 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     private final java.util.concurrent.atomic.AtomicReference<Runnable> pendingModel=new java.util.concurrent.atomic.AtomicReference<>();
     private final java.util.concurrent.atomic.AtomicBoolean modelWorking=new java.util.concurrent.atomic.AtomicBoolean();
     private JSONObject lastModel;
-    private final Runnable pinWhenStable=()->{if(!closing&&activityResumed&&hasWindowFocus()&&navigationId==null&&controller!=null&&!controller.getFinished()&&lastModel!=null&&(lastModel.optBoolean("tabs")||lastModel.optBoolean("shortcutReady"))){if(!EntryShortcuts.pinPending(this)&&lastModel.optBoolean("tabs"))EntryShortcuts.pin(this,shortcutId,true);}};
     private int safeLeft,safeTop,safeRight,safeBottom;
     private void updateLanguage(String language){
         if(language==null)return;
@@ -43,6 +89,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     private void loadDocument(String address){
         presentationFailed=false;
         final long generation=++documentGeneration;
+        documentAddress=address;
         if(controller!=null)controller.close();
         pendingModel.set(null);lastModel=null;
         if(!nativeChrome.hasContent()){transition.setText(NativeLanguage.text(this,"正在開啟…"));transition.setVisibility(View.VISIBLE);}
@@ -50,11 +97,20 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
             public void model(JSONObject value){main.post(()->{if(!closing&&generation==documentGeneration){lastModel=value;prepareModel(value,generation);}});}
             public void link(String url){main.post(()->{if(!closing&&generation==documentGeneration)try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){showError("無法開啟連結");}});}
             public void terminal(String message){main.post(()->{if(!closing&&generation==documentGeneration){showError(message);if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;navigationTarget=null;}}});}
+            public void diagnostic(String event){main.post(()->{if(!closing&&generation==documentGeneration)notifyDiagnostic(event);});}
+            public void background(){main.post(()->{if(!closing && generation==documentGeneration)moveTaskToBack(true);});}
+            public void openMainMenu(){main.post(()->{
+                if(closing||generation!=documentGeneration)return;
+                Intent entry=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClass(MainActivity.this,LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try{startActivity(entry);close("finished-return-to-menu");}
+                catch(RuntimeException failure){showError("無法開啟主選單");}
+            });}
             public void exit(){main.post(()->{if(generation==documentGeneration)close("document-exit");});}
         });
         controller=next;next.start();next.lifecycle(activityResumed);
     }
-    private void showError(String message){presentationFailed=true;transition.setText(NativeLanguage.text(this,message+"\n請保留日誌供檢查；返回可關閉畫面。"));transition.setVisibility(View.VISIBLE);android.util.Log.w("SpeedBackupNative","native presentation failed");}
+    private void showError(String message){presentationFailed=true;notifySession(8);transition.setText(NativeLanguage.text(this,message+"\n請保留日誌供檢查；返回可關閉畫面。"));transition.setVisibility(View.VISIBLE);android.util.Log.w("SpeedBackupNative","native presentation failed");}
     private void prepareModel(JSONObject source,long generation){
         updateLanguage(source.optString("uiLanguage",NativeLanguage.get()));
         final android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();metrics.setTo(getResources().getDisplayMetrics());
@@ -62,6 +118,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         // validate against display width now; the actual layout will reprepare later.
         final int width=Math.max(1,(frame.getWidth()>0?frame.getWidth():metrics.widthPixels)-safeLeft-safeRight);
         final long ticket=++modelTicket;
+        final NativeBackHistory history=backHistory;final String address=documentAddress;
         final long requestedAt=android.os.SystemClock.uptimeMillis();
         final String layoutKey=generation+":"+width+":"+metrics.density+":"+metrics.scaledDensity+":"+safeTop+":"+safeBottom+":"+safeLeft+":"+safeRight+":"+source.optDouble("scale",1)+":"+source.optString("sectionRoute")+":"+source.optString("epoch");
         modelLayoutKey=layoutKey;
@@ -71,8 +128,9 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
                 JSONObject value=NativeModelSnapshot.layoutCopy(source);value.put("safeTop",top/metrics.density).put("safeBottom",bottom/metrics.density).put("safeLeft",left/metrics.density).put("safeRight",right/metrics.density).put("bottom",20+bottom/metrics.density);
                 final long prepareAt=android.os.SystemClock.uptimeMillis();
                 NativeChrome.Prepared prepared=NativeChrome.prepare(value,width,metrics.density,14f*(float)value.optDouble("scale",1)*metrics.scaledDensity,logCache);
+                final NativeChrome.Prepared parent=history.parent(address,prepared);
                 final long preparedAt=android.os.SystemClock.uptimeMillis();
-                main.post(()->{if(!closing&&generation==documentGeneration&&ticket>appliedModelTicket&&layoutKey.equals(modelLayoutKey)){appliedModelTicket=ticket;nativeChrome.applyPrepared(prepared);long now=android.os.SystemClock.uptimeMillis();if(now-requestedAt>250&&now-lastSlowModelDiagnostic>10000&&controller!=null){lastSlowModelDiagnostic=now;controller.diagnostic("native-model-slow:queue:"+(prepareAt-requestedAt)+":prepare:"+(preparedAt-prepareAt)+":apply:"+(now-preparedAt));}if((source.optBoolean("tabs")&&source.has("menu"))||source.optBoolean("shortcutReady")){main.removeCallbacks(pinWhenStable);main.postDelayed(pinWhenStable,1500);}applyBars(prepared.getData().optBoolean("fontAdaptive") ? (((int)prepared.getData().optLong("foreground",0xffffffffL)&0xffffff)==0?Color.WHITE:Color.BLACK) : (int)prepared.getData().optLong("background",0xff000000L));presentationFailed=false;transition.setVisibility(View.GONE);if(navigationId!=null){notifyNavigation(navigationId,1);navigationId=null;navigationTarget=null;}}});
+                main.post(()->{if(!closing&&generation==documentGeneration&&ticket>appliedModelTicket&&layoutKey.equals(modelLayoutKey)){appliedModelTicket=ticket;nativeChrome.applyPrepared(prepared,parent);long now=android.os.SystemClock.uptimeMillis();if(now-requestedAt>250&&now-lastSlowModelDiagnostic>10000&&controller!=null){lastSlowModelDiagnostic=now;controller.diagnostic("native-model-slow:queue:"+(prepareAt-requestedAt)+":prepare:"+(preparedAt-prepareAt)+":apply:"+(now-preparedAt));}applyBars(prepared.getData().optBoolean("fontAdaptive") ? (((int)prepared.getData().optLong("foreground",0xffffffffL)&0xffffff)==0?Color.WHITE:Color.BLACK) : (int)prepared.getData().optLong("background",0xff000000L));presentationFailed=false;transition.setVisibility(View.GONE);notifySession(7);renderedDesktopWindow(generation);if(navigationId!=null){notifyNavigation(navigationId,1);navigationId=null;navigationTarget=null;}}});
             }catch(Exception e){main.post(()->{if(!closing&&generation==documentGeneration){showError("介面資料驗證失敗："+e.getClass().getSimpleName());if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;navigationTarget=null;}}});}
         });
         drainModels();
@@ -132,6 +190,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
             return;
         }
 
+        backHistory=new NativeBackHistory(this);
         if(nativeChrome!=null)nativeChrome.resetNavigationHistory();
         if(navigationId!=null){notifyNavigation(navigationId,2);navigationId=null;navigationTarget=null;}
         IBinder.DeathRecipient nextDeath=()->main.post(()->{if(session==next)close("session-binder-died");});
@@ -142,17 +201,21 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
             try{replaced.writeInterfaceToken(PROTOCOL);session.transact(4,replaced,null,IBinder.FLAG_ONEWAY);}catch(RemoteException ignored){}finally{replaced.recycle();}
         }
         try{if(session!=null&&linked)session.unlinkToDeath(death,0);}catch(Exception ignored){}
-        cancelOnPause=intent.getBooleanExtra("cancelOnPause",false);
         updateLanguage(intent.getStringExtra("uiLanguage"));
         String consoleUrl=intent.getStringExtra("consoleUrl");
         if(WorkGuardService.valid(consoleUrl)){
             HostLifeline.connect(intent.getStringExtra("guardSocket"));
-            try{startForegroundService(new Intent(this,WorkGuardService.class).putExtra("uiLanguage",NativeLanguage.get()).putExtra(WorkGuardService.KEY,consoleUrl).putExtra("guardSocket",intent.getStringExtra("guardSocket")));}
+            try{
+                Intent guard=new Intent(this,WorkGuardService.class).putExtra("uiLanguage",NativeLanguage.get()).putExtra(WorkGuardService.KEY,consoleUrl).putExtra("guardSocket",intent.getStringExtra("guardSocket"));
+                android.app.PendingIntent tap=intent.getParcelableExtra("workResumeTap");
+                if(tap!=null)guard.putExtra("workResumeTap",tap);
+                startForegroundService(guard);
+            }
             catch(RuntimeException unavailable){android.util.Log.w("SpeedBackupGuard","Foreground protection unavailable: "+unavailable.getClass().getSimpleName());}
 
         }
-        shortcutId=EntryShortcuts.remember(this,intent);
-        session=next;death=nextDeath;linked=true;sessionReady=false;navigationTarget=null;navigationId=null;origin="unix://"+uri.getHost();
+        desktopOrigin=WorkGuardService.valid(consoleUrl)&&intent.getBooleanExtra("desktopOrigin",false);
+        session=next;death=nextDeath;linked=true;sessionReady=false;modelReady=false;navigationTarget=null;navigationId=null;origin="unix://"+uri.getHost();
         endpoint=new Binder(){
             @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws RemoteException {
                 if(Binder.getCallingUid()!=0)return false;
@@ -256,23 +319,28 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         catch(RemoteException e){close();}finally{p.recycle();}
     }
     @Override public void onWindowFocusChanged(boolean focused){
-        super.onWindowFocusChanged(focused);if(focused){launchResume();main.removeCallbacks(pinWhenStable);main.postDelayed(pinWhenStable,1500);}if(focused&&session!=null&&endpoint!=null&&!closing)notifySession(1);
+        super.onWindowFocusChanged(focused);if(focused){launchResume();if(activityResumed)LauncherActivity.desktopFocused(this);}if(focused&&session!=null&&endpoint!=null&&!closing)notifySession(1);
+    }
+    private void notifyDiagnostic(String event) {
+        if(session==null)return;
+        Parcel p=Parcel.obtain();
+        try{p.writeInterfaceToken(PROTOCOL);p.writeString(event.length()>1024?event.substring(0,1024):event);session.transact(9,p,null,IBinder.FLAG_ONEWAY);}
+        catch(RemoteException unavailable){android.util.Log.w("SpeedBackupNative","Binder diagnostic unavailable");}finally{p.recycle();}
     }
     private void notifySession(int code) {
-        if(session==null||(code==1&&sessionReady))return;
+        if(session==null||(code==1&&sessionReady)||(code==7&&modelReady))return;
         Parcel p=Parcel.obtain();
-        try {p.writeInterfaceToken(PROTOCOL);if(code==1)p.writeStrongBinder(endpoint);session.transact(code,p,null,IBinder.FLAG_ONEWAY);if(code==1)sessionReady=true;}
+        try {p.writeInterfaceToken(PROTOCOL);if(code==1)p.writeStrongBinder(endpoint);session.transact(code,p,null,IBinder.FLAG_ONEWAY);if(code==1)sessionReady=true;if(code==7)modelReady=true;}
         catch(RemoteException e){close();}finally{p.recycle();}
     }
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        EntryShortcuts.refreshPinned(this);
         updateLanguage(getIntent().getStringExtra("uiLanguage")!=null?getIntent().getStringExtra("uiLanguage"):getPreferences(0).getString("uiLanguage","zh-Hant"));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         frame=new android.widget.FrameLayout(this);
-        nativeChrome=new NativeChrome(this,(id,epoch)->{if("native:refresh".equals(id)){if(controller!=null)controller.refresh();return;}if("native:create-shortcut".equals(id)){if(!EntryShortcuts.pinPending(this,false))EntryShortcuts.pin(this,shortcutId,false);return;}if(controller!=null)controller.dispatch(id,epoch);});
+        nativeChrome=new NativeChrome(this,(id,epoch)->{if("native:refresh".equals(id)){if(controller!=null)controller.refresh();return;}if(controller!=null)controller.dispatch(id,epoch);});
         frame.addView(nativeChrome.getView(),new android.widget.FrameLayout.LayoutParams(-1,-1));
         transition=new android.widget.TextView(this);transition.setText(NativeLanguage.text(this,"正在開啟…"));transition.setGravity(Gravity.CENTER);transition.setTextSize(18);transition.setPadding(24,24,24,24);transition.setClickable(true);
         boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -294,8 +362,8 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);frame.requestApplyInsets();if(controller!=null)controller.refresh();}
     private void back(){if(closing)return;if(controller==null||presentationFailed){close("back-unavailable");return;}controller.dispatch("back",controller.getEpoch());}
-    @Override protected void onResume(){super.onResume();activityResumed=true;AppRootAuthorization.resume(this);main.post(this::finishPermissionSetup);main.postDelayed(pinWhenStable,1800);if(controller!=null)controller.lifecycle(true);}
-    @Override protected void onPause(){activityResumed=false;if(controller!=null)controller.lifecycle(false);super.onPause();if(cancelOnPause&&!closing)close("pause-policy");}
+    @Override protected void onResume(){super.onResume();LauncherActivity.backendVisible();activityResumed=true;if(hasWindowFocus())LauncherActivity.desktopFocused(this);AppRootAuthorization.resume(this);main.post(this::finishPermissionSetup);if(controller!=null)controller.lifecycle(true);}
+    @Override protected void onPause(){activityResumed=false;if(controller!=null)controller.lifecycle(false);super.onPause();}
     private void close(){close("client-close");}
     private void close(String reason){if(closing)return;android.util.Log.w("SpeedBackupNative","Process: io.github.yawasau.speedbackup.webview close="+reason+" navigation="+(navigationId!=null)+" resumed="+activityResumed);closing=true;finishAndRemoveTask();}
     @Override protected void onDestroy(){closing=true;++documentGeneration;if(controller!=null)controller.close();pendingModel.set(null);modelWorker.shutdownNow();main.removeCallbacksAndMessages(null);notifySession(2);if(session!=null&&linked)try{session.unlinkToDeath(death,0);}catch(Exception ignored){}super.onDestroy();}

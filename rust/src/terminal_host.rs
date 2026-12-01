@@ -48,14 +48,47 @@ fn console_origin_at(path:&std::path::Path)->Option<(u32,u64)> {
  if answer!="1"||identity(&root).ok()?!=before{return None;}
  Some((cred[0],before.1))
 }
+fn standalone_app_runtime_path(path:&str)->bool {
+ let fields=path.split('/').collect::<Vec<_>>();
+ match fields.as_slice() {
+  ["","data","data","io.github.yawasau.speedbackup.webview","files",".speedbackup",rest @ ..] => !rest.is_empty(),
+  ["","data","user",user,"io.github.yawasau.speedbackup.webview","files",".speedbackup",rest @ ..] => user.parse::<u32>().is_ok()&&!rest.is_empty(),
+  _ => false,
+ }
+}
+fn standalone_app_runtime(start_pid:u32)->bool {
+ let root=PathBuf::from(format!("/proc/{start_pid}"));
+ if let Ok(exe)=fs::read_link(root.join("exe")) {
+  if let Some(text)=exe.to_str() {
+   if standalone_app_runtime_path(text) {
+    if let Ok(meta)=fs::metadata(&exe) {
+     if meta.is_file()&&meta.uid()==0&&meta.mode()&0o022==0 { return true; }
+    }
+   }
+  }
+ }
+ if let Some(dir)=std::env::var_os("SPEEDBACKUP_CONSOLE_DIR") {
+  if let Ok(canon)=fs::canonicalize(&dir) {
+   if let Some(text)=canon.to_str() {
+    if standalone_app_runtime_path(text) {
+     if let Ok(meta)=fs::symlink_metadata(&canon) {
+      if meta.is_dir()&&meta.uid()==0&&meta.mode()&0o077==0 { return true; }
+     }
+    }
+   }
+  }
+ }
+ false
+}
 pub(super) fn capture()->bool {probe(std::process::id(),None).unwrap_or(false)}
 fn probe(mut pid:u32,console:Option<(u32,u64)>)->io::Result<bool>{
+ let start_pid=pid;
  if std::env::var_os("TERMUX_VERSION").is_some_and(|v|!v.is_empty()){return Ok(false);}
  for key in ["PREFIX","PATH","LD_LIBRARY_PATH","LD_PRELOAD","SPEEDBACKUP_CALLER_PATH"]{
   if std::env::var_os(key).is_some_and(|s|termux(s.as_os_str().as_bytes())){return Ok(false);}
  }
  for _ in 0..32 {
-  if pid<=1 {return Ok(false);}
+  if pid<=1 {return Ok(standalone_app_runtime(start_pid));}
   let root=PathBuf::from(format!("/proc/{pid}"));let before=identity(&root)?;
   let comm=fs::read_to_string(root.join("comm"))?;
   if termux(comm.as_bytes()){return Ok(false);}
@@ -70,7 +103,7 @@ fn probe(mut pid:u32,console:Option<(u32,u64)>)->io::Result<bool>{
    }
   }
   let command=fs::read(root.join("cmdline"))?;
-  let package=command.split(|b|*b==0).next().and_then(|s|std::str::from_utf8(s).ok()).filter(|s|matches!(*s,"bin.mt.plus"|"bin.mt.plus.canary"));
+  let package=command.split(|b|*b==0).next().and_then(|s|std::str::from_utf8(s).ok()).filter(|s|matches!(*s,"bin.mt.plus"|"bin.mt.plus.canary"|"io.github.yawasau.speedbackup.webview"));
   let mut verified=false;
   match package.unwrap_or(comm.trim_end_matches('\n')) {
    "mtio" if before.2==0=>{
@@ -80,7 +113,7 @@ fn probe(mut pid:u32,console:Option<(u32,u64)>)->io::Result<bool>{
     let installed=fs::symlink_metadata(&exe)?;let app=fs::symlink_metadata(dir)?;let live=fs::metadata(root.join("exe"))?;
     verified=installed.is_file()&&app.is_dir()&&installed.ino()==live.ino()&&installed.dev()==live.dev()&&installed.uid()==app.uid()&&app.uid()>=10000&&app.uid()/100000==user;
    },
-   "bin.mt.plus"|"bin.mt.plus.canary"=>{
+   "bin.mt.plus"|"bin.mt.plus.canary"|"io.github.yawasau.speedbackup.webview"=>{
     let dir=fs::symlink_metadata(format!("/data/user/{}/{}",before.2/100000,package.unwrap_or(comm.trim_end_matches('\n'))))?;
     verified=dir.is_dir()&&before.2>=10000&&dir.uid()==before.2;
    },_=>{}
@@ -97,6 +130,14 @@ pub(super) fn run(args:&[String])->i32{
 
 #[cfg(test)] mod tests {
  use super::*;
+ #[test] fn standalone_app_runtime_path_validation() {
+  assert!(standalone_app_runtime_path("/data/user/0/io.github.yawasau.speedbackup.webview/files/.speedbackup/tools/speednative"));
+  assert!(standalone_app_runtime_path("/data/data/io.github.yawasau.speedbackup.webview/files/.speedbackup/console/active"));
+  assert!(standalone_app_runtime_path("/data/user/10/io.github.yawasau.speedbackup.webview/files/.speedbackup/tools/speednative"));
+  assert!(!standalone_app_runtime_path("/data/user/0/com.termux/files/usr/bin/sh"));
+  assert!(!standalone_app_runtime_path("/data/user/0/io.github.yawasau.speedbackup.webview/files/.speedbackup"));
+  assert!(!standalone_app_runtime_path("/data/local/tmp/speednative"));
+ }
  #[test] fn console_child_probe() {
   let Some(path)=std::env::var_os("SB_TEST_CONSOLE_ORIGIN") else{return;};
   let origin=console_origin_at(std::path::Path::new(&path)).unwrap();

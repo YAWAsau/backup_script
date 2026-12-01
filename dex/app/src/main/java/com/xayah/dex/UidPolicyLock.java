@@ -14,13 +14,13 @@ final class UidPolicyLock implements AutoCloseable {
         if (uid < 0 || android.os.Process.myUid()!=0) throw new IOException("uid policy lock requires root/valid uid");
         List<FileChannel> channels=new ArrayList<>();
         try {
-            File root=directory(new File("/data/.speedbackup"),0711,true);
+            File root=directory(new File(GuardLifecycle.hostFiles("/.speedbackup")),0711,true);
             File base=directory(new File(root,"tmp"),0700,true);
             File dir=directory(new File(base,".uid_policy_locks"),0700,true);
             acquireFile(dir,uid,channels);
             // Compatibility for live jobs only; never create either legacy directory.
             // Arbitrary old binaries started after offline retirement are unsupported.
-            File oldRoot=new File("/data/.speedbackup_tmp");
+            File oldRoot=new File(GuardLifecycle.hostFiles("/.speedbackup_tmp"));
             if (exists(oldRoot)) {
                 directory(oldRoot,0700,false);
                 File oldDir=new File(oldRoot,".uid_policy_locks");
@@ -62,9 +62,9 @@ final class UidPolicyLock implements AutoCloseable {
     }
     static List<File> pendingStateFiles(File current)throws Exception {
         Set<File> dirs=new HashSet<>();dirs.add(current.getCanonicalFile());
-        for(String base:new String[]{"/data/.speedbackup/tmp","/data/.speedbackup_tmp","/data/local/tmp"}) {
+        for(String base:new String[]{GuardLifecycle.hostFiles("/.r/t"),GuardLifecycle.hostFiles("/.speedbackup_tmp"),"/data/local/tmp"}) {
             File parent=new File(base);if(!parent.exists())continue;
-            File[] runs=parent.listFiles((d,n)->n.startsWith(".speedbackup_run_"));
+            File[] runs=parent.listFiles((d,n)->n.startsWith(".run_"));
             if(runs==null)throw new IOException("uid ownership directory unavailable");
             for(File run:runs){
                 android.system.StructStat stat=android.system.Os.lstat(run.getPath());

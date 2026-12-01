@@ -2,19 +2,17 @@
 package io.github.yawasau.speedbackup.webview
 
 import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.onSizeChanged
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
-import top.yukonga.miuix.kmp.utils.pagerGestureOverride
-import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -26,7 +24,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -42,6 +50,7 @@ import com.kyant.backdrop.catalog.components.GlassMaterial
 import com.kyant.backdrop.catalog.components.LiquidButton
 import com.kyant.backdrop.catalog.components.LiquidBottomTab
 import com.kyant.backdrop.catalog.components.LiquidBottomTabs
+import com.kyant.backdrop.catalog.components.LiquidBottomTabsHeight
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -59,15 +68,9 @@ import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Close2
 
 internal data class NativeUiStyle(val titleSize:Int,val titleWeight:FontWeight,val buttonRadius:Int,val buttonWeight:FontWeight,val dialogRadius:Int)
+internal val nativeListSideMargin=12.dp
+internal fun nativeHeaderInset(material:Boolean)=if(material)16.dp else top.yukonga.miuix.kmp.basic.TopAppBarDefaults.TitlePadding-nativeListSideMargin
 internal fun nativeUiStyle()=NativeUiStyle(32,FontWeight.Normal,24,FontWeight.Medium,28)
-
-internal fun nativeConnectionPulses(state:String)=state=="checking"||state=="discovering"
-
-@Composable private fun rememberConnectionPulse(enabled:Boolean):State<Float> {
-    if(!enabled)return remember { mutableFloatStateOf(.35f) }
-    val transition=rememberInfiniteTransition(label="connection-status")
-    return transition.animateFloat(initialValue=.35f,targetValue=1f,animationSpec=infiniteRepeatable(tween(650),RepeatMode.Reverse),label="connection-pulse")
-}
 
 private val nativePageRevision=java.util.concurrent.atomic.AtomicLong()
 private fun JSONArray.objects()=(0 until length()).map { getJSONObject(it) }
@@ -107,6 +110,7 @@ internal fun validateNativeMenu(menu:JSONObject?) {
 
 /** One native motion owner for complete pages: no DOM rectangles or frame messages. */
 @Composable internal fun NativeMainMenu(menu:JSONObject,data:JSONObject,backdrop:Backdrop,dispatch:NativeChrome.Action,onMotion:(Boolean)->Unit) {
+    val apkRelease = rememberApkRelease()
     val epoch=data.getString("epoch")
     val themePage=menu.optBoolean("themePage")
     val selectedPage=data.optInt("selected").coerceIn(0,2)
@@ -133,7 +137,6 @@ internal fun validateNativeMenu(menu:JSONObject?) {
     }
 
     val latestData by rememberUpdatedState(data)
-    val latestMenu by rememberUpdatedState(menu)
     val latestSelected by rememberUpdatedState(selectedPage)
     var lastDispatchedPage by remember { mutableIntStateOf(selectedPage) }
     var predictingBack by remember { mutableStateOf(false) }
@@ -180,11 +183,14 @@ internal fun validateNativeMenu(menu:JSONObject?) {
     }
     val uiStyle=nativeUiStyle()
     val text=Color(data.optLong("foreground",0xffeeeeeeL).toInt())
+    val controlInk=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
+    val secondaryInk=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else Color(data.optLong("controlMuted",data.optLong("mutedColor")).toInt())
     val tint=Color(data.optLong("accent",0xff96bdffL).toInt())
     val background=Color(data.optLong("background",0xff151c30L).toInt())
     val glassControls=GlassMaterial.LocalControls.current
     val scale=data.optDouble("scale",1.0).coerceIn(.7,1.5).toFloat()
-    val lists=List(3){rememberResumeList(data.optString("resumeSession"),(if(themePage)"theme-menu:$it" else "main-menu:$it")+if(material&&it==2)":material-rows" else "")}
+    val actionRoute=data.optString("sectionRoute")
+    val lists=List(3){rememberResumeList(data.optString("resumeSession"),(if(themePage)"theme-menu:$it" else if(it==1)"main-menu:1:$actionRoute" else "main-menu:$it")+if(material&&it==2)":material-rows" else "")}
     val pageOverscroll=List(3){androidx.compose.foundation.rememberOverscrollEffect()}
     val moving=pager.isScrollInProgress||lists.any{it.isScrollInProgress}
     LaunchedEffect(moving){onMotion(moving)}
@@ -223,11 +229,25 @@ internal fun validateNativeMenu(menu:JSONObject?) {
         lastDispatchedPage=index
         pendingRevision=nativePageRevision.incrementAndGet()
         dispatch.invoke("menu:"+JSONObject().put("kind","page").put("index",index).put("revision",pendingRevision),epoch)
-        scope.launch { if(latestMenu.optBoolean("reduced"))pager.scrollToPage(index) else animatePage(index) }
+        scope.launch { animatePage(index) }
     }
-    // Only semantic page changes cross the bridge. No currentPageOffsetFraction collector.
+    // A cancelled drag may leave the nearest page selected with a fractional
+    // offset. Finish that settle before publishing the tab to the controller.
     LaunchedEffect(pager,epoch) {
-        snapshotFlow { if(predictingBack||pager.isScrollInProgress)null else pager.settledPage }.distinctUntilChanged().collect { page ->
+        snapshotFlow {
+            if(activeNavigation && !predictingBack && pageAnimations==0 && pendingRevision==0L &&
+                !pager.isScrollInProgress && pager.currentPageOffsetFraction!=0f) pager.currentPage else null
+        }.collect { page ->
+            if(page!=null) {
+                withFrameNanos { }
+                if(activeNavigation && !predictingBack && pageAnimations==0 && pendingRevision==0L &&
+                    !pager.isScrollInProgress && pager.currentPage==page && pager.currentPageOffsetFraction!=0f)
+                    pager.scrollToPage(page)
+            }
+        }
+    }
+    LaunchedEffect(pager,epoch) {
+        snapshotFlow { if(!activeNavigation||predictingBack||pager.isScrollInProgress||pager.currentPageOffsetFraction!=0f)null else pager.settledPage }.distinctUntilChanged().collect { page ->
             if(page!=null&&page!=lastDispatchedPage){
                 lastDispatchedPage=page
                 pendingRevision=nativePageRevision.incrementAndGet()
@@ -245,8 +265,7 @@ internal fun validateNativeMenu(menu:JSONObject?) {
             lastDispatchedPage=target
             // Do not run motion in the effect that clearing pendingRevision cancels.
             scope.launch {
-                if(latestMenu.optBoolean("reduced"))pager.scrollToPage(target)
-                else animatePage(target)
+                animatePage(target)
             }
             pendingRevision=0
         }
@@ -263,20 +282,27 @@ internal fun validateNativeMenu(menu:JSONObject?) {
             snapshotFlow{predictingBack||pager.isScrollInProgress}.first{!it}
             if(pendingRevision==0L&&latestSelected==selectedPage&&pager.settledPage!=selectedPage) {
                 lastDispatchedPage=selectedPage
-                if(latestMenu.optBoolean("reduced"))pager.scrollToPage(selectedPage) else animatePage(selectedPage)
+                animatePage(selectedPage)
             }
         }
     }
     @Composable fun style(size:Int=17,bold:Boolean=false,muted:Boolean=false)=nativeTextStyle(color=text.copy(alpha=if(muted).65f else 1f),fontSize=size.sp,fontWeight=if(bold)FontWeight.Medium else FontWeight.Normal,scale=scale)
-    @Composable fun glass(label:String,enabled:Boolean=true,primary:Boolean=false,modifier:Modifier=Modifier,centered:Boolean=false,minHeight:Int=56,navigation:Boolean=false,backwards:Boolean=false,onClick:()->Unit) {
-        LiquidButton(adaptationKey=label,isLightTheme=text.red<.5f,onClick=onClick,backdrop=backdrop,enabled=enabled,isInteractive=enabled,
-            modifier=modifier.fillMaxWidth().heightIn(min=(minHeight*scale).coerceAtLeast(minHeight.toFloat()).dp),shape=RoundedCornerShape(uiStyle.buttonRadius.dp),
-            surfaceColor=if(!enabled)Color.Gray.copy(alpha=.28f) else GlassMaterial.surface(text.red<.5f,if(primary)tint else null)) {
-            val ink=text.copy(alpha=if(enabled)1f else .4f)
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(navigation&&backwards)NativePreferenceArrow(false,ink,true)
-                BasicText(label,Modifier.weight(1f),style=style().copy(textAlign=if(centered)TextAlign.Center else TextAlign.Start,fontWeight=uiStyle.buttonWeight,color=ink))
-                if(navigation&&!backwards)NativePreferenceArrow(false,ink)
+    @Composable fun nativeBackRowCard(label:String,enabled:Boolean=true,onClick:()->Unit) {
+        val controlText=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
+        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+        NativeSettingsCard(if(material)"material" else "miuix",cardColor,controlText,backdrop=backdrop){
+            NativeSettingSegment(0,1){
+                val ink=controlText.copy(alpha=if(enabled)1f else .4f)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min=54.dp)
+                        .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+                        .padding(horizontal=16.dp,vertical=14.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp)
+                ){
+                    NativePreferenceArrow(false,ink.copy(alpha=ink.alpha*.72f),backwards=true)
+                    BasicText(label,Modifier.weight(1f),style=style(16,true).copy(color=ink))
+                }
             }
         }
     }
@@ -289,8 +315,46 @@ internal fun validateNativeMenu(menu:JSONObject?) {
           CompositionLocalProvider(LocalNativeSettingIcon provides r.optString("iconKey")) {
           val options=remember(r){r.optJSONArray("options")?.objects().orEmpty()}
           when(r.getString("kind")) {
-              "note" -> if(r.getString("label").isNotBlank())BasicText(r.getString("label"),style=controlStyle(14,false,true))
-              "select" -> if(!material)NativeMiuixDropdownPreference(
+              "note" -> if(r.getString("label").isNotBlank())BasicText(r.getString("label"),Modifier.padding(horizontal=if(material)16.dp else 0.dp,vertical=12.dp),style=controlStyle(14,false,true))
+              "select" -> if(r.optString("iconKey")=="appearance" && options.size in 2..6){
+                  val currentVal=r.optString("value")
+                  val chipAccent=if(material)androidx.compose.material3.MaterialTheme.colorScheme.primary else tint
+                  val chipActiveBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer else tint.copy(alpha=.14f)
+                  val chipActiveFg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer else tint
+                  val chipIdleBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha=.6f) else controlText.copy(alpha=.06f)
+                  val chipEnabled=!r.optBoolean("disabled")
+                  Column(Modifier.fillMaxWidth().padding(horizontal=if(material)16.dp else 0.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(material)16.dp else 8.dp)){
+                          NativeSettingIcon(enabled=chipEnabled)
+                          Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                              BasicText(r.getString("label"),style=controlStyle(17,true))
+                              if(r.optString("description").isNotEmpty())BasicText(r.optString("description"),style=controlStyle(13,false,true))
+                          }
+                      }
+                      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                          options.forEach { opt ->
+                              val optVal=opt.getString("value")
+                              val optLabel=opt.getString("label")
+                              val selectedOpt=optVal==currentVal
+                              val optEnabled=chipEnabled&&!opt.optBoolean("disabled")
+                              val shape=RoundedCornerShape(12.dp)
+                              val chipWeight=optLabel.length.coerceIn(2,6)*.32f+.36f
+                              Box(Modifier.weight(chipWeight).clip(shape)
+                                  .background(if(selectedOpt)chipActiveBg else chipIdleBg)
+                                  .then(if(selectedOpt)Modifier.border(1.5.dp,chipAccent,shape) else Modifier)
+                                  .clickable(enabled=optEnabled){if(!selectedOpt)send("value",r.getString("id"),optVal)}
+                                  .padding(horizontal=4.dp,vertical=9.dp),contentAlignment=Alignment.Center){
+                                  BasicText(optLabel,style=controlStyle(12,selectedOpt).copy(color=if(selectedOpt)chipActiveFg else controlText.copy(alpha=if(optEnabled).85f else .4f)),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                              }
+                          }
+                      }
+                  }
+              }else if(options.size==2 && options.all{!it.optBoolean("disabled")} &&
+                  options.map{it.getString("value")}.toSet()==setOf("on","off") && r.optString("value") in setOf("on","off")){
+                  NativeSwitchPreference(r.getString("label"),r.optString("description"),r.getString("value")=="on",controlText,tint,controlStyle(17),!r.optBoolean("disabled")){checked->
+                      send("value",r.getString("id"),if(checked)"on" else "off")
+                  }
+              }else if(!material)NativeMiuixDropdownPreference(
                   r.getString("label"),r.optString("description"),options,r.getString("value"),
                   enabled=!r.optBoolean("disabled"),onExpandedChange={choosing=if(it)r.getString("id") else null}){value->send("value",r.getString("id"),value)}
               else Box(Modifier.fillMaxWidth()) {
@@ -358,50 +422,168 @@ internal fun validateNativeMenu(menu:JSONObject?) {
           }
           } }
     }
-    @Composable fun shortcutRow(index:Int,count:Int) {
-        val controlText=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
-        val controlMuted=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else Color(data.optLong("controlMuted",data.optLong("mutedColor")).toInt())
-        @Composable fun controlStyle(size:Int,bold:Boolean=false,muted:Boolean=false)=style(size,bold,muted).copy(color=if(muted)controlMuted else controlText)
-          NativeSettingSegment(index,count) {
-          CompositionLocalProvider(LocalNativeSettingIcon provides "shortcut") {
-          NativePreferenceRow(NativeLanguage.text(androidx.compose.ui.platform.LocalContext.current,"建立桌面捷徑"),"",NativeLanguage.text(androidx.compose.ui.platform.LocalContext.current,"從桌面直接開啟目前的備份或恢復入口。"),false,controlText,controlStyle(17),true,true){dispatch.invoke("native:create-shortcut",epoch)}
-          } }
-    }
     val tabs=remember(data){data.getJSONArray("buttons").objects()}
     val contentBackdrop=rememberLayerBackdrop()
     val navigationBackdrop=rememberCombinedBackdrop(backdrop,contentBackdrop)
     val density=androidx.compose.ui.platform.LocalDensity.current
-    val navigationBottom=(data.optDouble("safeBottom",(data.optDouble("bottom",20.0)-20.0).coerceAtLeast(0.0))+8.0).coerceIn(8.0,160.0).dp
-    // LiquidBottomTabs is 64 dp tall; seed the measured inset to avoid a first-frame jump.
-    var navigationHeight by remember(density,navigationBottom) { mutableIntStateOf(with(density){(64.dp+8.dp+navigationBottom).roundToPx()}) }
+    val feedbackContext=androidx.compose.ui.platform.LocalContext.current
+    val feedback=menu.optString("status")
+    val monitorFeedback=menu.optString("monitorStatus")
+    LaunchedEffect(feedback,monitorFeedback){
+        val secondary=pager.currentPage!=0||themePage
+        if(secondary){
+            val message=listOf(feedback,NativeLanguage.text(feedbackContext,monitorFeedback)).filter{it.isNotBlank()}.joinToString("\n")
+            if(message.isNotEmpty())android.widget.Toast.makeText(feedbackContext,message,android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val safeBottom = data.optDouble("safeBottom", (data.optDouble("bottom", 20.0) - 20.0).coerceAtLeast(0.0)).coerceIn(0.0, 152.0).dp
+    val navigationBottom = if (safeBottom > 0.dp) safeBottom + 8.dp else 28.dp
+    val navigationTopSpace = 8.dp
+    // Seed the measured inset so list content stays in place on the first frame.
+    var navigationHeight by remember(density,navigationBottom) { mutableIntStateOf(with(density){(LiquidBottomTabsHeight+navigationTopSpace+navigationBottom).roundToPx()}) }
     val throughContent=data.optBoolean("glassContent")
     val navigationInset=if(tabs.size==4)with(density){navigationHeight.toDp()} else 0.dp
     val bottomSpace=if(tabs.size==4&&throughContent)with(density){navigationHeight.toDp()}+24.dp else 24.dp
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)))) {
         val flingBehavior=PagerDefaults.flingBehavior(pager,snapAnimationSpec=pageSpec)
-        val gesturesEnabled=!themePage&&choosing==null&&pageAnimations==0&&!predictingBack
+        val gesturesEnabled=activeNavigation&&!themePage&&choosing==null&&pageAnimations==0&&!predictingBack
         // Cross-axis input leaves vertical velocity to the list in both themes.
         // Share each theme's motion spec across touch release, wheel and tab clicks.
-        HorizontalPager(state=pager,userScrollEnabled=false,overscrollEffect=null,
+        HorizontalPager(state=pager,userScrollEnabled=gesturesEnabled,overscrollEffect=null,
             flingBehavior=flingBehavior,
-            pageNestedScrollConnection=PagerGestureNestedScrollConnection,
             modifier=Modifier.fillMaxSize()
-                .pagerGestureOverride(pager,flingBehavior,enabled=gesturesEnabled,snapAnimationSpec=pageSpec,
-                    isVerticalOverscrollInProgress={pageOverscroll[pager.currentPage]?.isInProgress==true})
                 .then(if(throughContent)Modifier.layerBackdrop(contentBackdrop) else Modifier.padding(bottom=navigationInset)),key={it}) { page ->
-            LazyColumn(state=lists[page],overscrollEffect=pageOverscroll[page],modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=12.dp,top=8.dp,end=12.dp,bottom=bottomSpace),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                item("header") {
-                    Column(Modifier.padding(bottom=if(material&&page==2)18.dp else 8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            val cardGap = if(page==0) 14.dp else 12.dp
+            @Composable fun connectionDetailsCard(networkRows:List<JSONObject> = emptyList(), networkNote:String = ""){
+                val connection=menu.optJSONObject("connection")?.takeIf{it.has("label")}?:return
+                val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+                val materialContainer=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color.Unspecified
+                val entries=remember(connection){listOf(connection)+connection.optJSONArray("daemons")?.objects().orEmpty()}
+                val ctx=androidx.compose.ui.platform.LocalContext.current
+                val isDark=controlInk.red>.5f
+                val primaryNet=networkRows.firstOrNull()?.optString("caption").orEmpty()
+                val extraNet=if(networkRows.size>1) networkRows.drop(1).filterNot{
+                    val l=it.optString("label").removePrefix("Wi-Fi ").trim()
+                    l=="頻率"||l=="频率"
+                } else emptyList()
+                val isWifiNet=primaryNet.contains("Wi-Fi",ignoreCase=true)||primaryNet.contains("WiFi",ignoreCase=true)||primaryNet.contains("乙太",ignoreCase=true)||primaryNet.contains("以太",ignoreCase=true)||primaryNet.contains("有線",ignoreCase=true)||primaryNet.contains("有线",ignoreCase=true)||primaryNet.contains("USB",ignoreCase=true)
+                val pillFg=if(isWifiNet) (if(isDark)Color(0xFF34D399) else Color(0xFF059669)) else (if(isDark)Color(0xFFFBBF24) else Color(0xFFD97706))
+                val pillBg=pillFg.copy(alpha=if(isDark)0.16f else 0.12f)
+                NativeComponentCard(if(material)"material" else "miuix",cardColor,controlInk,materialContainer=materialContainer,miuixRadius=top.yukonga.miuix.kmp.basic.CardDefaults.CornerRadius){
+                    Column(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
+                        if(primaryNet.isNotEmpty()){
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                BasicText(NativeLanguage.text(ctx,"服務與連線"),style=style(13).copy(color=secondaryInk,fontWeight=FontWeight.Medium))
+                                Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp)).background(pillBg).padding(horizontal=11.dp,vertical=4.dp)){
+                                    BasicText(NativeLanguage.text(ctx,primaryNet),style=style(12).copy(color=pillFg,fontWeight=FontWeight.SemiBold),maxLines=1)
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                            entries.forEachIndexed{index,item->
+                                val state=item.optString("state")
+                                if(index>0)Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical=6.dp).background(controlInk.copy(alpha=.10f)))
+                                val action=if(index==0)Modifier.combinedClickable(enabled=connection.optBoolean("modeSwitch")||state!="local",onLongClickLabel=NativeLanguage.text(ctx,"選擇備份位置"),onLongClick=if(connection.optBoolean("modeSwitch"))({send("long",connection.getString("id"));Unit})else null,onClick={send("click",connection.getString("id"))}) else Modifier
+                                val colAlign=when{
+                                    entries.size<=1 -> Alignment.Start
+                                    index==0 -> Alignment.Start
+                                    index==entries.lastIndex -> Alignment.End
+                                    else -> Alignment.CenterHorizontally
+                                }
+                                Column(Modifier.then(action).heightIn(min=44.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=colAlign){
+                                    BasicText(item.getString("title"),style=style(12).copy(color=secondaryInk),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    val dotColor=when(state){
+                                        "ready","local" -> Color(0xFF10B981)
+                                        "checking","discovering" -> Color(0xFFF59E0B)
+                                        "offline" -> Color(0xFFEF4444)
+                                        else -> secondaryInk.copy(alpha=.5f)
+                                    }
+                                    Row(Modifier.padding(top=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dotColor))
+                                        BasicText(item.getString("caption"),style=style(14).copy(color=controlInk,fontWeight=FontWeight.SemiBold),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                        if(extraNet.isNotEmpty()){
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(controlInk.copy(alpha=.08f)))
+                            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                for(pair in extraNet.chunked(2)){
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                                        for(row in pair){
+                                            val lbl=row.getString("label").removePrefix("Wi-Fi ")
+                                            val cap=row.getString("caption")
+                                            val capColor=when{
+                                                cap.contains("非常好")||cap.contains("很好")||cap.contains("良好")||cap.contains("極佳")||cap.contains("极佳") -> if(isDark)Color(0xFF34D399) else Color(0xFF059669)
+                                                cap.contains("一般")||cap.contains("普通") -> if(isDark)Color(0xFFFBBF24) else Color(0xFFD97706)
+                                                cap.contains("弱")||cap.contains("差") -> if(isDark)Color(0xFFF87171) else Color(0xFFDC2626)
+                                                else -> controlInk
+                                            }
+                                            Row(Modifier.weight(1f),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+                                                BasicText(lbl,style=style(12).copy(color=secondaryInk),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                BasicText(cap,Modifier.padding(start=6.dp),style=style(12).copy(color=capColor,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.End),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        if(pair.size==1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        val offlineNotes=entries.filter{it.optString("state") !in setOf("local","idle","ready","checking","discovering")}.map{it.getString("label")} + listOfNotNull(networkNote.takeIf{it.isNotBlank()})
+                        if(offlineNotes.isNotEmpty()){
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(controlInk.copy(alpha=.08f)))
+                            BasicText(offlineNotes.distinct().joinToString("\n"),style=style(12).copy(color=secondaryInk))
+                        }
+                    }
+                }
+            }
+            LazyColumn(state=lists[page],overscrollEffect=pageOverscroll[page],modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=nativeListSideMargin,top=8.dp,end=nativeListSideMargin,bottom=bottomSpace),verticalArrangement=Arrangement.spacedBy(cardGap)) {
+                if(page!=0||themePage)item("header"){
+                    val submenuBack=if(page==1&&menu.has("actionGroup"))menu.getJSONArray("choices").objects().firstOrNull{it.optBoolean("backNavigation")} else null
+                    val pageTitle=when{
+                        themePage->menu.getString("title")
+                        page==1&&menu.has("actionGroup")->menu.getJSONObject("actionGroup").getString("label")
+                        else->tabs[page].getString("label")
+                    }
+                    val headerInset=nativeHeaderInset(material)
+                    if(submenuBack!=null){
+                        val groupSub=when{
+                            pageTitle.contains("備份")||pageTitle.contains("备份") -> NativeLanguage.text(feedbackContext,"應用、資料與媒體完整封存")
+                            pageTitle.contains("恢復")||pageTitle.contains("恢复") -> NativeLanguage.text(feedbackContext,"從本地或遠端還原應用與設定")
+                            pageTitle.contains("網路")||pageTitle.contains("网络")||pageTitle.contains("連線")||pageTitle.contains("连接") -> NativeLanguage.text(feedbackContext,"管理 SMB 與 WebDAV 遠端連線")
+                            pageTitle.contains("工具") -> NativeLanguage.text(feedbackContext,"壓縮檔完整性檢查與維護功能")
+                            else -> ""
+                        }
+                        Column(Modifier.fillMaxWidth().padding(horizontal=headerInset),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            Row(Modifier.fillMaxWidth().offset(x=(-12).dp),verticalAlignment=Alignment.CenterVertically){
+                                NativeBackButton(submenuBack.getString("label"),text){send("click",submenuBack.getString("id"))}
+                                BasicText(pageTitle,Modifier.weight(1f).semantics{heading()},style=style(uiStyle.titleSize).copy(fontWeight=uiStyle.titleWeight))
+                            }
+                            if(groupSub.isNotEmpty()){
+                                BasicText(groupSub,style=style(15).copy(color=text.copy(alpha=.62f)))
+                            }
+                        }
+                    }else{
+                        BasicText(pageTitle,Modifier.padding(horizontal=headerInset).semantics{heading()},
+                            style=style(uiStyle.titleSize).copy(fontWeight=uiStyle.titleWeight))
+                    }
+                }
+                if(!themePage && page==0)item("header"){
+                    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         val wifiRows=remember(menu){menu.optJSONObject("connection")?.optJSONArray("rows")?.objects().orEmpty()}
                         val measure=rememberTextMeasurer()
                         val density=androidx.compose.ui.platform.LocalDensity.current
                         val titleStyle=style(uiStyle.titleSize).copy(fontWeight=uiStyle.titleWeight)
                         val infoStyle=style(12)
-                        val labelWidth=with(density){(wifiRows.maxOfOrNull{measure.measure(it.getString("label"),infoStyle).size.width}?:0).toDp()}
-                        val valueWidth=with(density){(wifiRows.maxOfOrNull{measure.measure(it.getString("caption"),infoStyle).size.width}?:0).toDp()}
-                        @Composable fun heading(){Column(verticalArrangement=Arrangement.spacedBy(0.dp)){
-                            BasicText(menu.getString("title"),style=titleStyle)
-                            BasicText(menu.getString("subtitle"),style=style(16))
+
+
+                        val titleInset=nativeHeaderInset(material)
+                        @Composable fun heading(){Column(Modifier.padding(horizontal=titleInset),verticalArrangement=Arrangement.spacedBy(0.dp)){
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                BasicText(menu.getString("title"),Modifier.weight(1f),style=titleStyle)
+                                ApkReleaseNotice(apkRelease,data.optString("uiStyle"),background,controlInk,tint)
+                            }
+                            menu.getString("subtitle").takeIf{it.isNotBlank()}?.let{BasicText(it,style=style(16))}
                             if(menu.getString("status").isNotBlank()){
                                 if(menu.optBoolean("statusLoading"))NativeLoadingStatus(menu.getString("status"),data.optString("uiStyle"),text,tint,style(),rememberNativeResumed()&&!data.optBoolean("reducedMotion"))
                                 else BasicText(menu.getString("status"),style=style())
@@ -412,74 +594,461 @@ internal fun validateNativeMenu(menu:JSONObject?) {
                                 else BasicText(message,style=style())
                             }
                         }}
-                        @Composable fun wifiInfo(){Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
-                            for(row in wifiRows)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                BasicText(row.getString("label"),Modifier.width(labelWidth),style=infoStyle.copy(color=text.copy(alpha=.65f)))
-                                BasicText(row.getString("caption"),Modifier.width(valueWidth),style=infoStyle.copy(textAlign=TextAlign.End,color=text.copy(alpha=.9f)))
-                            }
-                        }}
-                        @Composable fun connectionDetails(){
-                            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        menu.optJSONObject("connection")?.takeIf{it.has("label")}?.let{connection ->
-                            val pageVisible by remember(pager,page){derivedStateOf{pager.layoutInfo.visiblePagesInfo.any{it.index==page}}}
-                            val headerVisible by remember(lists[page]){derivedStateOf{
-                                val layout=lists[page].layoutInfo
-                                layout.visibleItemsInfo.any{it.key=="header"&&it.offset<layout.viewportEndOffset&&it.offset+it.size>layout.viewportStartOffset}
-                            }}
-                            val daemons=remember(connection){connection.optJSONArray("daemons")?.objects().orEmpty()}
-                            val hasPulse=nativeConnectionPulses(connection.optString("state"))||daemons.any{nativeConnectionPulses(it.optString("state"))}
-                            val pulse=rememberConnectionPulse(LocalNativePresentationVisible.current&&pageVisible&&headerVisible&&hasPulse)
-                            @Composable fun statusRow(label:String,state:String,modifier:Modifier=Modifier) {
-                                val color=when(state){"ready"->Color(0xff35d779);"checking"->Color(0xffffc857);"local","idle","discovering","setup"->text.copy(alpha=.65f);else->Color(0xffff626b)}
-                                Row(modifier.fillMaxWidth().heightIn(min=20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                    androidx.compose.foundation.Canvas(Modifier.size(12.dp).graphicsLayer()) {
-                                        // Read animation state only in drawing: pulse without
-                                        // recomposing status text or remeasuring the header.
-                                        drawCircle(Brush.radialGradient(listOf(color.copy(alpha=if(nativeConnectionPulses(state))pulse.value else 1f),color.copy(alpha=.15f))))
+                        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+                        val materialContainer=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color.Unspecified
+                        if(page==0)heading()
+                        val detail=menu.optJSONObject("connection")?.optString("detail").orEmpty()
+                        val context=androidx.compose.ui.platform.LocalContext.current
+                        val metrics=remember(data.optString("uiLanguage")){
+                            setOf("訊號","頻寬","連線速率").map{NativeLanguage.text(context,it)}.toSet()
+                        }
+                        val (quality,network)=remember(wifiRows,metrics){
+                            wifiRows.partition{it.getString("label").removePrefix("Wi-Fi ") in metrics}
+                        }
+                        @Composable fun wifiCard(rows:List<JSONObject>,note:String,modifier:Modifier){
+                            NativeComponentCard(if(material)"material" else "miuix",cardColor,controlInk,modifier,materialContainer=materialContainer,miuixRadius=top.yukonga.miuix.kmp.basic.CardDefaults.CornerRadius){
+                                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                    for(row in rows)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                        val rowLabel=row.getString("label")
+                                        val rowCaption=row.getString("caption")
+                                        val captionColor=when{
+                                            rowCaption.contains("Wi-Fi",ignoreCase=true)||rowCaption.contains("WiFi",ignoreCase=true) -> if(material)androidx.compose.material3.MaterialTheme.colorScheme.primary else tint
+                                            rowCaption.contains("非常好")||rowCaption.contains("很好")||rowCaption.contains("良好")||rowCaption.contains("極佳")||rowCaption.contains("极佳") -> Color(0xFF10B981)
+                                            rowCaption.contains("一般")||rowCaption.contains("普通") -> Color(0xFFF59E0B)
+                                            rowCaption.contains("弱")||rowCaption.contains("差") -> Color(0xFFEF4444)
+                                            else -> controlInk
+                                        }
+                                        BasicText(rowLabel,style=infoStyle.copy(color=secondaryInk))
+                                        BasicText(rowCaption,Modifier.weight(1f),style=infoStyle.copy(textAlign=TextAlign.End,color=captionColor,fontWeight=if(captionColor!=controlInk)FontWeight.SemiBold else FontWeight.Normal))
                                     }
-                                    BasicText(label,modifier=Modifier.weight(1f),style=style(14).copy(color=color,textAlign=TextAlign.Start))
-                                }
-                            }
-                            Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                            statusRow(connection.getString("label"),connection.optString("state"),Modifier.combinedClickable(enabled=connection.optBoolean("modeSwitch")||connection.optString("state")!="local",onLongClickLabel=NativeLanguage.text(androidx.compose.ui.platform.LocalContext.current,"選擇備份位置"),onLongClick=if(connection.optBoolean("modeSwitch"))({send("long",connection.getString("id"));Unit})else null,onClick={if(connection.optString("state")!="local")send("click",connection.getString("id"))}))
-                            for(daemon in daemons)statusRow(daemon.getString("label"),daemon.getString("state"))
-                            }
-                        }
-                            }
-                        }
-                        BoxWithConstraints(Modifier.fillMaxWidth()){
-                            val rightWidth=maxOf(labelWidth+valueWidth+8.dp,100.dp).coerceAtMost(maxWidth*.47f)
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top){
-                                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)){heading();connectionDetails()}
-                                Column(Modifier.width(rightWidth),verticalArrangement=Arrangement.spacedBy(6.dp),horizontalAlignment=Alignment.End){
-                                    if(wifiRows.isNotEmpty())wifiInfo()
-                                    menu.optJSONObject("connection")?.optString("detail")?.takeIf{it.isNotEmpty()}?.let{BasicText(it,style=infoStyle.copy(color=text.copy(alpha=.85f),textAlign=TextAlign.End))}
+                                    if(note.isNotEmpty())BasicText(note,style=infoStyle.copy(color=secondaryInk))
                                 }
                             }
                         }
+                        connectionDetailsCard(wifiRows,detail)
                     }
                 }
                 if(page==0) {
-                    menu.getJSONArray("info").objects().forEachIndexed { i,g ->
-                        item("info-$i") {
-                            NativeHomeInfoGroup(g.getJSONArray("rows").objects(),
+                    val infoGroups=menu.getJSONArray("info").objects()
+                    val allRows=infoGroups.flatMap{it.getJSONArray("rows").objects()}
+                    val hasAppRootAuth=infoGroups.any{it.optBoolean("appRootAuthorization")}
+                    if(allRows.isNotEmpty()||hasAppRootAuth){
+                        item("info-bento-dashboard") {
+                            NativeHomeInfoGroup(allRows,
                                 Color(data.optLong("cardColor",0xff242424L).toInt()),
                                 Color(data.optLong("controlForeground",0xffffffffL).toInt()),
-                                 appRootAuthorization=g.optBoolean("appRootAuthorization"))
+                                appRootAuthorization=hasAppRootAuth)
                         }
                     }
                 } else if(page==1) {
-                    for(r in menu.getJSONArray("choices").objects())item(r.getString("id")) {
-                        if(r.getString("kind")=="heading")BasicText(r.getString("label"),style=style(20,true))
-                        else glass(r.getString("label"),!r.optBoolean("disabled"),r.optBoolean("primary")||r.optBoolean("selected"),navigation=r.optBoolean("navigation")||r.optBoolean("backNavigation"),backwards=r.optBoolean("backNavigation")) { send("click",r.getString("id")) }
+                    val topLevel=!menu.has("actionGroup")
+                    val stats=menu.optJSONObject("backupStats")?.takeIf{topLevel && it.length()>0}
+                    val backupSourceLabel=stats?.optString("label").orEmpty()
+                    if(stats!=null)item("backup-stats-overview"){
+                        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+                        val materialContainer=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color.Unspecified
+                        val isDark=controlInk.red>.5f
+                        val tileBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha=.55f) else controlInk.copy(alpha=.05f)
+                        val appColor=if(material)androidx.compose.material3.MaterialTheme.colorScheme.primary else if(isDark)Color(0xFF60A5FA) else Color(0xFF2563EB)
+                        val customColor=if(material)androidx.compose.material3.MaterialTheme.colorScheme.tertiary else if(isDark)Color(0xFFFBBF24) else Color(0xFFD97706)
+                        val isRemote=stats.optString("location")=="remote"
+                        val pillBg=if(material){
+                            if(isRemote)androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer else androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer
+                        }else (if(isRemote)Color(0xFF06B6D4) else Color(0xFF2563EB)).copy(alpha=.15f)
+                        val pillFg=if(material){
+                            if(isRemote)androidx.compose.material3.MaterialTheme.colorScheme.onTertiaryContainer else androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer
+                        }else if(isRemote)(if(isDark)Color(0xFF22D3EE) else Color(0xFF0E7490)) else (if(isDark)Color(0xFF60A5FA) else Color(0xFF2563EB))
+                        val loadingStats=stats.optBoolean("loading")
+                        val statsOk=stats.optBoolean("ok")
+                        val refreshId=stats.optString("refreshId")
+                        val selectId=stats.optString("selectId")
+                        val connection=menu.optJSONObject("connection")?.takeIf{it.has("label")}
+                        val canSwitchMode=connection?.optBoolean("modeSwitch")==true
+                        val canSelect=!statsOk&&selectId.isNotEmpty()&&!loadingStats
+                        val canRefresh=refreshId.isNotEmpty()&&!loadingStats
+                        NativeComponentCard(if(material)"material" else "miuix",cardColor,controlInk,materialContainer=materialContainer,miuixRadius=top.yukonga.miuix.kmp.basic.CardDefaults.CornerRadius){
+                            Column(Modifier.fillMaxWidth().combinedClickable(
+                                enabled=canSelect||canRefresh||canSwitchMode,
+                                onLongClickLabel=if(canSwitchMode)NativeLanguage.text(feedbackContext,"選擇備份位置") else null,
+                                onLongClick=if(canSwitchMode)({send("long",connection!!.getString("id"));Unit}) else null,
+                                onClick={if(canSelect)send("click",selectId) else if(canRefresh)send("click",refreshId)}
+                            ).padding(start=16.dp,end=16.dp,top=16.dp,bottom=14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    BasicText(NativeLanguage.text(feedbackContext,"目錄備份統計"),Modifier.weight(1f),style=style(13,true).copy(color=secondaryInk),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(pillBg).padding(horizontal=9.dp,vertical=3.dp)){
+                                        BasicText(backupSourceLabel,style=style(11,true).copy(color=pillFg),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if(loadingStats&&!statsOk){
+                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                        if(material)androidx.compose.material3.CircularProgressIndicator(modifier=Modifier.size(16.dp),strokeWidth=2.dp)
+                                        else top.yukonga.miuix.kmp.basic.CircularProgressIndicator(progress=null,size=16.dp,colors=top.yukonga.miuix.kmp.basic.ProgressIndicatorColors(tint,tint.copy(alpha=.4f),tint.copy(alpha=.16f)))
+                                        BasicText(NativeLanguage.text(feedbackContext,"正在掃描備份目錄…"),style=style(13).copy(color=secondaryInk))
+                                    }
+                                }else if(!statsOk){
+                                    val blockedHint=stats.optString("blockedHint")
+                                    BasicText(NativeLanguage.text(feedbackContext,if(blockedHint.isNotEmpty()) blockedHint else "點擊掃描目前備份目錄統計"),style=style(13).copy(color=secondaryInk))
+                                }else{
+                                    val appCount=stats.optLong("appCount",0L)
+                                    val appBytes=stats.optLong("appBytes",0L)
+                                    val customCount=stats.optLong("customCount",0L)
+                                    val customBytes=stats.optLong("customBytes",0L)
+                                    val totalBytes=stats.optLong("totalBytes",0L)
+                                    val totalItems=appCount+customCount
+                                    val statsState=stats.optString("statsState")
+                                    val stateSuffix=when{
+                                        statsState=="updating"||loadingStats -> " · "+NativeLanguage.text(feedbackContext,"更新中")
+                                        statsState=="stale" -> " · "+NativeLanguage.text(feedbackContext,"上次統計")
+                                        else -> ""
+                                    }
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.SpaceBetween){
+                                        BasicText(formatBytesShort(totalBytes),style=style(22,true).copy(color=controlInk,fontFeatureSettings="tnum"))
+                                        BasicText(NativeLanguage.text(feedbackContext,"共 $totalItems 項備份")+stateSuffix,style=style(12).copy(color=secondaryInk,fontFeatureSettings="tnum"))
+                                    }
+                                    val denom=(appBytes+customBytes).coerceAtLeast(1L).toFloat()
+                                    val appFrac=if(appBytes+customBytes>0L)(appBytes.toFloat()/denom).coerceIn(0f,1f) else 0f
+                                    val customFrac=if(appBytes+customBytes>0L)(customBytes.toFloat()/denom).coerceIn(0f,1f) else 0f
+                                    Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)).background(tileBg),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                                        if(appFrac>0f)Box(Modifier.weight(appFrac.coerceAtLeast(.04f)).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(appColor))
+                                        if(customFrac>0f)Box(Modifier.weight(customFrac.coerceAtLeast(.04f)).fillMaxHeight().clip(RoundedCornerShape(999.dp)).background(customColor))
+                                    }
+                                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                        Column(Modifier.weight(1f).padding(vertical=2.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                                Box(Modifier.size(8.dp).clip(CircleShape).background(appColor))
+                                                BasicText(NativeLanguage.text(feedbackContext,"已備份應用"),style=style(12).copy(color=secondaryInk),maxLines=1)
+                                            }
+                                            BasicText("$appCount ${NativeLanguage.text(feedbackContext,"個")} · ${formatBytesShort(appBytes)}",style=style(14,true).copy(color=controlInk,fontFeatureSettings="tnum"),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical=4.dp).background(controlInk.copy(alpha=.08f)))
+                                        Column(Modifier.weight(1f).padding(vertical=2.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                                Box(Modifier.size(8.dp).clip(CircleShape).background(customColor))
+                                                BasicText(NativeLanguage.text(feedbackContext,"自定義備份"),style=style(12).copy(color=secondaryInk),maxLines=1)
+                                            }
+                                            BasicText("$customCount ${NativeLanguage.text(feedbackContext,"項")} · ${formatBytesShort(customBytes)}",style=style(14,true).copy(color=controlInk,fontFeatureSettings="tnum"),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if(connection!=null){
+                                    val connEntries=remember(connection){listOf(connection)+connection.optJSONArray("daemons")?.objects().orEmpty()}
+                                    fun stateDot(st:String)=when(st){
+                                        "ready","local" -> Color(0xFF10B981)
+                                        "checking","discovering" -> Color(0xFFF59E0B)
+                                        "offline" -> Color(0xFFEF4444)
+                                        else -> secondaryInk.copy(alpha=.5f)
+                                    }
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(controlInk.copy(alpha=.08f)))
+                                    val connState=connection.optString("state")
+                                    val connAction=Modifier.combinedClickable(
+                                        enabled=canSwitchMode||connState!="local",
+                                        onLongClickLabel=if(canSwitchMode)NativeLanguage.text(feedbackContext,"選擇備份位置") else null,
+                                        onLongClick=if(canSwitchMode)({send("long",connection.getString("id"));Unit}) else null,
+                                        onClick={send("click",connection.getString("id"))}
+                                    )
+                                    @Composable fun connEntryChip(index:Int,item:JSONObject){
+                                        val st=item.optString("state")
+                                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                                            Box(Modifier.size(7.dp).clip(CircleShape).background(stateDot(st)))
+                                            if(index==0){
+                                                if(st=="local"){
+                                                    BasicText(item.getString("caption"),style=style(12,true).copy(color=controlInk),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                }else{
+                                                    BasicText(item.getString("title"),style=style(12,true).copy(color=controlInk),maxLines=1)
+                                                    BasicText(item.getString("caption"),style=style(12).copy(color=secondaryInk),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                }
+                                            }else{
+                                                val shortName=item.getString("title").removeSuffix(" daemon").trim()
+                                                BasicText(shortName,style=style(12,true).copy(color=controlInk),maxLines=1)
+                                            }
+                                        }
+                                    }
+                                    if(connEntries.size==3){
+                                        Row(Modifier.fillMaxWidth().then(connAction).padding(top=3.dp,bottom=1.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Box(Modifier.weight(1f),contentAlignment=Alignment.CenterStart){connEntryChip(0,connEntries[0])}
+                                            Box(Modifier.padding(horizontal=8.dp),contentAlignment=Alignment.Center){connEntryChip(1,connEntries[1])}
+                                            Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd){connEntryChip(2,connEntries[2])}
+                                        }
+                                    }else{
+                                        Row(Modifier.fillMaxWidth().then(connAction).padding(top=3.dp,bottom=1.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                            connEntries.forEachIndexed{index,item->connEntryChip(index,item)}
+                                        }
+                                    }
+                                    for(item in connEntries)if(item.optString("state") !in setOf("local","idle","ready","checking","discovering")){
+                                        BasicText(item.getString("label"),style=style(12).copy(color=secondaryInk))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if(stats==null && topLevel && menu.optJSONObject("connection")?.has("label")==true)item("connection-status"){
+                        connectionDetailsCard()
+                    }
+                    val allChoices=menu.getJSONArray("choices").objects()
+                    val forwardRaw=allChoices.filterNot{it.optBoolean("backNavigation") || it.getString("kind")=="heading"}
+                    val headingChoices=allChoices.filter{it.getString("kind")=="heading"}
+                    for(h in headingChoices)item(h.getString("id")){
+                        BasicText(h.getString("label"),Modifier.padding(horizontal=nativeHeaderInset(material)),style=style(20,true))
+                    }
+                    fun resolveIconKey(choiceId:String,choiceLabel:String,rawKey:String):String = if (rawKey == "list-location") "list_location" else rawKey.ifEmpty{
+                        when{
+                            choiceId=="group:id:backup" || choiceLabel=="備份" || choiceLabel=="备份" -> "backup"
+                            choiceId=="group:id:restore" || choiceLabel=="恢復" || choiceLabel=="恢复" -> "restore"
+                            choiceId=="group:id:tools" || choiceLabel=="工具" -> "tools"
+                            choiceId=="group:id:network" || choiceLabel=="網路連線" || choiceLabel=="网络连接" -> "remote_type"
+                            choiceLabel.contains("進階網路")||choiceLabel.contains("进阶网络")||choiceLabel.contains("診斷")||choiceLabel.contains("诊断") -> "discovery"
+                            choiceLabel.contains("上傳")||choiceLabel.contains("上传") -> "remote_upload_per_app"
+                            choiceLabel.contains("刪除遠端")||choiceLabel.contains("删除远端") -> "blacklist"
+                            choiceLabel.contains("編輯遠端")||choiceLabel.contains("编辑远端") -> "list_location"
+                            choiceLabel.contains("非串流恢復")||choiceLabel.contains("非串流恢复")||choiceLabel.contains("先下載")||choiceLabel.contains("先下载") -> "download-restore"
+                            choiceLabel.contains("串流恢復")||choiceLabel.contains("串流恢复") -> "remote_stream"
+                            choiceLabel=="本地恢復"||choiceLabel=="本地恢复" -> "Output_path"
+                            choiceLabel.contains("已更新") -> "update"
+                            choiceLabel.contains("ssaid",ignoreCase=true) && choiceLabel.contains("不含") -> "selinux"
+                            choiceLabel.contains("ssaid",ignoreCase=true) -> "android"
+                            choiceLabel.contains("統計")||choiceLabel.contains("统计") -> "storage"
+                            choiceLabel.contains("JSON結構")||choiceLabel.contains("JSON结构") -> "script-version"
+                            choiceLabel.contains("重生") -> "reset"
+                            choiceLabel.contains("轉換")||choiceLabel.contains("转换") -> "Backup_suffix"
+                            choiceLabel.contains("停止執行")||choiceLabel.contains("停止执行")||choiceLabel.contains("殺死")||choiceLabel.contains("杀死") -> "pc_auto_shutdown"
+                            choiceLabel.contains("資料夾")||choiceLabel.contains("文件夹")||choiceLabel.contains("媒體")||choiceLabel.contains("媒体") -> "backup_media"
+                            choiceLabel.contains("應用")||choiceLabel.contains("应用") -> "action-app"
+                            choiceLabel.contains("通訊")||choiceLabel.contains("通信")||choiceLabel.contains("簡訊")||choiceLabel.contains("短信")||choiceLabel.contains("聯絡") -> "action-comms"
+                            choiceLabel.contains("Wi-Fi",ignoreCase=true)||choiceLabel.contains("WiFi",ignoreCase=true) -> "action-wifi"
+                            choiceLabel.contains("完整性")||choiceLabel.contains("檢查")||choiceLabel.contains("检查") -> "action-check"
+                            choiceLabel.contains("壓縮")||choiceLabel.contains("压缩") -> "action-zip"
+                            choiceLabel.contains("網路")||choiceLabel.contains("网络")||choiceLabel.contains("連線")||choiceLabel.contains("连接") -> "remote_type"
+                            choiceLabel.contains("恢復")||choiceLabel.contains("恢复")||choiceLabel.contains("還原")||choiceLabel.contains("还原") -> "restore"
+                            choiceLabel.contains("備份")||choiceLabel.contains("备份") -> "backup"
+                            else -> "tools"
+                        }
+                    }
+                    fun resolveSubtitle(choiceId:String,choiceLabel:String):String = when{
+                        topLevel && (choiceId=="group:id:backup" || choiceLabel=="備份" || choiceLabel=="备份") -> NativeLanguage.text(feedbackContext,"應用、資料與媒體完整封存")
+                        topLevel && (choiceId=="group:id:restore" || choiceLabel=="恢復" || choiceLabel=="恢复") -> NativeLanguage.text(feedbackContext,"從本地或遠端還原應用與設定")
+                        topLevel && (choiceId=="group:id:tools" || choiceLabel=="工具") -> NativeLanguage.text(feedbackContext,"壓縮檔完整性檢查與維護功能")
+                        topLevel && (choiceId=="group:id:network" || choiceLabel.contains("網路")||choiceLabel.contains("网络")||choiceLabel.contains("連線")||choiceLabel.contains("连接")) -> NativeLanguage.text(feedbackContext,"管理 SMB 與 WebDAV 遠端連線")
+                        choiceLabel=="備份應用"||choiceLabel=="备份应用" -> NativeLanguage.text(feedbackContext,"依清單完整封存 APK 與應用資料")
+                        choiceLabel.contains("已更新") -> NativeLanguage.text(feedbackContext,"僅封存版本變更的應用，快速省時")
+                        choiceLabel.contains("備份")&&choiceLabel.contains("資料夾") || choiceLabel.contains("备份")&&choiceLabel.contains("文件夹") -> NativeLanguage.text(feedbackContext,"封存媒體、相簿與指定外部目錄")
+                        choiceLabel.contains("備份")&&choiceLabel.contains("WiFi",ignoreCase=true) || choiceLabel.contains("备份")&&choiceLabel.contains("WiFi",ignoreCase=true) -> NativeLanguage.text(feedbackContext,"匯出並保存目前已儲存的無線網路設定")
+                        choiceLabel.contains("上傳")||choiceLabel.contains("上传") -> NativeLanguage.text(feedbackContext,"不重新打包，直接將本地備份推送至遠端")
+                        choiceLabel.contains("串流恢復")&&!choiceLabel.contains("非串流") || choiceLabel.contains("串流恢复")&&!choiceLabel.contains("非串流") -> NativeLanguage.text(feedbackContext,"邊下載邊解壓還原，不佔用本機儲存空間")
+                        choiceLabel.contains("非串流恢復")||choiceLabel.contains("非串流恢复")||choiceLabel.contains("先下載")||choiceLabel.contains("先下载") -> NativeLanguage.text(feedbackContext,"先完整下載封存檔至本機，校驗後再還原")
+                        choiceLabel=="本地恢復"||choiceLabel=="本地恢复" -> NativeLanguage.text(feedbackContext,"從本機備份目錄選擇備份集進行還原")
+                        choiceLabel=="恢復備份"||choiceLabel=="恢复备份" -> NativeLanguage.text(feedbackContext,"依恢復清單完整還原應用與資料")
+                        choiceLabel.contains("ssaid",ignoreCase=true)&&choiceLabel.contains("不含") -> NativeLanguage.text(feedbackContext,"僅還原含 SSAID 應用的安裝與權限狀態")
+                        choiceLabel.contains("ssaid",ignoreCase=true) -> NativeLanguage.text(feedbackContext,"針對含 SSAID 的應用完整還原套件與數據")
+                        choiceLabel.contains("恢復")&&choiceLabel.contains("資料夾") || choiceLabel.contains("恢复")&&choiceLabel.contains("文件夹") -> NativeLanguage.text(feedbackContext,"還原先前封存的自訂資料夾與媒體檔案")
+                        choiceLabel.contains("恢復")&&choiceLabel.contains("wifi",ignoreCase=true) || choiceLabel.contains("恢复")&&choiceLabel.contains("wifi",ignoreCase=true) -> NativeLanguage.text(feedbackContext,"還原封存檔內的 Wi-Fi 無線網路連線設定")
+                        choiceLabel.contains("進階網路")||choiceLabel.contains("进阶网络") -> NativeLanguage.text(feedbackContext,"遠端串流上下行測速、自訂網段與埠掃描")
+                        choiceLabel.contains("編輯遠端")||choiceLabel.contains("编辑远端") -> NativeLanguage.text(feedbackContext,"多選刪除遠端備份項目或重新整理圖示")
+                        choiceLabel.contains("刪除遠端")||choiceLabel.contains("删除远端") -> NativeLanguage.text(feedbackContext,"比對本機已移除應用，一鍵清理遠端舊備份")
+                        choiceLabel.contains("統計")||choiceLabel.contains("统计") -> NativeLanguage.text(feedbackContext,"檢視應用與自訂目錄的封存數量與體積")
+                        choiceLabel.contains("完整性") -> NativeLanguage.text(feedbackContext,"逐一驗證 tar / zst 封存檔結構是否完好")
+                        choiceLabel.contains("JSON結構")||choiceLabel.contains("JSON结构") -> NativeLanguage.text(feedbackContext,"檢查備份索引與設定 JSON 欄位合法性")
+                        choiceLabel.contains("重生") -> NativeLanguage.text(feedbackContext,"保留體積、版本、時間與 SSAID 重建索引")
+                        choiceLabel.contains("轉換")||choiceLabel.contains("转换") -> NativeLanguage.text(feedbackContext,"切換包名與應用名稱備份資料夾命名格式")
+                        choiceLabel.contains("停止執行")||choiceLabel.contains("停止执行")||choiceLabel.contains("殺死")||choiceLabel.contains("杀死") -> NativeLanguage.text(feedbackContext,"安全中止背景執行中的工作並釋放鎖定")
+                        choiceLabel=="工具" -> NativeLanguage.text(feedbackContext,"壓縮檔完整性檢查與維護功能")
+                        else -> ""
+                    }
+                    fun rowSubtitle(row:JSONObject,choiceId:String,choiceLabel:String):String =
+                        row.optString("subtitle").ifEmpty{resolveSubtitle(choiceId,choiceLabel)}
+                    fun submenuPriority(r:JSONObject):Int {
+                        val l=r.getString("label")
+                        return when{
+                            // Backup heroes
+                            l=="備份應用"||l=="备份应用" -> 1
+                            l.contains("已更新") -> 2
+                            // Remote restore heroes (stream first, then download)
+                            l.contains("串流恢復")&&!l.contains("非串流") || l.contains("串流恢复")&&!l.contains("非串流") -> 1
+                            l.contains("非串流恢復")||l.contains("非串流恢复") -> 2
+                            // Local restore heroes
+                            l=="恢復備份"||l=="恢复备份" -> 1
+                            (l.contains("恢復")||l.contains("恢复"))&&(l.contains("資料夾")||l.contains("文件夹")) -> 2
+                            // Network heroes
+                            l.contains("進階網路")||l.contains("进阶网络") -> 1
+                            l.contains("編輯遠端")||l.contains("编辑远端") -> 2
+                            // Tools heroes & safe tail
+                            l.contains("統計")||l.contains("统计") -> 1
+                            l.contains("完整性") -> 2
+                            l.contains("JSON結構")||l.contains("JSON结构") -> 3
+                            l.contains("重生") -> 4
+                            l.contains("轉換")||l.contains("转换") -> 5
+                            l.contains("停止執行")||l.contains("停止执行")||l.contains("殺死")||l.contains("杀死") -> 99
+                            else -> 50
+                        }
+                    }
+                    fun heroAccentFor(iconKey:String,isDark:Boolean):Color = when(iconKey){
+                        "restore","update","action-check","remote_stream" -> if(isDark)Color(0xFF34D399) else Color(0xFF10B981)
+                        "discovery","action-wifi","backup_wifi","script-version" -> if(isDark)Color(0xFF38BDF8) else Color(0xFF0EA5E9)
+                        "backup_media","media_recovery","Output_path","tools","Backup_suffix" -> if(isDark)Color(0xFFFBBF24) else Color(0xFFD97706)
+                        "remote_upload_per_app","selinux","reset" -> if(isDark)Color(0xFFA78BFA) else Color(0xFF7C3AED)
+                        "pc_auto_shutdown","blacklist" -> if(isDark)Color(0xFFFB7185) else Color(0xFFE11D48)
+                        else -> if(isDark)Color(0xFF60A5FA) else Color(0xFF2563EB)
+                    }
+
+                    val orderedChoices=if(topLevel) {
+                        val manageItems=forwardRaw.filter{it.optBoolean("usesBackupSource")}
+                        val otherItems=forwardRaw.filterNot{it.optBoolean("usesBackupSource")}
+                        if(manageItems.isEmpty()) forwardRaw else {
+                            val toolsIdx=otherItems.indexOfFirst{it.optString("id")=="group:id:tools" || it.optString("label")=="工具"}
+                            if(toolsIdx>=0) otherItems.subList(0,toolsIdx)+manageItems+otherItems.subList(toolsIdx,otherItems.size)
+                            else otherItems+manageItems
+                        }
+                    } else forwardRaw.sortedBy(::submenuPriority)
+                    val heroChoices=if(!topLevel && orderedChoices.isNotEmpty()) orderedChoices.take(2) else emptyList()
+                    val listChoices=if(!topLevel) orderedChoices.drop(heroChoices.size) else orderedChoices
+
+                    if(heroChoices.isNotEmpty())item("actions-card-heroes-${menu.optJSONObject("actionGroup")?.optString("label")?:"sub"}"){
+                        val controlText=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
+                        val controlMuted=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else Color(data.optLong("controlMuted",data.optLong("mutedColor")).toInt())
+                        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+                        val isDark=controlText.luminance()>.5f
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            for(r in heroChoices){
+                                val choiceId=r.getString("id")
+                                val choiceLabel=r.getString("label")
+                                val iconKey=resolveIconKey(choiceId,choiceLabel,r.optString("iconKey"))
+                                val sub=rowSubtitle(r,choiceId,choiceLabel)
+                                val enabled=!r.optBoolean("disabled")
+                                val hAccent=heroAccentFor(iconKey,isDark)
+                                val wash=androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(
+                                        hAccent.copy(alpha=if(enabled)(if(isDark).22f else .14f) else .05f),
+                                        hAccent.copy(alpha=if(enabled)(if(isDark).05f else .02f) else .01f),
+                                        Color.Transparent
+                                    )
+                                )
+                                NativeComponentCard(if(material)"material" else "miuix",cardColor,controlText,modifier=Modifier.weight(1f).fillMaxHeight(),backdrop=backdrop,miuixRadius=22.dp){
+                                    Column(
+                                        Modifier.fillMaxSize()
+                                            .background(wash)
+                                            .clickable(enabled=enabled,role=Role.Button){send("click",choiceId)}
+                                            .padding(horizontal=14.dp,vertical=15.dp),
+                                        verticalArrangement=Arrangement.SpaceBetween
+                                    ){
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                            CompositionLocalProvider(LocalNativeSettingIcon provides iconKey){
+                                                NativeSettingIcon(enabled=enabled,badgeSize=40.dp,iconSize=21.dp)
+                                            }
+                                            NativePreferenceArrow(false,controlText.copy(alpha=if(enabled).55f else .22f))
+                                        }
+                                        Spacer(Modifier.height(12.dp))
+                                        Column(verticalArrangement=Arrangement.spacedBy(3.dp)){
+                                            BasicText(
+                                                choiceLabel,
+                                                style=style(15,true).copy(fontWeight=FontWeight.Bold,color=controlText.copy(alpha=if(enabled)1f else .4f)),
+                                                maxLines=2,
+                                                overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                            if(sub.isNotEmpty()){
+                                                BasicText(
+                                                    sub,
+                                                    style=style(12).copy(color=controlMuted.copy(alpha=if(enabled).92f else .42f)),
+                                                    maxLines=2,
+                                                    overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if(!topLevel && heroChoices.isNotEmpty() && listChoices.isNotEmpty())item("actions-more-heading"){
+                        BasicText(
+                            NativeLanguage.text(feedbackContext,"更多項目"),
+                            Modifier.padding(start=nativeHeaderInset(material),top=2.dp).semantics{heading()},
+                            style=style(13,true).copy(color=text.copy(alpha=.62f))
+                        )
+                    }
+
+                    if(listChoices.isNotEmpty())item("actions-card-${menu.optJSONObject("actionGroup")?.optString("label")?:"root"}"){
+                        val controlText=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
+                        val controlMuted=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else Color(data.optLong("controlMuted",data.optLong("mutedColor")).toInt())
+                        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
+                        @Composable fun rowStyle(size:Int,bold:Boolean=false,muted:Boolean=false)=style(size,bold,muted).copy(color=if(muted)controlMuted else controlText)
+                        val count=listChoices.size
+                        NativeSettingsCard(if(material)"material" else "miuix",cardColor,controlText,backdrop=backdrop){
+                            Column(Modifier.padding(horizontal=if(material)0.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(material)2.dp else 0.dp)){
+                                listChoices.forEachIndexed{i,r->
+                                    val choiceId=r.getString("id")
+                                    val choiceLabel=r.getString("label")
+                                    val iconKey=resolveIconKey(choiceId,choiceLabel,r.optString("iconKey"))
+                                    val subtitle=rowSubtitle(r,choiceId,choiceLabel)
+                                    key(choiceId){
+                                        if(!material && i>0)Box(Modifier.fillMaxWidth().height(1.dp).background(controlText.copy(alpha=.06f)))
+                                        NativeSettingSegment(i,count){
+                                            CompositionLocalProvider(LocalNativeSettingIcon provides iconKey){
+                                                val enabled=!r.optBoolean("disabled")
+                                                NativePreferenceRow(choiceLabel,"",subtitle,false,controlText,rowStyle(17),enabled,enabled){send("click",choiceId)}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
+                    if(themePage)item("theme-glass-preview"){
+                        val previewBackdrop=rememberLayerBackdrop()
+                        val gradColors=if(material){
+                            val c=androidx.compose.material3.MaterialTheme.colorScheme
+                            listOf(c.primary,c.tertiary,c.secondary).map{col->
+                                if(col.luminance()>.35f)androidx.compose.ui.graphics.lerp(col,Color(0xFF141824),.58f) else col
+                            }
+                        }else listOf(Color(0xFF2563EB),Color(0xFF6366F1),Color(0xFF06B6D4))
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))){
+                            Box(Modifier.matchParentSize().layerBackdrop(previewBackdrop)
+                                .background(androidx.compose.ui.graphics.Brush.linearGradient(gradColors))) {
+                                Box(Modifier.align(Alignment.TopEnd).offset(x=24.dp,y=(-24).dp).size(110.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha=.22f)))
+                                Box(Modifier.align(Alignment.BottomStart).offset(x=(-20).dp,y=24.dp).size(90.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha=.16f)))
+                            }
+                            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                BasicText(NativeLanguage.text(feedbackContext,"即時液態玻璃預覽"),style=style(12,true).copy(color=Color.White.copy(alpha=.88f)))
+                                LiquidButton(onClick={},backdrop=previewBackdrop,isLightTheme=false,consumeHorizontalDrag=true,
+                                    shape=RoundedCornerShape(uiStyle.buttonRadius.dp),
+                                    modifier=Modifier.fillMaxWidth().heightIn(min=64.dp)){
+                                    Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha=.24f)),contentAlignment=Alignment.Center){
+                                            val previewIcon=if(material)Icons.Default.Apps else MiuixIcons.GridView
+                                            if(material)androidx.compose.material3.Icon(previewIcon,null,Modifier.size(20.dp),tint=Color.White)
+                                            else top.yukonga.miuix.kmp.basic.Icon(previewIcon,null,Modifier.size(20.dp),tint=Color.White)
+                                        }
+                                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                                            BasicText(NativeLanguage.text(feedbackContext,"液態玻璃範例"),style=style(15,true).copy(color=Color.White))
+                                            val blurPct=if(glassControls.blurStrength>0f&&data.optBoolean("glassBlur",true))glassControls.blurStrength.roundToInt() else 0
+                                            BasicText(NativeLanguage.text(feedbackContext,"模糊 ${blurPct}% · 折射 ${glassControls.refraction.roundToInt()}% · 透明 ${glassControls.transparency.roundToInt()}%"),
+                                                style=style(12).copy(color=Color.White.copy(alpha=.85f)),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha=.24f)).padding(horizontal=10.dp,vertical=4.dp)){
+                                            BasicText(NativeLanguage.text(feedbackContext,"通透"),style=style(11,true).copy(color=Color.White))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val groups=appearanceRows.groupBy{it.optString("cardGroup","backup")}.toMutableMap()
                     if(!themePage&&!groups.containsKey("about"))groups["about"]=emptyList()
                     for((group,rows) in groups){
+                        val groupHeading=if(themePage) "" else when(group){
+                            "backup" -> NativeLanguage.text(feedbackContext,"備份與外觀")
+                            "monitor" -> NativeLanguage.text(feedbackContext,"懸浮監控")
+                            "about" -> NativeLanguage.text(feedbackContext,"資訊與除錯")
+                            else -> ""
+                        }
+                        if(groupHeading.isNotEmpty()&&rows.isNotEmpty())item("appearance-heading-$group"){
+                            BasicText(groupHeading,Modifier.padding(start=nativeHeaderInset(material),top=4.dp).semantics{heading()},
+                                style=style(13,true).copy(color=text.copy(alpha=.62f)))
+                        }
                         item("appearance-card-$group"){
-                            val shortcut=!themePage&&group=="about"
-                            val count=rows.size+if(shortcut)1 else 0
+                            val count=rows.size
                             NativeSettingsCard(if(material)"material" else "miuix",Color(data.optLong("cardColor",0xff242424L).toInt()),Color(data.optLong("controlForeground",data.optLong("foreground")).toInt()),backdrop=backdrop){
                                 Column(Modifier.padding(horizontal=if(material)0.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(material)2.dp else 0.dp)){
                                     rows.forEachIndexed{i,r->
@@ -488,31 +1057,63 @@ internal fun validateNativeMenu(menu:JSONObject?) {
                                             appearanceRow(i,r,count)
                                         }
                                     }
-                                    if(shortcut)shortcutRow(rows.size,count)
                                 }
                             }
                         }
                     }
                     if(themePage)item("theme-return"){
                         val back=menu.getJSONObject("themeBack")
-                        glass(back.getString("label"),navigation=true,backwards=true){send("click",back.getString("id"))}
+                        nativeBackRowCard(back.getString("label")){send("click",back.getString("id"))}
                     }
                 }
             }
         }
-        if(tabs.size==4) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged{navigationHeight=it.height}.padding(start=16.dp,end=16.dp,bottom=navigationBottom,top=8.dp)) {
+        val hasWallpaper=NativeUserWallpaper.enabled&&NativeUserWallpaper.rendered!=null
+        if(tabs.size==4&&throughContent&&!hasWallpaper){
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navigationInset+28.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent,background.copy(alpha=.94f),background))))
+        }
+        if(tabs.size==4) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged{navigationHeight=it.height}.padding(start=28.dp,end=28.dp,bottom=navigationBottom,top=navigationTopSpace), contentAlignment=Alignment.BottomCenter) {
+            // The floating bar can cross an opaque list card or exposed wallpaper.
+            // layoutInfo offsets include the list's leading content padding.
+            val tabCenterFromTop=with(density){(navigationTopSpace + LiquidBottomTabsHeight / 2).roundToPx()}
+            val sampleRadius=with(density){12.dp.roundToPx()}
+            val overCard by remember(throughContent,lists,pager,navigationHeight,tabCenterFromTop,sampleRadius){
+                derivedStateOf {
+                    val layout=lists[pager.currentPage].layoutInfo
+                    val center=layout.viewportEndOffset-navigationHeight+tabCenterFromTop
+                    throughContent&&layout.visibleItemsInfo.any{item->
+                        val key=item.key as? String
+                        (key?.startsWith("info-")==true||key?.startsWith("appearance-card-")==true||key?.startsWith("actions-card-")==true||key?.startsWith("actions-back-")==true||key=="backup-stats-overview")&&
+                            item.offset<center+sampleRadius&&item.offset+item.size>center-sampleRadius
+                    }
+                }
+            }
+            val ink=if(overCard||glassControls.opacity>=.5f)controlInk else text
+            val navAccent=if(ink.luminance()>.5f&&tint.luminance()<.22f)androidx.compose.ui.graphics.lerp(tint,Color.White,.38f) else tint
             LiquidBottomTabs(selectedTabIndex={if(pager.isScrollInProgress)pager.targetPage else pager.settledPage},onTabSelected={if(it in 0..2)navigate(it)},backdrop=if(throughContent)navigationBackdrop else backdrop,tabsCount=4,selectableTabs=3,
                 predictiveBackPosition={if(predictingBack)pager.currentPage+pager.currentPageOffsetFraction else null},
-                pageDragPosition={if(pager.isScrollInProgress&&pageAnimations==0&&!predictingBack)pager.currentPage+pager.currentPageOffsetFraction else null},isLightTheme=text.red<.5f,accentColor=tint,modifier=Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { index,tab -> LiquidBottomTab(modifier=Modifier.semantics{selected=index==pager.settledPage},onClick={
+                pageDragPosition={if(pager.isScrollInProgress&&pageAnimations==0&&!predictingBack)pager.currentPage+pager.currentPageOffsetFraction else null},isLightTheme=!data.optBoolean("controlDark"),accentColor=navAccent) {
+                tabs.forEachIndexed { index,tab -> LiquidBottomTab(modifier=Modifier.defaultMinSize(minWidth=76.dp).semantics{selected=index==pager.settledPage},onClick={
                     if(!tab.optBoolean("disabled")) { if(index<3)navigate(index) else dispatch.invoke(tab.getString("id"),epoch) }
                 }) {
-                    val ink=text
+                    val selectedLayer=com.kyant.backdrop.catalog.components.LocalLiquidBottomTabSelectedLayer.current
+                    val edge=(if(ink.luminance()>.5f)Color.Black else Color.White).copy(alpha=if(selectedLayer)0f else .8f*glassControls.transparency/100f)
                     val icon=if(material)when(index){0->Icons.Default.Home;1->Icons.Default.Apps;2->Icons.Default.Settings;else->Icons.Default.PowerSettingsNew} else when(index){0->MiuixIcons.Home;1->MiuixIcons.GridView;2->MiuixIcons.Settings;else->MiuixIcons.Close2}
-                    if(material)androidx.compose.material3.Icon(icon,null,Modifier.size(22.dp),tint=ink)
-                    else top.yukonga.miuix.kmp.basic.Icon(icon,null,Modifier.size(22.dp),tint=ink)
-                    // Keep the independent liquid-glass label metrics unchanged.
-                    BasicText(tab.getString("label"),style=TextStyle(color=ink,fontSize=(14*scale).sp,fontWeight=FontWeight.Medium))
+                    val painter=rememberVectorPainter(icon)
+                    val iconModifier=Modifier.size(24.dp).drawBehind {
+                        if(edge.alpha>0f)translate(left=0f,top=1.dp.toPx()){
+                            with(painter){draw(size,colorFilter=ColorFilter.tint(edge))}
+                        }
+                    }
+                    if(material)androidx.compose.material3.Icon(icon,null,iconModifier,tint=ink)
+                    else top.yukonga.miuix.kmp.basic.Icon(icon,null,iconModifier,tint=ink)
+                    val labelShadow=if(edge.alpha>0f)Shadow(edge,Offset(0f,with(density){1.dp.toPx()}),with(density){1.5.dp.toPx()}) else null
+                    BasicText(
+                        tab.getString("label"),
+                        style=TextStyle(color=ink,shadow=labelShadow,fontSize=(11*scale).sp,lineHeight=(14*scale).sp,fontWeight=FontWeight.Medium),
+                        maxLines=1, softWrap=false, overflow=androidx.compose.ui.text.style.TextOverflow.Visible
+                    )
                 } }
             }
         }

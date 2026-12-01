@@ -15,30 +15,32 @@ Android 應用與資料備份工具，提供原生 App 介面、本地備份及 
   <a href="https://github.com/YAWAsau/backup_script/releases/latest">下載最新版</a> ·
   <a href="docs/USER_GUIDE.md">使用指南</a> ·
   <a href="docs/FAQ.md">常見問題</a> ·
+  <a href="RELEASE_NOTES.md">本次更新</a> · <a href="CHANGELOG.md">完整更新日誌</a>
 </p>
 
 ## 特色
 
-- **應用與資料**：批次備份／恢復 APK、Split APK、應用資料、OBB、自訂資料夾及 Wi-Fi 設定。
-- **應用狀態**：支援 SSAID、權限、AppOps 與電池策略等狀態的備份與恢復。
-- **本地與遠端**：支援 SMB／WebDAV、自動搜尋設備及串流備份／恢復，減少本機暫存空間需求。
-- **連線狀態**：已保存連線先在背景驗證；首頁顯示驗證連線實際協商的 SMB 版本，離線後清除舊值。
-- **跳過未變更項目**：依版本、大小與狀態紀錄判斷是否需要重新備份。
-- **雙介面風格**：Material／Miuix、深淺色、壁紙與液態玻璃，支援繁體／簡體中文，切換時同步轉換地區用詞。
-- **背景工作**：關閉畫面後繼續執行，重新啟動可接回進度；提供日誌、狀態通知與除錯包。
+- **獨立 APK 執行與自動更新**：內嵌完整後端（Shell／Dex／Rust），無須手動解壓或透過終端執行 `start.sh`；內建 GitHub Release 新版檢測、簽章驗證與 Root 靜默升級。
+- **應用、系統與媒體備份**：批次備份／恢復 APK、Split APK、應用資料、OBB、通話紀錄、簡訊、Wi-Fi 設定與自訂資料夾，並支援完整本機與遠端備份管理。
+- **應用狀態與安全守護**：支援 SSAID、權限、AppOps 與電池策略備份還原；採 Rust daemon 獨占 UID 凍結守護與 `SettingsProvider` 安裝驗證策略。
+- **本地與遠端**：支援 SMB／WebDAV、自動搜尋設備及串流備份／恢復；內建「速度測試」工具可實測本機 UFS 與遠端傳輸速率。
+- **跳過未變更項目**：依版本、大小與狀態紀錄判斷是否需要重新備份；異常中斷遺留的暫存封存檔支援背景自動清理。
+- **雙介面風格與原生繁簡**：支援 Material 3／Miuix 雙風格、深淺色、自訂桌布與液態玻璃；內建純 Rust OpenCC（`s2twp`／`tw2sp`）即時切換繁體／簡體地區用詞。
+- **懸浮窗與跨版本接回**：提供系統懸浮窗即時進度與 Rust 權威 ETA；退至背景或跨版本重開皆可安全接回進行中的工作，並自動封存異常診斷包。
 
+目前版本：**v1417**。本次新增與修復見 [發行說明](RELEASE_NOTES.md) 或 [GitHub Releases](https://github.com/YAWAsau/backup_script/releases/latest)。
 
 ## 開始使用
 
-**需求：Android 9 以上、arm64 裝置及 Root 權限（Magisk／KernelSU）。**
+**需求：Android 9 以上、arm64 裝置及 Root 權限（Magisk／KernelSU／KernelSU Next／APatch）。**
 
-1. 從 [Releases](https://github.com/YAWAsau/backup_script/releases/latest) 下載完整手機執行包並解壓。
-2. 使用已取得 Root 權限的 MT 管理器或終端執行 `start.sh`，依提示進入 SpeedBackup App。
-3. 在「設定 → 備份設定」選擇備份位置與項目，儲存後到功能頁開始備份。
+1. 從 [Releases](https://github.com/YAWAsau/backup_script/releases/latest) 下載並安裝 `SpeedBackup-v*.apk`。
+2. 開啟 SpeedBackup，依引導授予 Root 權限後即自動進入主介面。
+3. 在「設定 → 備份設定」選擇備份位置與項目，儲存後到「功能」頁開始備份或恢復。
 
-本地恢復請執行備份目錄中的 `start.sh`；遠端恢復可從 App 選擇先下載或串流恢復。完整步驟見 [使用指南](docs/USER_GUIDE.md)。
+> **舊版腳本用戶遷移**：直接下載安裝新版獨立 APK 即可使用，既有的本機／遠端備份目錄與資料格式完全相容，無須透過舊版腳本執行線上更新。
 
-更新前請讓工作正常結束並退出腳本，使用同一發行包的完整工具。GitHub 自動產生的 **Source code** 壓縮檔是原始碼，不能當作完整手機執行包。
+GitHub 自動產生的 **Source code** 壓縮檔為原始碼，並非可安裝的手機執行包。完整操作說明見 [使用指南](docs/USER_GUIDE.md)。
 
 ## 文件
 
@@ -48,6 +50,13 @@ Android 應用與資料備份工具，提供原生 App 介面、本地備份及 
 | 進階設定欄位 | [設定檔參考](docs/CONFIGURATION.md) |
 | 常見問題、日誌與核驗範圍 | [問題排查](docs/FAQ.md) |
 | 後端分工、資料格式與相容性 | [架構說明](docs/ARCHITECTURE.md) |
+| 從原始碼編譯 | [建置指南](BUILDING.md) · [來源範圍](docs/UPSTREAM_SOURCES.md) |
+
+## 原始碼與建置
+
+本專案已附帶 APK／Dex／Rust 所需的上游來源與依賴。依 [建置指南](BUILDING.md) 備妥工具後，直接執行 `./build.ps1`，即可依序建置 APK → Dex → Rust；Fork 可產生自己的簽章，無須另外還原上游包。
+
+busybox、zstd、SMB、tar 的原始碼及建置目錄不包含在此包，`tools/` 必要執行檔仍保留。詳見 [來源範圍](docs/UPSTREAM_SOURCES.md)。
 
 ## 問題回報
 

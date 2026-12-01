@@ -48,20 +48,25 @@ final class NativeFileClient {
         }
         String root=System.getenv("SPEEDBACKUP_RUN_TMPDIR");need(root!=null,"run directory missing");
         File run=new File(root);privateDir(run);
-        File dir=new File(run,"fo-"+UUID.randomUUID().toString().replace("-","").substring(0,16));
-        need(new File(dir,"fileops.sock").getPath().getBytes(StandardCharsets.UTF_8).length<104,"file RPC socket path too long");
+        File dir=new File(run,"f"+UUID.randomUUID().toString().replace("-","").substring(0,12));
+        need(new File(dir,"f.sock").getPath().getBytes(StandardCharsets.UTF_8).length<104,"file RPC socket path too long");
         need(dir.mkdir(),"cannot create file RPC directory");Os.chmod(dir.getPath(),0700);privateDir(dir);
         String selected=System.getenv("SPEEDBACKUP_FILEOPS_NATIVE");
         if(selected==null || selected.isEmpty()) {String cg=CgroupFreezeUtil.nativeHelperPath();need(cg!=null,"native helper missing");selected=new File(new File(cg).getParentFile(),"speednative").getPath();}
         File helper=new File(selected).getCanonicalFile();
         StructStat exe=Os.stat(helper.getPath());need(OsConstants.S_ISREG(exe.st_mode)&&exe.st_uid==0&&(exe.st_mode&0022)==0,"unsafe native executable");
         int owner=android.os.Process.myPid();Long ownerStart=DaemonBootstrap.readProcStarttime(owner);need(ownerStart!=null,"owner missing");
-        socket=new File(dir,"fileops.sock");
-        process=new ProcessBuilder(helper.getPath(),"speedscan","file-daemon",socket.getPath(),Integer.toString(owner),ownerStart.toString())
-            .redirectErrorStream(true).redirectOutput(new File(dir,"daemon.log")).start();
-        pid=processPid(process);need(pid>1,"file RPC PID unavailable");started=DaemonBootstrap.readProcStarttime(pid);
-        long until=SystemClock.elapsedRealtime()+5000;
-        while(!socket.exists()&&process.isAlive()&&SystemClock.elapsedRealtime()<until)Thread.sleep(10);
+        socket=new File(dir,"f.sock");
+        try(EventGate events=new EventGate(dir)) {
+            process=new ProcessBuilder(helper.getPath(),"speedscan","file-daemon",socket.getPath(),Integer.toString(owner),ownerStart.toString())
+                .redirectErrorStream(true).redirectOutput(new File(dir,"daemon.log")).start();
+            events.child(process);
+            pid=processPid(process);need(pid>1,"file RPC PID unavailable");started=DaemonBootstrap.readProcStarttime(pid);
+            long until=SystemClock.elapsedRealtimeNanos()+TimeUnit.SECONDS.toNanos(5);
+            // Preserve the original suspend-inclusive timeout: Java monitor waits use MONOTONIC.
+            // File/exit events wake immediately; the original10ms bound only rechecks BOOTTIME.
+            for(;;){long ticket=events.snapshot();long remaining=until-SystemClock.elapsedRealtimeNanos();if(socket.exists()||!process.isAlive()||remaining<=0)break;events.await(ticket,System.nanoTime()+Math.min(remaining,TimeUnit.MILLISECONDS.toNanos(10)));}
+        }
         need(socket.exists()&&process.isAlive()&&started!=null,"file RPC startup failed");
         Reply hello=exchange(Arrays.asList("SBFILE1",id(),"HELLO"),3000,false);
         need(hello.state.equals("hello")&&hello.rc==0&&new String(hello.body,StandardCharsets.UTF_8).equals(FILE_CONTRACT),"file RPC protocol mismatch");
@@ -108,7 +113,8 @@ final class NativeFileClient {
             } finally {timer.cancel(false);}
         } catch(Exception e){throw new TransportFailure(written,e);}
     }
-    static synchronized void run(String... args)throws Exception {
+    // False is reserved for the authenticated pre-mutation receipt on conditional clear.
+    static synchronized boolean run(String... args)throws Exception {
         need(!uncertain,"previous file RPC outcome uncertain; restore session stopped");
         long ensureStart=SystemClock.elapsedRealtime();
         ensure();long ensureMs=SystemClock.elapsedRealtime()-ensureStart;
@@ -125,6 +131,11 @@ final class NativeFileClient {
             }
             // The broker merges worker stdout/stderr; only its waitpid result decides
             // success. Keep the entire failed response on stderr (no text filtering).
+            String diagnostics=new String(r.body,StandardCharsets.UTF_8);
+            if (r.state.equals("done") && r.rc==75 && args[0].equals("internal-tree-clear-if-gone") &&
+                    Arrays.asList(diagnostics.split("\n")).contains("INTERNAL_CLEAR_LIVE_BEFORE_MUTATION")) {
+                return false;
+            }
             if(r.rc!=0) {
                 System.err.write(r.body);System.err.flush();
                 throw new OperationFailure(r.rc);
@@ -132,7 +143,6 @@ final class NativeFileClient {
             // package-maps is deliberately best-effort; fresh workers can also
             // fail OOM protection without failing their operation. Keep these
             // real errors visible even with a zero operation return code.
-            String diagnostics=new String(r.body,StandardCharsets.UTF_8);
             for(String line:diagnostics.split("\n")) {
                 if(line.startsWith("RESTORE_PACKAGE_MAP_UPDATE_ERROR ") || line.startsWith("OOM_PROTECT "))System.err.println(line);
             }
@@ -140,6 +150,7 @@ final class NativeFileClient {
             // bounded run log, which does not recreate finalized run directories.
             DiagnosticLog.write("root_daemon_diagnostic.log", diagnostics
                 + "FILE_RPC_OK command="+args[0]+" elapsedMs="+(SystemClock.elapsedRealtime()-begin)+" ensureMs="+ensureMs);
+            return true;
         } catch(Exception e){
             if(e instanceof TransportFailure && ((TransportFailure)e).written)uncertain=true;
             if(e instanceof OperationFailure && ((OperationFailure)e).code==125)uncertain=true;

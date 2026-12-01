@@ -307,7 +307,73 @@ fn disambiguate_labels(text: &str, home: &str) -> String {
     comments.join("\n") + "\n"
 }
 
+fn decode_old_list(old: &str) -> Result<String, String> {
+    if !old.trim_start().starts_with('{') {
+        return Ok(old.to_string());
+    }
+    let val: serde_json::Value = serde_json::from_str(old).map_err(|_| "invalid JSON appList".to_string())?;
+    let root = val.as_object().ok_or_else(|| "invalid JSON appList root".to_string())?;
+    if root.get("schema").and_then(|v| v.as_str()) != Some("speedbackup.list.v1")
+        || root.get("kind").and_then(|v| v.as_str()) != Some("apps")
+    {
+        return Err("unsupported JSON appList schema".into());
+    }
+    let items = root.get("items").and_then(|v| v.as_array()).ok_or_else(|| "missing JSON appList items".to_string())?;
+    let mut out = String::with_capacity(items.len() * 48);
+    for item in items {
+        let obj = item.as_object().ok_or_else(|| "invalid JSON appList item".to_string())?;
+        let label = obj.get("label").and_then(|v| v.as_str()).ok_or_else(|| "missing label".to_string())?;
+        let pkg = obj.get("pkg").and_then(|v| v.as_str()).ok_or_else(|| "missing pkg".to_string())?;
+        let enabled = obj.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+        let data_only = obj.get("dataOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+        if !enabled { out.push('#'); }
+        if data_only { out.push('!'); }
+        out.push_str(label);
+        out.push(' ');
+        out.push_str(pkg);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn encode_apps_json(text: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len() * 2 + 64);
+    out.push_str("{\"schema\":\"speedbackup.list.v1\",\"kind\":\"apps\",\"items\":[");
+    let mut items = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() { continue; }
+        let disabled = trimmed.starts_with(['#', '＃']);
+        let body = if disabled { trimmed[trimmed.chars().next().unwrap().len_utf8()..].trim_start() } else { trimmed };
+        let data_only = body.starts_with(['!', '！']);
+        let body = if data_only { &body[body.chars().next().unwrap().len_utf8()..] } else { body };
+        let fields: Vec<_> = body.split_whitespace().collect();
+        if fields.len() != 2 || !package(fields[1]) || fields[1] == HOST_PACKAGE { continue; }
+        items.push((fields[0], fields[1], !disabled, data_only));
+    }
+    if !items.is_empty() {
+        out.push('\n');
+        for (idx, (label, pkg, enabled, data_only)) in items.iter().enumerate() {
+            out.push_str("{\"label\":");
+            out.push_str(&serde_json::to_string(label).map_err(|e| e.to_string())?);
+            out.push_str(",\"pkg\":");
+            out.push_str(&serde_json::to_string(pkg).map_err(|e| e.to_string())?);
+            out.push_str(",\"enabled\":");
+            out.push_str(if *enabled { "true" } else { "false" });
+            out.push_str(",\"dataOnly\":");
+            out.push_str(if *data_only { "true" } else { "false" });
+            out.push('}');
+            if idx + 1 < items.len() { out.push(','); }
+            out.push('\n');
+        }
+    }
+    out.push_str("]}\n");
+    Ok(out)
+}
+
 fn merge_report(old: &str, inventory: &str, whitelist: &str, blacklist: &str, mode: &str, user: &str) -> Result<MergeReport, String> {
+    let old_owned = decode_old_list(old)?;
+    let old = old_owned.as_str();
     if !matches!(mode, "true" | "false") || user.parse::<u32>().is_err() { return Err("invalid mode/user".into()); }
     let mut unknown = BTreeSet::new();
     let mut installed = BTreeSet::new();
@@ -460,7 +526,8 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         let mut output = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&args[6]).map_err(|error| error.to_string())?;
-        output.write_all(result.text.as_bytes()).and_then(|_| output.sync_all()).map_err(|error| error.to_string())?;
+        let final_payload = if args[6].ends_with(".json") { encode_apps_json(&result.text)? } else { result.text };
+        output.write_all(final_payload.as_bytes()).and_then(|_| output.sync_all()).map_err(|error| error.to_string())?;
         if args.len() == 8 {
             println!("APPLIST_REPORT_1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", result.count, result.removed,
                 if result.home.is_empty() { "-" } else { &result.home }, if result.ime.is_empty() { "-" } else { &result.ime }, result.quantity, result.old_count, result.added, usize::from(result.blacklist_enabled));

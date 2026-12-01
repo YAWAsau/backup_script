@@ -8,10 +8,36 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.compositeOver
 
 internal class NativeAppearance(private val context:Context) {
-    private val defaults=linkedMapOf("style" to "miuix","material-palette" to "TonalSpot","material-spec" to "SPEC_2025","appearance" to "system","scale" to "100","monet" to "on","miuix-monet" to "off","glass-blur" to "on","glass-blur-strength" to "100","glass-light" to "100","glass-transparency" to "100","glass-refraction" to "100","glass-adaptive" to "off","glass-content" to "off","font-adaptive" to "off","language" to "zh-Hant")
+    private val defaults=linkedMapOf("style" to "miuix","material-palette" to "TonalSpot","material-spec" to "SPEC_2025","appearance" to "system","scale" to "100","monet" to "on","miuix-monet" to "off","glass-blur" to "on","glass-blur-strength" to "100","glass-light" to "100","glass-transparency" to "100","glass-refraction" to "100","glass-adaptive" to "off","glass-content" to "off","font-adaptive" to "off","language" to "zh-Hant","monitor-transparency" to "65")
     val values=LinkedHashMap(defaults)
-    // A local appearance-only snapshot lets shortcut errors render before root/API startup.
-    private val local=context.getSharedPreferences("native-appearance",Context.MODE_PRIVATE)
+    private val file=java.io.File(context.filesDir,".speedbackup/appearance/preferences.json")
+    private val legacy=context.getSharedPreferences("native-appearance",Context.MODE_PRIVATE)
+    fun legacyValues(importedOnly:Boolean):JSONObject {
+        val result=JSONObject()
+        val all=legacy.all
+        for(key in defaults.keys){
+            if(importedOnly && all["imported-$key"]!=true)continue
+            val value=all[key]?:continue
+            if(value is String || key=="monitor-transparency" && value is Int)result.put(key,value.toString())
+        }
+        return result
+    }
+    fun finishImport(){
+        if(!file.isFile)return
+        val saved=JSONObject(file.readText())
+        val all=legacy.all
+        if(all.isEmpty())return
+        val edit=legacy.edit()
+        var changed=false
+        for(key in defaults.keys){
+            val value=all[key]?.toString()?:continue
+            if(saved.optString(key)==value || key=="appearance" && saved.optString(key)==value+"\tfull"){
+                edit.remove(key).remove("imported-$key")
+                changed=true
+            }
+        }
+        if(changed && edit.commit() && legacy.all.isEmpty())context.deleteSharedPreferences("native-appearance")
+    }
     private fun normalizeAppearance() {
         values["appearance"]=when(values["appearance"]?.trim()?.substringBefore('\t')) {
             "amoled","rainbow"->"dark"
@@ -23,23 +49,20 @@ internal class NativeAppearance(private val context:Context) {
         }
     }
     fun loadLocal(){
-        for(key in defaults.keys)local.getString(key,null)?.let{values[key]=it}
+        val data=if(file.isFile)runCatching{JSONObject(file.readText())}.getOrNull() else null
+        val source=data?:legacyValues(false)
+        for((key,default) in defaults)values[key]=source.optString(key,default)
         normalizeAppearance()
-    }
-    private fun rememberLocal(){
-        val changed=values.filter{(key,value)->local.getString(key,null)!=value}
-        if(changed.isNotEmpty())local.edit().apply{for((key,value) in changed)putString(key,value)}.apply()
     }
     fun load(api:NativeApi){
         val preferences=try{JSONObject(api.get("preferences"))}catch(e:NativeApi.ApiFailure){if(e.status==400||e.status==404)null else throw e}
-        for((key,default) in defaults)values[key]=(preferences?.optString(key,null)?:if(key in setOf("font-adaptive","glass-content","material-palette","material-spec","miuix-monet"))default else api.get(key)).trim().substringBefore('\t').ifEmpty{default}
+        for((key,default) in defaults)values[key]=(preferences?.optString(key,null)?:if(key in setOf("monitor-transparency","font-adaptive","glass-content","material-palette","material-spec","miuix-monet"))default else api.get(key)).trim().substringBefore('\t').ifEmpty{default}
         normalizeAppearance()
         for(key in listOf("glass-blur-strength","glass-light","glass-transparency","glass-refraction"))values[key]=(values[key]?.toIntOrNull()?:100).coerceIn(0,100).toString()
     }
     fun dark():Boolean=when(values["appearance"]){"dark","night","space"->true;"light"->false;else->(context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES}
     fun apply(model:JSONObject):JSONObject {
         normalizeAppearance()
-        rememberLocal()
         val material=values["style"]=="material"
         val dark=dark()
         val night=values["appearance"]=="night"

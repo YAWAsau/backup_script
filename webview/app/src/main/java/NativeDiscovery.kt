@@ -17,6 +17,8 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
     }
     private val id=UUID.randomUUID().toString().replace("-","")
     private val stopped=AtomicBoolean()
+    private val credentials=DiscoveryCredentials()
+    fun credentialsFor(endpoint:Endpoint)=credentials.forUrl(endpoint.url)
     private var closed=false
     private var targetTransport:NativeApi?=null
     private var targetId=""
@@ -67,6 +69,7 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
     }
     fun resolve(endpoint:Endpoint,user:String,password:String,onAuthenticationRequired:(Endpoint,String)->Unit,onVerified:(Endpoint)->Unit){
         if(closed||resolving)return
+        credentials.clear()
         stop();resolving=true;message=if(endpoint.type=="SMB")"正在讀取共用資料夾並確認地址…" else "正在確認 WebDAV 完整地址…"
         val api=session.api.fork();targetTransport=api
         targetId=UUID.randomUUID().toString().replace("-","")
@@ -86,7 +89,9 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
                         else if(result.optBoolean("verified"))onVerified(endpoint)
                         else {
                             val urls=result.getJSONArray("urls")
-                            endpoints=(0 until urls.length()).map{endpoint.copy(url=urls.getString(it))}
+                            val resolvedUrls=(0 until urls.length()).map{urls.getString(it)}
+                            credentials.remember(resolvedUrls,user,password)
+                            endpoints=resolvedUrls.map{endpoint.copy(url=it)}
                             message="已找到完整地址，請選擇共用資料夾；確認可存取後即可儲存。"
                             if(endpoints.size==1)resolve(endpoints.single(),user,password,onAuthenticationRequired,onVerified)
                         }
@@ -99,6 +104,7 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
     }
     override fun close(){
         closed=true
+        credentials.clear()
         val requestId=targetId
         if(targetTransport!=null&&requestId.isNotEmpty())Thread({
             try{session.api.fork().use{it.post("discovery-target-stop",requestId)}}catch(_:Exception){}

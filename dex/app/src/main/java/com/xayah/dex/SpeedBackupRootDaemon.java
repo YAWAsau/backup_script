@@ -241,6 +241,11 @@ public final class SpeedBackupRootDaemon {
         }
         byte[] bodyBytes = header.readBody(in);
         if (hiddenApi) {
+            if (InstallVerification.accepts(command)) {
+                DisplayTimeoutSettings.Result result = InstallVerification.run(bodyBytes);
+                writeHotResult(out, command, result.rc, result.name, result.body);
+                return;
+            }
             if (BackupUtilities.accepts(command)) {
                 DisplayTimeoutSettings.Result result=BackupUtilities.run(command,bodyBytes);
                 writeHotResult(out,command,result.rc,result.name,result.body);

@@ -1,6 +1,7 @@
 package io.github.yawasau.speedbackup.webview
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -10,6 +11,9 @@ import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator as MiuixCircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorColors as MiuixProgressIndicatorColors
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -19,12 +23,16 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.components.GlassMaterial
 import org.json.JSONObject
 import kotlinx.coroutines.isActive
+
+internal fun nativeDocumentRoute(data:JSONObject?):String = data?.let {
+        it.optJSONObject("picker")?.let{picker->"picker:"+picker.getString("session")} ?: it.optString("sectionRoute").takeIf{key->key.isNotEmpty()} ?: it.optJSONObject("menu")?.let{menu->"menu:"+menu.optString("title")}
+            ?:it.optJSONObject("screen")?.let{screen->screen.optString("key")} ?:"picker"
+    }?:""
 
 /** Semantic documents only; scrolling, geometry and hit testing belong to Compose. */
 class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
@@ -38,8 +46,9 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
     private var menuHandoff by mutableStateOf(false)
     private var handoffTerminal:Prepared?=null
     fun hasContent():Boolean=state!=null
+    private var restoredParent by mutableStateOf<Prepared?>(null)
     private var menuReturnRoute=""
-    fun resetNavigationHistory(){menuReturnRoute="";navigationGeneration++}
+    fun resetNavigationHistory(){restoredParent=null;menuReturnRoute="";navigationGeneration++}
     private var uiMoving by mutableStateOf(false)
     private val composeView=ComposeView(activity).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -68,7 +77,20 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                     handoffTerminal=null;menuHandoff=false
                 }
             }
+            val returnDeadline=if(data?.optBoolean("returningToMenu")==true)data.optLong("handoffDeadline") else 0L
+            var showReturnStatus by remember(data?.optString("epoch"),returnDeadline){mutableStateOf(false)}
+            LaunchedEffect(data?.optString("epoch"),returnDeadline){
+                if(returnDeadline==0L)return@LaunchedEffect
+                kotlinx.coroutines.delay(180)
+                val remaining=returnDeadline-android.os.SystemClock.elapsedRealtime()
+                if(remaining>0){
+                    showReturnStatus=true
+                    kotlinx.coroutines.delay(remaining)
+                    showReturnStatus=false
+                }
+            }
             val prompt=data?.optBoolean("prompt")==true
+            val readingBeforeHandoff=data?.optBoolean("readingSsaid")==true && data.optLong("handoffDeadline")==0L
             val base=if(prompt)promptBackground else currentPrepared
             val baseData=base?.data?:data
             LaunchedEffect(customWallpaper,NativeUserWallpaper.committedOpacity,data?.optBoolean("fontAdaptive"),data?.optString("epoch")){
@@ -84,6 +106,29 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                 if(request.isNotEmpty()&&request!=launchedExport){
                     launchedExport=request;exportEpoch=data?.optString("epoch").orEmpty()
                     logExporter.launch("SpeedBackup_debug_${System.currentTimeMillis()}.tar")
+                }
+            }
+            var settingsTransferEpoch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            val settingsExporter=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")){uri->
+                dispatch.invoke("settings-export:"+(uri?.toString()?:""),settingsTransferEpoch)
+            }
+            var launchedSettingsExport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            LaunchedEffect(data?.optString("settingsExportRequest")){
+                val request=data?.optString("settingsExportRequest").orEmpty()
+                if(request.isNotEmpty()&&request!=launchedSettingsExport){
+                    launchedSettingsExport=request;settingsTransferEpoch=data?.optString("epoch").orEmpty()
+                    settingsExporter.launch("SpeedBackup_settings_${System.currentTimeMillis()}.json")
+                }
+            }
+            val settingsImporter=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()){uri->
+                dispatch.invoke("settings-import:"+(uri?.toString()?:""),settingsTransferEpoch)
+            }
+            var launchedSettingsImport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            LaunchedEffect(data?.optString("settingsImportRequest")){
+                val request=data?.optString("settingsImportRequest").orEmpty()
+                if(request.isNotEmpty()&&request!=launchedSettingsImport){
+                    launchedSettingsImport=request;settingsTransferEpoch=data?.optString("epoch").orEmpty()
+                    settingsImporter.launch(arrayOf("application/json","text/plain","application/octet-stream","*/*"))
                 }
             }
             val moving=uiMoving||navMoving
@@ -146,11 +191,11 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                     val controlForeground=Color(data.optLong("controlForeground",data.optLong("foreground")).toInt())
                     NativeAppTheme(data) {
                     CompositionLocalProvider(LocalNativeBackdrop provides backdrop,LocalNativeUiScale provides data.optDouble("scale",1.0).toFloat().coerceIn(.7f,1.5f),com.kyant.backdrop.catalog.components.LocalGlassBackgroundKey provides ("${customWallpaper?.hashCode()}:${NativeUserWallpaper.transparency}:${NativeUserWallpaper.dim}:${data.optLong("foreground")}:${data.optString("theme")}:${data.optLong("background")}:${data.optDouble("scale")}"),com.kyant.backdrop.catalog.components.LocalGlassInitialLuminance provides initialLuminance,com.kyant.backdrop.catalog.components.LocalGlassDynamicBackground provides dynamicGlassBackground,GlassMaterial.LocalActive provides (resumed&&!moving),GlassMaterial.LocalReducedMotion provides data.optBoolean("reducedMotion"),GlassMaterial.LocalControls provides glassControls,GlassMaterial.LocalBlurEnabled provides data.optBoolean("glassBlur",true)) {
-                    key(navigationGeneration){NativeNavHost(route(baseData),base?:currentPrepared!!,data.optBoolean("reducedMotion"),
+                    key(navigationGeneration){NativeNavHost(nativeDocumentRoute(baseData),base?:currentPrepared!!,data.optBoolean("reducedMotion"),
                         modifier=Modifier.fillMaxSize().then(if(android.os.Build.VERSION.SDK_INT>=30)Modifier.imePadding() else Modifier),
-                        onBack={dispatch.invoke("back",state?.optString("epoch").orEmpty())},root=data.optBoolean("navigationRoot"),previewBack=!prompt,boundaryBack=!prompt,backRoute=data.optString("backRoute").ifEmpty{if(data.optBoolean("returnToMenu"))menuReturnRoute else ""},onMotion={navMoving=it}) { prepared ->
+                        onBack={dispatch.invoke("back",state?.optString("epoch").orEmpty())},root=data.optBoolean("navigationRoot"),previewBack=!prompt,boundaryBack=!prompt,backRoute=data.optString("backRoute").ifEmpty{if(data.optBoolean("returnToMenu"))restoredParent?.let{nativeDocumentRoute(it.data)}?:menuReturnRoute else ""},restoredParent=restoredParent,liveMenuInput=data.has("menu")&&!prompt&&!menuHandoff&&!readingBeforeHandoff&&!data.has("overlay"),onMotion={navMoving=it}) { prepared ->
                         val page=prepared.data
-                        val pageDispatch=if(prompt||menuHandoff)Action{_,_->} else dispatch
+                        val pageDispatch=if(prompt||menuHandoff||readingBeforeHandoff||!LocalNativeNavigationActive.current)Action{_,_->} else dispatch
                         CompositionLocalProvider(LocalNativeNavigationActive provides (LocalNativeNavigationActive.current&&!prompt),LocalNativePresentationVisible provides (LocalNativePresentationVisible.current&&presentationVisible)) {
                         // Give each moving page the same cached wallpaper, so transparent controls
                         // cannot expose the outgoing page's text during Miuix parallax.
@@ -159,6 +204,9 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                             page.optJSONObject("screen")?.takeUnless{prompt&&base==null}?.let { screen ->
                                 NativeDocument(screen,page,prepared.logs,backdrop,resumed,pageDispatch){uiMoving=it}
                             }
+                            page.optJSONObject("speedtest")?.let { st ->
+                                NativeSpeedTestView(st,page,backdrop,resumed,pageDispatch)
+                            }
                             page.optJSONObject("picker")?.let { picker ->
                                 val density=androidx.compose.ui.platform.LocalDensity.current
                                 CompositionLocalProvider(LocalNativeUiScale provides 1f,androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*page.optDouble("scale",1.0).toFloat().coerceIn(.7f,1.5f))){ NativePathPicker(picker,Color(page.optLong("foreground",0xffeeeeeeL).toInt()),background,accent,page.optString("uiStyle"),page.optBoolean("reducedMotion"),resumed){id->pageDispatch.invoke(id,page.getString("epoch"))} } }
@@ -166,9 +214,48 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                     }}}
                     val overlay=if(prompt)data.optJSONObject("screen") else data.optJSONObject("overlay")
                     overlay?.let{NativeDocument(it,data,emptyList(),backdrop,resumed,dispatch){uiMoving=it}}
-                    if(menuHandoff)Box(Modifier.fillMaxSize().clearAndSetSemantics{}.pointerInput(Unit){
+                    val wantLoadingPill=(menuHandoff || readingBeforeHandoff || showReturnStatus) && (showReturnStatus || data.optBoolean("openingChoice"))
+                    var showLoadingPill by remember { mutableStateOf(false) }
+                    LaunchedEffect(wantLoadingPill) {
+                        if(wantLoadingPill) {
+                            kotlinx.coroutines.delay(250)
+                            showLoadingPill=true
+                        } else {
+                            showLoadingPill=false
+                        }
+                    }
+                    if(menuHandoff || readingBeforeHandoff || showReturnStatus)Box(Modifier.fillMaxSize().pointerInput(Unit){
                         awaitPointerEventScope { while(true)awaitPointerEvent().changes.forEach{it.consume()} }
-                    })
+                    },contentAlignment=androidx.compose.ui.Alignment.BottomCenter){
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible=showLoadingPill,
+                            enter=androidx.compose.animation.fadeIn()+androidx.compose.animation.slideInVertically{it/2},
+                            exit=androidx.compose.animation.fadeOut(),
+                            modifier=Modifier.padding(bottom=104.dp,start=20.dp,end=20.dp)
+                        ){
+                            val material=LocalNativeMaterial.current
+                            val cardBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh else Color(data.optLong("cardColor",data.optLong("background",0xff242424L)).toInt())
+                            val cardInk=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground",0xffeeeeeeL)).toInt())
+                            val pillBorder=if(cardInk.red>.5f)Color.White.copy(alpha=.12f) else Color.Black.copy(alpha=.08f)
+                            val pillShape=androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
+                            Row(
+                                Modifier.background(cardBg,pillShape)
+                                    .border(1.dp,pillBorder,pillShape)
+                                    .padding(horizontal=18.dp,vertical=10.dp),
+                                verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                            ){
+                                val animate=resumed&&!data.optBoolean("reducedMotion")
+                                if(animate&&material)androidx.compose.material3.CircularProgressIndicator(modifier=Modifier.size(18.dp),strokeWidth=2.2.dp)
+                                else if(animate)MiuixCircularProgressIndicator(progress=null,size=18.dp,
+                                    colors=MiuixProgressIndicatorColors(accent,accent.copy(alpha=.4f),accent.copy(alpha=.16f)))
+                                androidx.compose.foundation.text.BasicText(
+                                    NativeLanguage.text(activity,if(showReturnStatus)"正在返回選單…" else if(data.optBoolean("readingSsaid"))"正在讀取 SSAID 備份清單…" else "正在開啟…"),
+                                    style=nativeTextStyle(color=cardInk,fontSize=13.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium)
+                                )
+                            }
+                        }
+                    }
                     }
                     }
                 }
@@ -176,17 +263,13 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
         }
     }
     val view=android.widget.FrameLayout(activity).apply{addView(composeView,android.widget.FrameLayout.LayoutParams(-1,-1))}
-    private fun route(data:JSONObject?):String = data?.let {
-        it.optJSONObject("picker")?.let{picker->"picker:"+picker.getString("session")} ?: it.optString("sectionRoute").takeIf{key->key.isNotEmpty()} ?: it.optJSONObject("menu")?.let{menu->"menu:"+menu.optString("title")}
-            ?:it.optJSONObject("screen")?.let{screen->screen.optString("key")} ?:"picker"
-    }?:""
-    fun clear(){menuReturnRoute="";navigationGeneration++;navMoving=false;uiMoving=false;menuHandoff=false;handoffTerminal=null;state=null;currentPrepared=null;contentSignature="";promptBackground=null}
+    fun clear(){restoredParent=null;menuReturnRoute="";navigationGeneration++;navMoving=false;uiMoving=false;menuHandoff=false;handoffTerminal=null;state=null;currentPrepared=null;contentSignature="";promptBackground=null}
     data class Prepared(val data:JSONObject,val signature:String,val logs:List<NativeLogChunk>,val sequence:Long)
     companion object {
         /** Called only on the bounded model worker. Invalid models are rejected before rendering. */
         @JvmStatic fun prepare(next:JSONObject,viewportWidth:Int,density:Float,logTextSize:Float,cache:NativeLogCache):Prepared {
             require(viewportWidth in 1..65536&&density.isFinite()&&density>0f&&logTextSize.isFinite()&&logTextSize>0f)
-            require(listOf("menu","screen","picker").count{next.optJSONObject(it)!=null}==1)
+            require(listOf("menu","screen","picker","speedtest").count{next.optJSONObject(it)!=null}==1)
             require((next.optJSONArray("body")?.length()?:0)==0)
             validateNativeMenu(next.optJSONObject("menu"))
             validateNativeDocument(next.optJSONObject("screen"))
@@ -209,7 +292,8 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
         }
             val sequence=next.optLong("seq",0);next.remove("seq")
             val logs=ArrayList<NativeLogRow>()
-            cache.begin(next.getString("epoch"),Color(next.optLong("foreground",0xffeeeeeeL).toInt()),(viewportWidth-24*density).toInt().coerceAtLeast(1),logTextSize)
+            val logInk=Color(next.optLong("controlForeground",next.optLong("foreground",0xFFE2E8F0L)).toInt())
+            cache.begin(next.getString("epoch"),logInk,(viewportWidth-56*density).toInt().coerceAtLeast(1),logTextSize)
             next.optJSONObject("screen")?.takeIf{it.optString("key")=="console"}?.let { screen ->
                 val nodes=screen.getJSONArray("nodes");val controls=org.json.JSONArray()
                 for(i in 0 until nodes.length()) {
@@ -223,7 +307,8 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
         }
     }
     private var currentPrepared by mutableStateOf<Prepared?>(null)
-    fun applyPrepared(prepared:Prepared):Boolean {
+    fun applyPrepared(prepared:Prepared,parent:Prepared?):Boolean {
+        restoredParent=parent
         // Preserve the actual main-menu destination across preparation/log pages in
         // this Binder lifetime: managed selectors still cancel to that same menu.
         // Console Back itself never uses it. Rebind/clear resets this cached target.
@@ -234,14 +319,14 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
         val previous=currentPrepared
         val holdMenu=incoming.optBoolean("menuHandoff")&&previous?.data?.optJSONObject("menu")!=null&&
             !previous.data.optBoolean("menuHandoff")&&previous.data.optString("epoch")==incoming.optString("epoch")&&
-            route(previous.data)==route(incoming)
+            nativeDocumentRoute(previous.data)==nativeDocumentRoute(incoming)
         menuHandoff=holdMenu
         handoffTerminal=if(holdMenu)prepared else null
         if(incoming.optBoolean("prompt")){
             if(state?.optBoolean("prompt")!=true)promptBackground=currentPrepared
         }else promptBackground=null
         if(incoming.optJSONObject("menu")!=null)
-            menuReturnRoute=route(incoming)
+            menuReturnRoute=nativeDocumentRoute(incoming)
         // Log rows are extracted before the JSON signature is computed. Compare
         // the cached immutable chunks too, or log-only updates are discarded.
         if(prepared.signature!=contentSignature||prepared.logs!=currentPrepared?.logs){

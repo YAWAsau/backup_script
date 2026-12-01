@@ -295,9 +295,7 @@ final class DaemonBootstrap {
                 while ((n = input.read(buf)) >= 0) out.write(buf, 0, n);
             }
             String text = out.toString("UTF-8");
-            int idx = text.lastIndexOf(')');
-            if (idx < 0) return null;
-            String[] parts = text.substring(idx + 1).trim().split("\\s+");
+            String[] parts = ProcStat.fields(text);
             if (parts.length > 19) return Long.parseLong(parts[19]);
         } catch (Throwable ignored) {}
         return null;
@@ -307,5 +305,16 @@ final class DaemonBootstrap {
         if (raw == null) return "";
         String value = raw.replace('\n', ' ').replace('\r', ' ').replace('\0', ' ');
         return value.length() > 180 ? value.substring(0, 180) : value;
+    }
+}
+
+// The kernel encloses comm in parentheses; the name itself may contain ')'.
+final class ProcStat {
+    private static final java.util.regex.Pattern WHITESPACE = java.util.regex.Pattern.compile("\\s+");
+    private ProcStat() {}
+    static String[] fields(String stat) {
+        int end = stat.lastIndexOf(") ");
+        if (end < 0) throw new IllegalArgumentException("Invalid proc stat");
+        return WHITESPACE.split(stat.substring(end + 2).trim());
     }
 }

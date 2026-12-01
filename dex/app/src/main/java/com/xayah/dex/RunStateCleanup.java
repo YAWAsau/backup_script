@@ -40,7 +40,7 @@ final class RunStateCleanup {
         String run = System.getenv("SPEEDBACKUP_RUN_TMPDIR");
         if (run != null && !run.isEmpty()) return run;
         String tmp = System.getenv("TMPDIR");
-        if (tmp != null && tmp.contains(".speedbackup_run_") && !tmp.isEmpty()) return tmp;
+        if (tmp != null && tmp.contains(".run_") && !tmp.isEmpty()) return tmp;
         return GuardLifecycle.fallbackRunDirectory();
     }
     private static final Resource[] RESOURCES=Resource.values();

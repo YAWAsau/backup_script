@@ -237,18 +237,7 @@ fn progress_color(raw: &str) -> u8 {
     }
     raw.parse().unwrap_or(51)
 }
-// Decimal units match the labels KB/MB/GB. Amount and rate choose units independently.
-fn human_decimal(mut value: f64) -> String {
-    const UNITS: [&str; 7] = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
-    let mut unit = 0;
-    // Promote on the displayed (two-decimal) boundary too: never show 1000 KB.
-    while unit + 1 < UNITS.len() && (value * 100.0).round() >= 100_000.0 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    // Keep two decimal places without left-padding the value or unit.
-    format!("{:.2} {}", value, UNITS[unit])
-}
+use speedbackup_native_rs::display_size::binary as human_binary;
 fn frame(
     mode: Mode,
     bytes: u64,
@@ -275,8 +264,8 @@ fn frame(
         color,
         label,
         percent,
-        human_decimal(bytes as f64),
-        human_decimal(delta as f64 / seconds.max(0.001))
+        human_binary(bytes as f64),
+        human_binary(delta as f64 / seconds.max(0.001))
     )
 }
 // Exactly one nonblocking write: a full tty drops the frame. Never write_all,
@@ -520,7 +509,7 @@ mod tests {
             None
         );
         let s = frame(Mode::Create, 1048576, 1048576, 2.0, None, 51);
-        assert!(s.contains("1.05 MB") && s.contains("524.29 KB/s") && !s.contains('%'));
+        assert!(s.contains("1.00 MB") && s.contains("512.00 KB/s") && !s.contains('%'));
         assert!(s.len() < 192);
     }
     #[test]
@@ -554,6 +543,21 @@ mod tests {
                 mode(&args(&["-c", &format!("{}=-x", opt)])),
                 Some(Mode::Create)
             );
+        }
+    }
+    #[test]
+    fn progress_uses_binary_amount_and_rate() {
+        assert_eq!(human_binary(0.0), "0.00 B");
+        assert_eq!(human_binary(1000.0), "1000.00 B");
+        assert_eq!(human_binary(1023.99), "1023.99 B");
+        assert_eq!(human_binary(1023.999), "1.00 KB");
+        for (power, unit) in ["B", "KB", "MB", "GB", "TB", "PB", "EB"].iter().enumerate() {
+            assert_eq!(human_binary(1024_f64.powi(power as i32)), format!("1.00 {}", unit));
+        }
+        assert_eq!(human_binary(19_350_547_058.0), "18.02 GB");
+        for mode in [Mode::Create, Mode::Extract] {
+            let line = frame(mode, 1_073_741_824, 1_048_576, 0.5, Some(2_147_483_648), 51);
+            assert!(line.contains("約50.0% 已處理約1.00 GB 2.00 MB/s"));
         }
     }
     #[test]

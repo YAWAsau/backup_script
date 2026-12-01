@@ -164,9 +164,10 @@ fn run(dir:&Path,cancel:Arc<CancelEvent>,mut daemons:Vec<Daemon>)->io::Result<()
     }
 }
 pub fn snapshot(dir:&Path,alive:bool)->Value {
-    let mut data:Value=fs::read(dir.join("daemons.json")).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_else(||json!({}));
+    let mut data:Value=fs::read(dir.join("daemons.json")).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object).unwrap_or_else(||json!({}));
     if !alive{for key in ["rust","dex","services"]{
         let mut components=data[key]["components"].as_array().cloned().unwrap_or_default();
+        components.retain(Value::is_object);
         for component in &mut components{component["status"]=json!("unknown");component["reason"]=json!("monitor_stopped");component["pid"]=Value::Null;component["startTime"]=Value::Null;component["handshakeRttMs"]=Value::Null;}
         data[key]=json!({"status":"offline","reason":"monitor_stopped","components":components,"failures":[{"name":"Health monitor","reason":"monitor_stopped"}]});
     }}

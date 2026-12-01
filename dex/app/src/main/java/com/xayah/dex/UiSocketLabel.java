@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit;
 /** Creation-only scope on this Java thread; never a process domain transition. */
 final class UiSocketLabel {
     private static final String ATTR="/proc/thread-self/attr/sockcreate";
+    static boolean needsLabel(String domain) {
+        return domain.equals("u:r:magisk:s0")||domain.equals("u:r:ksu:s0")||domain.equals("u:r:su:s0");
+    }
     private static byte[] read()throws Exception {
         FileDescriptor fd=Os.open(ATTR,OsConstants.O_RDONLY|OsConstants.O_CLOEXEC,0);
         try{byte[] b=new byte[4097];int n=Os.read(fd,b,0,b.length);if(n>4096)throw new IOException("socket attribute length");return java.util.Arrays.copyOf(b,n);}finally{Os.close(fd);}
@@ -23,9 +26,9 @@ final class UiSocketLabel {
     @android.annotation.SuppressLint("BlockedPrivateApi")
     static LocalServerSocket bind(String name,int user)throws Exception {
         String domain=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/thread-self/attr/current")),StandardCharsets.US_ASCII).replace("\0","").trim();
-        // Scope the compatibility fix to the proven failing root domain. Other
-        // root-manager domains retain their existing transport, not a guessed label.
-        if(!domain.equals("u:r:magisk:s0"))return new LocalServerSocket(name);
+        // Match the Rust UI listener, including older SukiSU kernels using su.
+        // Resolve only the installed, signed APK's platform context below.
+        if(!needsLabel(domain))return new LocalServerSocket(name);
         String[] metadata=AppListReturn.socketMetadata(user).split("\t",-1);
         if(metadata.length!=3||!metadata[0].equals("UI_META"))throw new IOException("host installation required");
         String cp=System.getenv("CLASSPATH");

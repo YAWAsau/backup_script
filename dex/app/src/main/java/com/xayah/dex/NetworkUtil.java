@@ -1,6 +1,7 @@
 package com.xayah.dex;
 
 import android.content.Context;
+import android.net.Uri;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManagerHidden;
 import android.os.Build;
@@ -38,7 +39,8 @@ public class NetworkUtil {
         if ("ADD_NETWORK_FAILED".equals(message) || "ENABLE_NETWORK_FAILED".equals(message)
                 || "SAVE_NETWORK_FAILED".equals(message) || "WIFI_INPUT_TOO_LARGE".equals(message)
                 || "WIFI_DISABLED".equals(message) || "WIFI_NOT_READY".equals(message)
-                || "NULL_WIFI_ARRAY".equals(message) || "INVALID_WIFI_RECORD".equals(message)) return message;
+                || "NULL_WIFI_ARRAY".equals(message) || "INVALID_WIFI_RECORD".equals(message)
+                || WifiUriAdapter.UNSUPPORTED.equals(message) || WifiUriAdapter.UNREPRESENTABLE.equals(message)) return message;
         return "UNSPECIFIED";
     }
     private static final String NETWORK_PREFIX = "network";
@@ -64,17 +66,19 @@ public class NetworkUtil {
             case "getNetworks":
                 getNetworks(args);
                 break;
+            case "saveValidatedNetworks":
+                if (args.length != 2) throw new IllegalArgumentException("output file required");
+                saveNetworks(new File(args[1]));
+                break;
             case "saveNetworks":
-                saveNetworks(args);
+                saveNetworks(null);
                 break;
             case "restoreNetworks":
                 restoreNetworks(args);
                 break;
             case "validateNetworks":
                 try {
-                    WifiConfiguration[] n=readNetworks(args[1]); int compatible=0;
-                    for(WifiConfiguration config:n)if(supportedSecurity(config))compatible++;
-                    System.out.println("WIFI_VALID records="+n.length+" supported="+compatible+" unsupported="+(n.length-compatible));
+                    System.out.println(validateNetworks(args[1]));
                 }
                 catch(Exception e) { commandError("validateNetworks",e); System.exit(1); }
                 break;
@@ -129,17 +133,26 @@ public class NetworkUtil {
         }
     }
 
-    private static void saveNetworks(String[] args) {
+    private static void saveNetworks(File output) {
         try {
             Context ctx = HiddenApiHelper.getContext();
             WifiManagerHidden wifiManager = Refine.unsafeCast(ctx.getSystemService(Context.WIFI_SERVICE));
             List<WifiConfiguration> networks = wifiManager.getPrivilegedConfiguredNetworks();
-            Gson gson = new Gson();
+            Gson gson = wifiGson();
             human("WiFi JSON備份成功: 共 " + networks.size() + " 筆");
             String json = gson.toJson(networks);
             // Base64 is the legacy wire format, NOT encryption or access control.
             String encoded = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
-            System.out.println(encoded);
+            if (output == null) {
+                System.out.println(encoded);
+            } else {
+                try (java.io.OutputStream out = Files.newOutputStream(output.toPath(),
+                        java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                    out.write(encoded.getBytes(StandardCharsets.US_ASCII));
+                    out.write('\n');
+                }
+                validateNetworks(output.getPath());
+            }
             System.exit(0);
         } catch (Exception e) {
             human("WiFi操作失敗: " + e.getMessage());
@@ -160,6 +173,13 @@ public class NetworkUtil {
         }
     }
 
+    static Gson wifiGson() {
+        return new GsonBuilder()
+                .registerTypeHierarchyAdapter(Uri.class, new WifiUriAdapter().nullSafe())
+                .addDeserializationExclusionStrategy(new NetworkStrategy())
+                .create();
+    }
+
     private static WifiConfiguration[] readNetworks(String path) throws Exception {
         // Consume the complete bounded input before making any system changes.
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -173,14 +193,21 @@ public class NetworkUtil {
         String text=new String(bytes.toByteArray(),StandardCharsets.UTF_8).trim();
         // Keep existing Base64 backups and accept the author's original JSON arrays.
         String json=text.startsWith("[")?text:new String(Base64.getDecoder().decode(text),StandardCharsets.UTF_8);
-        Gson gson=new GsonBuilder().addDeserializationExclusionStrategy(new NetworkStrategy()).create();
-        WifiConfiguration[] configs=gson.fromJson(json,WifiConfiguration[].class);
+        WifiConfiguration[] configs=wifiGson().fromJson(json,WifiConfiguration[].class);
         if(configs==null)throw new IllegalArgumentException("NULL_WIFI_ARRAY");
         for(WifiConfiguration config:configs) {
             if(config==null || config.SSID==null || config.SSID.trim().isEmpty() || config.allowedKeyManagement==null)
                 throw new IllegalArgumentException("INVALID_WIFI_RECORD");
         }
         return configs;
+    }
+
+    private static String validateNetworks(String path) throws Exception {
+        WifiConfiguration[] networks = readNetworks(path);
+        int compatible = 0;
+        for (WifiConfiguration config : networks) if (supportedSecurity(config)) compatible++;
+        return "WIFI_VALID records=" + networks.length + " supported=" + compatible
+                + " unsupported=" + (networks.length - compatible);
     }
 
     private static boolean supportedSecurity(WifiConfiguration config) throws Exception {

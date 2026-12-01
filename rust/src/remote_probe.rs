@@ -112,9 +112,10 @@ pub fn webdav_reason(code:i64,user:&str,pass:&str)->&'static str {
 }
 fn settings(conf:&Path)->io::Result<std::collections::BTreeMap<String,String>> {Ok(super::web_settings::parse_runtime(&super::runtime_conf::read(conf)?)?.into_iter().map(|f|(f.key,f.value)).collect())}
 pub fn probe(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_with_dialect(conf,cancel).map(|_|())}
-pub(crate) fn probe_with_dialect(conf:&Path,cancel:Option<&CancelEvent>)->Result<String,String>{probe_impl(conf,cancel,true)}
-pub(crate) fn probe_saved(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_impl(conf,cancel,false).map(|_|())}
-fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool)->Result<String,String>{
+pub(crate) fn probe_with_dialect(conf:&Path,cancel:Option<&CancelEvent>)->Result<String,String>{probe_for_health(conf,cancel,false)}
+pub(crate) fn probe_for_health(conf:&Path,cancel:Option<&CancelEvent>,recovering:bool)->Result<String,String>{probe_impl(conf,cancel,true,recovering)}
+pub(crate) fn probe_saved(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_impl(conf,cancel,false,false).map(|_|())}
+fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool,recovering:bool)->Result<String,String>{
     let run=||->io::Result<Result<String,String>>{
         let begin=Instant::now();
         let mut map=match settings(conf){Ok(v)=>v,Err(_)=>return Ok(Err("invalid_config".into()))};
@@ -125,7 +126,7 @@ fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool)->Result<String,
             let identity=map.get(&format!("remote_{protocol}_identity")).cloned().unwrap_or_default();
             if identity.is_empty(){return Ok(Err("discovery_unconfigured".into()));}
             if protocol=="webdav"&&!super::applist_web::lan_discovery::valid_webdav_identity(&identity,&url){return Ok(Err("discovery_unconfigured".into()));}
-            if protocol=="webdav" {match probe_saved(conf,cancel){
+            if protocol=="webdav" && !recovering {match probe_saved(conf,cancel){
                 Ok(())=>return Ok(Ok(String::new())),
                 Err(reason) if !matches!(reason.as_str(),"connection_failed"|"timeout")=>return Ok(Err(reason)),
                 Err(_)=>{}

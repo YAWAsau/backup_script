@@ -2019,6 +2019,21 @@ final class ProcessObserverUtil {
             if (CgroupFreezeUtil.primaryIntegrityFailed()) return true;
             try {
             long nowMs = System.currentTimeMillis();
+            boolean died = isProcessDiedCallback(callback);
+            String observation = CgroupFreezeUtil.observePrimaryUid(userId, packageName, targetUid, eventPid, died);
+            if ("HARD".equals(observation)) {
+                CgroupFreezeUtil.markPrimaryIntegrityFailure(userId, packageName, "observer-uid-guard-unconfirmed");
+                return true;
+            }
+            if (!"RESCAN".equals(observation)) {
+                logLine("PROCESS_OBSERVER_UID_EVENT pid=" + eventPid + " outcome=" + observation + " callback=" + sanitize(callback));
+                return true;
+            }
+            if (died && alive.isEmpty()
+                    && CgroupFreezeUtil.recordPrimaryProcessDeath(userId, packageName, targetUid, eventPid)) {
+                logLine("PROCESS_OBSERVER_PRIMARY_DEATH_RECORDED pid=" + eventPid + " package=" + packageName);
+                return true;
+            }
             long elapsed = lastPrimaryCgroupRefreshMs <= 0L ? Long.MAX_VALUE : nowMs - lastPrimaryCgroupRefreshMs;
             boolean covered = elapsed >= 0L && elapsed < 250L && !alive.isEmpty();
             if (covered) {
@@ -2107,12 +2122,12 @@ final class ProcessObserverUtil {
             }
             int n = actions.incrementAndGet();
             long nowMs = System.currentTimeMillis();
-            TopSnapshot top = findTopApp(userId);
             List<PidInfo> alive = findAliveProcesses(userId, packageName, targetUid >= 0 ? targetUid : uid);
-            boolean targetTop = top != null && packageName.equals(top.packageName);
             if (refreshPrimaryCgroupIfActive(callback, alive, "action", pid)) {
                 return;
             }
+            TopSnapshot top = findTopApp(userId);
+            boolean targetTop = top != null && packageName.equals(top.packageName);
             long rawElapsed = lastFinalOkMs > 0L ? nowMs - lastFinalOkMs : Long.MAX_VALUE;
             long elapsed = rawElapsed < 0L ? 0L : rawElapsed;
             if (eventPidAlreadyFrozen(pid)) {
@@ -2158,7 +2173,7 @@ final class ProcessObserverUtil {
                         + " callback=" + sanitize(callback));
             }
             if (lastFinalOkMs > 0L && rawElapsed <= ACTION_DEBOUNCE_MS
-                    && alive.isEmpty() && !targetTop) {
+                    && alive.isEmpty() && !targetTop && !primaryEventNeedsCoverage(pid)) {
                 logLine("PROCESS_OBSERVER_ACTION actionNo=" + n
                         + " DEBOUNCE_SKIP reason=recent-final-ok"
                         + " elapsedMs=" + elapsed

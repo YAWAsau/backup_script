@@ -48,7 +48,8 @@ internal fun nativeDaemonStatusNodes(controls:NativeControls,health:JSONObject,m
                 "process_exited"->details+="原程序已結束或身分已變更"
             }
             if(state=="unknown"&&reason!="monitor_stopped")details+="尚無本次作業的監測資料"
-            controls.group("daemon:$key:$name","setting",listOf(controls.node("daemon:value:$key:$name","text",label)),name)
+            val pillState=if(state=="ready"&&row?.optString("verification")!="handshake")"running" else state
+            controls.group("daemon:$key:$name","setting",listOf(controls.node("daemon:value:$key:$name","text",label).put("statusPill",pillState)),name)
                 .put("detail",details.joinToString(" · ")).put("translateDetail",true).put("iconKey","daemon")
         }
         nodes+=controls.node("daemon:heading:$key","heading",title)

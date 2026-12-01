@@ -17,8 +17,6 @@ import java.util.concurrent.atomic.*;
 /** Root-side one-session native APK transport. No browser tasks, polling or arbitrary commands. */
 public final class AppListReturn {
     private static final String PACKAGE="io.github.yawasau.speedbackup.webview";
-    private static final long APK_VERSION=185;
-    private static final String APK_SHA="faf1a3c9f5db5706c432b2b5325a7118b4bb7f41189db7dacb7210385cf4476e";
     private static final String PROTOCOL="speedbackup.webview.v1";
     private static final String CERT="73d49c551002cb071ac89ac6bad572ec999dc0b9f2fbb381130f84fbd0ea251e";
     private static int number(Object value,String name,int fallback){try{return ((Number)field(value,name)).intValue();}catch(Exception e){return fallback;}}
@@ -60,10 +58,36 @@ public final class AppListReturn {
                     && base.equals(other.base) && java.util.Objects.equals(token,other.token);
         }
     }
-    private static boolean unlocked() throws Exception {
+    private static final String SCREEN_LOCKED = "SCREEN_LOCKED";
+    private static final String SCREEN_OFF = "SCREEN_OFF";
+    private static final String INVOKER_CHANGED = "INVOKER_CHANGED";
+    private static final String INVOKER_UNAVAILABLE = "INVOKER_UNAVAILABLE";
+
+    private static String screenBlock() throws Exception {
         Object window = HiddenApiServices.interfaceService("window", "android.view.IWindowManager$Stub");
         Object power = HiddenApiServices.interfaceService("power", "android.os.IPowerManager$Stub");
-        return Boolean.FALSE.equals(call(window, "isKeyguardLocked")) && Boolean.TRUE.equals(call(power, "isInteractive"));
+        if (!Boolean.FALSE.equals(call(window, "isKeyguardLocked"))) return SCREEN_LOCKED;
+        return Boolean.TRUE.equals(call(power, "isInteractive")) ? null : SCREEN_OFF;
+    }
+    private static boolean unlocked() throws Exception {
+        return screenBlock() == null;
+    }
+    private static String invokerBlock(String pid, String expected) {
+        String actual = ownerIdentity(pid);
+        if (actual == null) return INVOKER_UNAVAILABLE;
+        return actual.equals(expected) ? null : INVOKER_CHANGED;
+    }
+    // Focus can arrive before keyguard dismissal or the display wake completes.
+    // Wait only for that transition. Recheck the synchronous caller on each pass.
+    private static String awaitOriginScreen(String pid, String expected) throws Exception {
+        long until = android.os.SystemClock.elapsedRealtime() + 1200;
+        while (true) {
+            String block = invokerBlock(pid, expected);
+            if (block != null) return block;
+            block = screenBlock();
+            if (block == null || android.os.SystemClock.elapsedRealtime() >= until) return block;
+            Thread.sleep(100);
+        }
     }
     private static String restoreAfterExternalClose(Object atm, Task origin, String browser) throws Exception {
         if(!unlocked())return "SKIP_LOCKED";
@@ -138,44 +162,10 @@ public final class AppListReturn {
     // Called only after signature, version and APK identity validation. Normal
     // manifest permissions are install-time grants; POST_NOTIFICATIONS is the
     // host's only runtime permission. No backup target application's grants change.
-    private static void prepareShortcutAccess(PackageInfo info) {
-        // OEM shortcut gates are not Android runtime permissions. Resolve the
-        // ROM's named operation; never apply another vendor's numeric AppOp.
-        try {
-            Integer op=null;
-            for(String owner:new String[]{"android.app.AppOpsManager","android.app.AppOpsManagerInjector"}) {
-                try {
-                    java.lang.reflect.Field field=Class.forName(owner).getDeclaredField("OP_INSTALL_SHORTCUT");
-                    field.setAccessible(true);
-                    if(field.getType()==int.class && java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
-                        op=field.getInt(null);break;
-                    }
-                } catch(ReflectiveOperationException ignored) {}
-            }
-            if(op==null) {
-                System.err.println("SHORTCUT_ACCESS status=unsupported_named_operation manual_oem_permission_may_be_required");
-                return;
-            }
-            Object service=HiddenApiServices.interfaceService("appops","com.android.internal.app.IAppOpsService$Stub");
-            int uid=info.applicationInfo.uid;
-            Object before=call(service,"checkOperation",op,uid,PACKAGE);
-            if(!(before instanceof Integer))throw new IllegalStateException("unexpected AppOp result");
-            if(((Integer)before)!=android.app.AppOpsManager.MODE_ALLOWED)
-                call(service,"setMode",op,uid,PACKAGE,android.app.AppOpsManager.MODE_ALLOWED);
-            Object after=call(service,"checkOperation",op,uid,PACKAGE);
-            System.err.println("SHORTCUT_ACCESS op="+op+" uid="+uid+" before="+before+" after="+after+
-                " verified="+Integer.valueOf(android.app.AppOpsManager.MODE_ALLOWED).equals(after));
-        } catch(Exception e) {
-            // Failure to configure an optional launcher permission must not stop
-            // backup/restore or imply that a shortcut was successfully pinned.
-            System.err.println("SHORTCUT_ACCESS status=unavailable reason="+e.getClass().getSimpleName());
-        }
-    }
-    // Explicit monitor opt-in only; never called by ordinary host startup.
     private static void grantOverlay() throws Exception {
         if(android.system.Os.getuid()!=0)throw new SecurityException("overlay requires root");
         int user=number(call(HiddenApiServices.activity(),"getCurrentUser"),"id",-1);
-        if(user<0)throw new IllegalStateException("current user unavailable");
+        if(user != GuardLifecycle.hostUser())throw new IllegalStateException("SpeedBackup host user is not foreground");
         PackageInfo info=installed(user);
         // Reuse the existing signature/version/APK-hash verification policy,
         // including its signed newer-host compatibility rule, before any grant.
@@ -215,12 +205,13 @@ public final class AppListReturn {
         if(android.system.Os.getuid()!=0)throw new SecurityException("root required");
         HiddenApiBypassBridge.installExemptionsOnce();
         int user=number(call(HiddenApiServices.activity(),"getCurrentUser"),"id",-1);
+        if (user != GuardLifecycle.hostUser()) throw new SecurityException("SpeedBackup host user is not foreground");
         return socketMetadata(user);
     }
     static String socketMetadata(int user) throws Exception {
-        if(android.system.Os.getuid()!=0||user<0)throw new SecurityException("host user unavailable");
+        if(android.system.Os.getuid()!=0||user!=GuardLifecycle.hostUser())throw new SecurityException("host user unavailable");
         PackageInfo info=installed(user);
-        if(!verify(info))return "INSTALL\t"+user;
+        if(!verify(info))throw new SecurityException("SpeedBackup host unavailable or incompatible");
         ApplicationInfo app=info.applicationInfo;
         if(app.uid/100000!=user||!PACKAGE.equals(app.packageName))throw new SecurityException("host metadata identity");
         String se=(String)field(app,"seInfo"),suffix=(String)field(app,"seInfoUser");
@@ -236,21 +227,14 @@ public final class AppListReturn {
         return info.applicationInfo!=null&&info.applicationInfo.enabled;
     }
     private static boolean verify(PackageInfo info) throws Exception {
-        if(!trustedLauncherPackage(info)||info.getLongVersionCode()<APK_VERSION)return false;
-        // Never downgrade a newer compatible host; repair same-version prototype/stale APKs.
-        if(info.getLongVersionCode()>APK_VERSION)return true;
-        java.security.MessageDigest apkDigest=java.security.MessageDigest.getInstance("SHA-256");
-        try(InputStream input=new FileInputStream(info.applicationInfo.sourceDir)){
-            byte[] buffer=new byte[65536];int n;while((n=input.read(buffer))!=-1)apkDigest.update(buffer,0,n);
-        }
-        StringBuilder apkHex=new StringBuilder();for(byte b:apkDigest.digest())apkHex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-        return APK_SHA.equals(apkHex.toString());
+        return trustedLauncherPackage(info) && info.applicationInfo.uid / 100000 == GuardLifecycle.hostUser()
+            && DexBuildInfo.PATCH_BUILD.equals(info.versionName);
     }
     private static String ownerIdentity(String pid){
         try{
             if(pid==null||!pid.matches("[1-9][0-9]{1,9}"))return null;
             String stat=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/"+pid+"/stat")),java.nio.charset.StandardCharsets.UTF_8);
-            String[] fields=stat.substring(stat.lastIndexOf(')')+2).split(" ");
+            String[] fields=ProcStat.fields(stat);
             if(fields[0].equals("Z"))return null;
             return pid+":"+fields[19];
         }catch(Exception e){return null;}
@@ -274,8 +258,11 @@ public final class AppListReturn {
             return boundedLine(socket.getInputStream());
         }
     }
+    private static boolean isLauncherComponent(Task task) {
+        return PACKAGE.equals(task.top.getPackageName())&&(PACKAGE+".LauncherActivity").equals(task.top.getClassName());
+    }
     private static boolean ownLauncher(Task task) throws Exception {
-        return PACKAGE.equals(task.top.getPackageName())&&(PACKAGE+".LauncherActivity").equals(task.top.getClassName())&&trustedLauncherPackage(installed(task.user));
+        return isLauncherComponent(task)&&trustedLauncherPackage(installed(task.user));
     }
     private static void checkAncestor(String owner,Task original) throws Exception {checkAncestor(owner,original,false);}
     private static void checkAncestor(String owner,Task original,boolean required) throws Exception {
@@ -293,7 +280,7 @@ public final class AppListReturn {
                 if(!(info instanceof PackageInfo)||((PackageInfo)info).applicationInfo==null||((PackageInfo)info).applicationInfo.uid!=uid)throw new SecurityException("terminal ancestor differs from foreground");
                 return;
             }
-            String[] fields=stat.substring(stat.lastIndexOf(')')+2).split(" ");pid=fields[1];if(pid.equals("0"))break;
+            String[] fields=ProcStat.fields(stat);pid=fields[1];if(pid.equals("0"))break;
         }
         if(required&&!terminalPeer(owner,original))throw new SecurityException("no verified terminal ancestor or PTY owner");
     }
@@ -301,6 +288,32 @@ public final class AppListReturn {
     // In that case require the invoker's live PTY slave to be owned by the
     // foreground app's PTY master. An adb pipe or unrelated foreground fails.
     private static String componentKey(ComponentName component){return android.util.Base64.encodeToString(component.flattenToString().getBytes(java.nio.charset.StandardCharsets.UTF_8),android.util.Base64.NO_WRAP);}
+    private static String rebindAction(String invoker,String stamp,Task task) {
+        return "REBIND "+invoker+" "+stamp+" "+task.id+" "+task.user+" "+task.display+" "+
+                componentKey(task.base)+" "+componentKey(task.top);
+    }
+
+    // Only the original supervisor may submit its still-connected console client's identity.
+    // Produce the existing REBIND request from a live snapshot. Its handler checks the
+    // foreground, screen, user/display, ancestry and process identity again before commit.
+    private static String desktopRebind(Object atm,String action,String owner,int callerPid,Task original) throws Exception {
+        if(!owner.equals(Integer.toString(callerPid)))return "DENIED";
+        String[] fields=action.split(" ",-1);
+        if(fields.length!=3||!fields[1].matches("[1-9][0-9]{0,9}")||
+                !fields[2].matches("[1-9][0-9]{0,9}:[0-9]{1,20}"))return "DENIED";
+        String blocked=invokerBlock(fields[1],fields[2]);
+        if(blocked!=null)return blocked;
+        // The normal terminal helper owns keyguard waits and terminal ancestry checks.
+        if(screenBlock()!=null)return "USE_HELPER";
+        List<?> current=tasks(atm);
+        if(current.isEmpty())return "FOREGROUND_ABSENT";
+        Task candidate=new Task(current.get(0));
+        if(!isLauncherComponent(candidate))return "USE_HELPER";
+        if(candidate.user!=original.user||candidate.display!=original.display)return "FOREGROUND_CHANGED";
+        if(!ownLauncher(candidate))return "DENIED";
+        if(candidate.windowing!=1||(Build.VERSION.SDK_INT>=30&&candidate.token==null))return "FOREGROUND_CHANGED";
+        return rebindAction(fields[1],fields[2],candidate);
+    }
     private static boolean terminalPeer(String invoker,Task foreground) throws Exception {
         // su may daemonize, and wrappers may redirect stdin. Only accept a live
         // root ancestor's stdio PTY paired with the foreground app's master.
@@ -312,13 +325,13 @@ public final class AppListReturn {
                 if(android.system.Os.stat("/proc/"+pid).st_uid!=0)return false;
                 stat=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/"+pid+"/stat")),java.nio.charset.StandardCharsets.UTF_8);
             }catch(Exception gone){return false;}
-            String[] f=stat.substring(stat.lastIndexOf(')')+2).split(" ");
+            String[] f=ProcStat.fields(stat);
             if(f[0].equals("Z")||chain.containsKey(pid))return false;
             chain.put(pid,f[1]+":"+f[19]);
             if(terminalPeerAt(pid,foreground)){
                 try{for(java.util.Map.Entry<String,String> item:chain.entrySet()){
                     String now=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/"+item.getKey()+"/stat")),java.nio.charset.StandardCharsets.UTF_8);
-                    String[] a=now.substring(now.lastIndexOf(')')+2).split(" ");
+                    String[] a=ProcStat.fields(now);
                     if(a[0].equals("Z")||!item.getValue().equals(a[1]+":"+a[19])||android.system.Os.stat("/proc/"+item.getKey()).st_uid!=0)return false;
                 }}catch(Exception gone){return false;}
                 return true;
@@ -370,7 +383,7 @@ public final class AppListReturn {
         final java.util.Map<Integer,Integer> originals=new java.util.HashMap<>();
         HostProtection(int user){
             this.user=user;String dir=System.getenv("SPEEDBACKUP_CONSOLE_DIR");
-            marker=dir!=null&&dir.startsWith("/data/.speedbackup/console/")?new File(dir,"guard-active"):null;
+            marker=dir!=null&&dir.startsWith(GuardLifecycle.hostFiles("/.speedbackup/console/"))?new File(dir,"guard-active"):null;
         }
         void tick(boolean deathEvent){
             if(marker==null||!marker.isFile()){close();return;}
@@ -465,19 +478,30 @@ public final class AppListReturn {
                     client.setSoTimeout(5000);String request=boundedLine(client.getInputStream(),4096),answer="DENIED";
                     try { if(identity.equals(ownerIdentity(owner))&&request.startsWith(identity+" ")){
                         String action=request.substring(identity.length()+1);
+                        if(action.startsWith("REBIND_LAUNCHER ")){
+                            action=desktopRebind(atm,action,owner,client.getPeerCredentials().getPid(),original);
+                            if(!action.startsWith("REBIND "))answer=action;
+                        }
                         if(action.equals("PROBE"))answer="OK";
                         else if(action.equals("FOCUS"))answer=restore(atm,original,PACKAGE);
                         else if(action.equals("AFTER_CLOSE"))answer=restoreAfterExternalClose(atm,original,PACKAGE);
                         else if(action.startsWith("REBIND ")){
                             String[] f=action.split(" ",8);List<?> current=tasks(atm);
-                            if(f.length==8&&f[2].equals(ownerIdentity(f[1]))&&unlocked()&&!current.isEmpty()){
+                            String blocked=f.length==8?invokerBlock(f[1],f[2]):"DENIED";
+                            if(blocked==null)blocked=screenBlock();
+                            if(blocked!=null)answer=blocked;
+                            else if(current.isEmpty())answer="FOREGROUND_ABSENT";
+                            else{
                                 Task candidate=new Task(current.get(0));
                                 if(candidate.user==original.user&&candidate.display==original.display&&candidate.windowing==1&&
                                     (!PACKAGE.equals(candidate.top.getPackageName())||ownLauncher(candidate))&&(Build.VERSION.SDK_INT<30||candidate.token!=null)&&
                                     f[3].equals(String.valueOf(candidate.id))&&f[4].equals(String.valueOf(candidate.user))&&f[5].equals(String.valueOf(candidate.display))&&
                                     f[6].equals(componentKey(candidate.base))&&f[7].equals(componentKey(candidate.top))){
-                                    checkAncestor(f[1],candidate,true);if(!f[2].equals(ownerIdentity(f[1])))throw new SecurityException("invoker ended");original=candidate;answer="OK";
-                                }
+                                    checkAncestor(f[1],candidate,true);
+                                    String finalBlock=invokerBlock(f[1],f[2]);
+                                    if(finalBlock==null)finalBlock=screenBlock();
+                                    if(finalBlock==null){original=candidate;answer="OK";}else answer=finalBlock;
+                                }else answer="FOREGROUND_CHANGED";
                             }
                         }
                         else if(action.equals("HOST_OPEN")){
@@ -596,22 +620,29 @@ public final class AppListReturn {
                 String owner=System.getenv("SPEEDBACKUP_WEB_OWNER_PID"),identity=ownerIdentity(owner),name=System.getenv("SPEEDBACKUP_WEB_ORIGIN_SOCKET");
                 if(identity==null||name==null)throw new IllegalStateException("origin scope missing");
                 if(args[1].equals("1")){
+                    String blocked=awaitOriginScreen(owner,identity);
+                    if(blocked!=null){System.out.println(blocked);System.exit(65);return;}
                     List<?> current=tasks(atm);if(current.isEmpty())throw new IllegalStateException("terminal absent");
                     ensureOrigin(name,owner,identity,new Task(current.get(0)));
+                    blocked=invokerBlock(owner,identity);
+                    if(blocked==null)blocked=screenBlock();
+                    if(blocked!=null){System.out.println(blocked);System.exit(65);return;}
                 }else if(!args[1].equals("0")||!"OK".equals(originCommand(name,identity,"PROBE")))throw new IllegalStateException("original terminal session lost");
                 System.out.println("ORIGIN_OK");System.out.flush();System.exit(0);return;
             }
             if(args.length==3&&args[0].equals("--rebind-origin")){
-                if(!args[2].equals(ownerIdentity(args[1]))||!unlocked())throw new SecurityException("invoker changed or locked");
-                List<?> current=tasks(atm);if(current.isEmpty())throw new SecurityException("reopen foreground absent");
+                String blocked=awaitOriginScreen(args[1],args[2]);
+                if(blocked!=null){System.out.println(blocked);System.exit(65);return;}
+                List<?> current=tasks(atm);if(current.isEmpty()){System.out.println("FOREGROUND_ABSENT");System.exit(65);return;}
                 Task candidate=new Task(current.get(0));
                 if(candidate.windowing!=1||(PACKAGE.equals(candidate.top.getPackageName())&&!ownLauncher(candidate))||(Build.VERSION.SDK_INT>=30&&candidate.token==null))throw new SecurityException("reopen foreground unsupported: component="+candidate.top.flattenToShortString()+" mode="+candidate.windowing+" token="+(candidate.token!=null));
                 checkAncestor(args[1],candidate,true);
                 String owner=System.getenv("SPEEDBACKUP_WEB_OWNER_PID"),identity=ownerIdentity(owner),name=System.getenv("SPEEDBACKUP_WEB_ORIGIN_SOCKET");
-                String action="REBIND "+args[1]+" "+args[2]+" "+candidate.id+" "+candidate.user+" "+candidate.display+" "+componentKey(candidate.base)+" "+componentKey(candidate.top);
+                String action=rebindAction(args[1],args[2],candidate);
                 String result;
                 try{result=originCommand(name,identity,action);}catch(IOException absent){
-                    if(!args[2].equals(ownerIdentity(args[1])))throw new SecurityException("invoker ended");
+                    blocked=invokerBlock(args[1],args[2]);
+                    if(blocked!=null){System.out.println(blocked);System.exit(65);return;}
                     ensureOrigin(name,owner,identity,candidate);result=originCommand(name,identity,action);
                 }
                 System.out.println(result);System.out.flush();System.exit("OK".equals(result)?0:130);return;
@@ -619,12 +650,6 @@ public final class AppListReturn {
             if(args.length==1&&args[0].equals("--focus-origin")){
                 String result=originCommand(System.getenv("SPEEDBACKUP_WEB_ORIGIN_SOCKET"),ownerIdentity(System.getenv("SPEEDBACKUP_WEB_OWNER_PID")),"FOCUS");
                 System.out.println(result);System.out.flush();System.exit(returned(result)?0:130);return;
-            }
-            if(args.length==1&&args[0].equals("--check")){
-                int user=number(call(HiddenApiServices.activity(),"getCurrentUser"),"id",-1);
-                if(user<0)throw new IllegalStateException("current user unavailable");
-                if(verify(installed(user))){System.out.println("OK");System.exit(0);return;}
-                System.out.println("INSTALL\t"+user);System.exit(10);return;
             }
             List<?> list=tasks(atm);if(list.isEmpty())throw new IllegalStateException("origin absent");
             Task origin=new Task(list.get(0));
@@ -652,15 +677,13 @@ public final class AppListReturn {
             origin=new Task(list.get(0));
             if(origin.user<0||(origin.windowing!=1&&(!scoped||!supportedHostWindow(origin))))throw new IllegalStateException("foreground unsupported");
             PackageInfo info=installed(origin.user);
-            if(!verify(info)){System.out.println("INSTALL\t"+origin.user);System.out.flush();System.exit(10);return;}
+            if(!verify(info))throw new SecurityException("SpeedBackup host unavailable or incompatible");
             prepareHostAccess(origin.user);
-            Thread shortcutAccess=new Thread(()->prepareShortcutAccess(info),"shortcut-access");
-            shortcutAccess.setDaemon(true);shortcutAccess.start();
-            shortcutAccess.join(500);
-            if(shortcutAccess.isAlive())System.err.println("SHORTCUT_ACCESS status=pending_background");
             final int uid=info.applicationInfo.uid;
+            final boolean deferReady="1".equals(System.getenv("SPEEDBACKUP_UI_DEFER_READY"));
             CountDownLatch ready=new CountDownLatch(1),event=new CountDownLatch(1),closed=new CountDownLatch(1),held=new CountDownLatch(1);
             AtomicReference<IBinder> endpoint=new AtomicReference<>();AtomicInteger command=new AtomicInteger();
+            AtomicBoolean presentationFailed=new AtomicBoolean();AtomicInteger diagnosticCount=new AtomicInteger();
             final AtomicReference<CountDownLatch> navigation=new AtomicReference<>();
             final AtomicInteger navigationAccepted=new AtomicInteger();
             final AtomicReference<String> navigationId=new AtomicReference<>();
@@ -668,22 +691,26 @@ public final class AppListReturn {
                 if(Binder.getCallingUid()!=uid)return false;
                 data.enforceInterface(PROTOCOL);
                 if(code==1){IBinder b=data.readStrongBinder();if(b==null||!endpoint.compareAndSet(null,b))return false;
-                    b.linkToDeath(()->{command.compareAndSet(0,3);closed.countDown();event.countDown();},0);ready.countDown();return true;}
-                if(code==2||code==4){if(code==4)command.set(4);else command.compareAndSet(0,3);closed.countDown();event.countDown();return true;}
+                    b.linkToDeath(()->{command.compareAndSet(0,3);closed.countDown();event.countDown();ready.countDown();},0);if(deferReady){System.out.println("BOUND");System.out.flush();}return true;}
+                if(code==7){if(endpoint.get()==null)return false;ready.countDown();return true;}
+                if(code==8){presentationFailed.set(true);System.err.println("WEBVIEW_PRESENTATION_FAILED uid="+uid);ready.countDown();return true;}
+                if(code==9){String detail=data.readString();if(detail!=null&&detail.length()<=1024&&diagnosticCount.getAndIncrement()<64&&detail.matches("[a-zA-Z0-9 _:=.\\-]+"))System.err.println("WEBVIEW_DIAGNOSTIC uid="+uid+" "+detail);return true;}
+                if(code==2||code==4){if(code==4)command.set(4);else command.compareAndSet(0,3);closed.countDown();event.countDown();ready.countDown();return true;}
                 if(code==5){held.countDown();return true;}
                 if(code==6){String id=data.readString();int accepted=data.readInt();CountDownLatch pending=navigation.get();if(pending!=null&&id!=null&&id.equals(navigationId.get())){navigationAccepted.set(accepted);pending.countDown();}return true;}return false;
             }};
             Intent intent=new Intent(Intent.ACTION_VIEW,uri).setComponent(new ComponentName(PACKAGE,PACKAGE+".MainActivity"));
             // Package-update auto-relaunch may carry a dead Binder from the previous task.
             // Only after a verified container installation replace that UI task; the root work stays alive.
-            boolean freshTask="1".equals(System.getenv("SPEEDBACKUP_WEBVIEW_FRESH_TASK"));
-            intent.addFlags(freshTask ? Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK : Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            if(freshTask)System.err.println("WEBVIEW_LAUNCH fresh_task=package_updated");Bundle extras=new Bundle();extras.putBinder("session",session);extras.putBoolean("debug","1".equals(System.getenv("SPEEDBACKUP_WEBVIEW_DEBUG")));extras.putBoolean("cancelOnPause","1".equals(System.getenv("SPEEDBACKUP_WEB_CANCEL_ON_PAUSE")));String consoleUrl=System.getenv("SPEEDBACKUP_CONSOLE_URL");
-            if(consoleUrl!=null){extras.putString("consoleUrl",consoleUrl);extras.putString("guardSocket",originName);}
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            Bundle extras=new Bundle();extras.putBinder("session",session);extras.putBoolean("debug","1".equals(System.getenv("SPEEDBACKUP_WEBVIEW_DEBUG")));extras.putBoolean("cancelOnPause","1".equals(System.getenv("SPEEDBACKUP_WEB_CANCEL_ON_PAUSE")));String consoleUrl=System.getenv("SPEEDBACKUP_CONSOLE_URL");
+            // The package for origin.user was verified above. Only this desktop
+            // handoff can later resume its existing task through the app icon.
+            extras.putBoolean("desktopOrigin",scoped && isLauncherComponent(origin));
+            if(consoleUrl!=null){extras.putString("consoleUrl",consoleUrl);extras.putString("guardSocket",originName);
+                try{extras.putParcelable("workResumeTap",NotificationUtil.workResumeTap(HiddenApiHelper.getContext(),origin.user));}
+                catch(Exception unavailable){System.err.println("HOST_RESUME_TAP "+unavailable.getClass().getSimpleName());}}
             extras.putString("uiLanguage",System.getenv("SPEEDBACKUP_UI_LANGUAGE"));
-            extras.putString("shortcutEntry",System.getenv("SPEEDBACKUP_SHORTCUT_ENTRY"));
-            extras.putString("shortcutMode",System.getenv("SPEEDBACKUP_SHORTCUT_MODE"));
-            extras.putString("shortcutBackend",System.getenv("SPEEDBACKUP_SHORTCUT_BACKEND"));
             intent.putExtras(extras);
             boolean permissionSetup=consoleUrl!=null&&Build.VERSION.SDK_INT>=33;
             if(permissionSetup){System.out.println("WAIT_HOST_SETUP");System.out.flush();}
@@ -699,7 +726,8 @@ public final class AppListReturn {
                 int currentUid=-1;try{PackageInfo latest=installed(origin.user);if(latest!=null)currentUid=latest.applicationInfo.uid;}catch(Exception ignored){}
                 throw new IllegalStateException("native APK Binder READY timeout: startResult="+result+" user="+origin.user+" hostUid="+uid+" currentUid="+currentUid);
             }
-            // READY is authenticated by the host UID and a live endpoint Binder.
+            // READY requires authenticated host data successfully applied to the view.
+            if(presentationFailed.get())throw new IllegalStateException("native APK presentation failed; original work retained");
             // Losing foreground while opening is not a process/session failure.
             if(closed.getCount()==0||endpoint.get()==null||!endpoint.get().isBinderAlive())
                 throw new IllegalStateException("native APK closed during bind");

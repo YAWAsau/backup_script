@@ -8,8 +8,8 @@ use std::{
 unsafe extern "C" {
     fn flock(fd: i32, operation: i32) -> i32;
 }
-const ROOT: &str = "/data/.speedbackup";
-const LOCK: &str = "/data/.speedbackup/cache.lock";
+fn root_path() -> &'static str { speedbackup_native_rs::host_path!("/.speedbackup") }
+fn lock_path() -> &'static str { speedbackup_native_rs::host_path!("/.speedbackup/cache.lock") }
 fn defer() -> io::Error { io::Error::other("layout identity/process visibility ambiguous") }
 fn same(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
@@ -40,11 +40,10 @@ struct Identity { parent: u32, start: u64 }
 fn identity(pid: u32) -> io::Result<Identity> {
     let b = bounded(Path::new(&format!("/proc/{pid}/stat")), 65536)?;
     let s = std::str::from_utf8(&b).map_err(|_| defer())?;
-    let end = s.rfind(')').ok_or_else(defer)?;
-    let fields: Vec<_> = s[end + 1..].split_whitespace().collect();
+    let field = |i| speedbackup_native_rs::proc_stat::field(s, i);
     Ok(Identity {
-        parent: fields.get(1).ok_or_else(defer)?.parse().map_err(|_| defer())?,
-        start: fields.get(19).ok_or_else(defer)?.parse().map_err(|_| defer())?,
+        parent: field(1).ok_or_else(defer)?.parse().map_err(|_| defer())?,
+        start: field(19).ok_or_else(defer)?.parse().map_err(|_| defer())?,
     })
 }
 fn ancestors() -> io::Result<BTreeMap<u32, Identity>> {
@@ -65,7 +64,7 @@ fn validate(ids: &BTreeMap<u32, Identity>) -> io::Result<()> {
     Ok(())
 }
 fn marked(b: &[u8]) -> bool {
-    [b"/data/.speedbackup".as_slice(), b"/data/speed_debug", b"com.xayah.dex",
+    [speedbackup_native_rs::host_path!("/.speedbackup").as_bytes(), b"/data/speed_debug", b"com.xayah.dex",
      b"speednative", b"speedscan"].iter()
         .any(|m| b.windows(m.len()).any(|w| w == *m))
 }
@@ -96,12 +95,11 @@ fn scan(ids: &BTreeMap<u32, Identity>) -> io::Result<()> {
             if cmd.is_empty() {
                 let stat = bounded(&p.join("stat"), 65536)?;
                 let s = std::str::from_utf8(&stat).map_err(|_| defer())?;
-                let end = s.rfind(')').ok_or_else(defer)?;
-                let fields: Vec<_> = s[end + 1..].split_whitespace().collect();
-                let flags: u64 = fields.get(6).ok_or_else(defer)?
+                let field = |i| speedbackup_native_rs::proc_stat::field(s, i);
+                let flags: u64 = field(6).ok_or_else(defer)?
                     .parse().map_err(|_| defer())?;
                 // Positively identified kernel threads and zombies cannot launch jobs.
-                if flags & 0x00200000 == 0 && fields.first() != Some(&"Z") {
+                if flags & 0x00200000 == 0 && field(0) != Some("Z") {
                     return Err(defer());
                 }
             } else {
@@ -162,11 +160,11 @@ fn move_dir(from: &Path, to: &Path, debug: bool, uid: u32) -> io::Result<bool> {
     Ok(true)
 }
 fn collect() -> io::Result<()> {
-    let root = directory(Path::new(ROOT), 0, Some(0o711))?;
+    let root = directory(Path::new(root_path()), 0, Some(0o711))?;
     let data = directory(Path::new("/data"), 0, None)?;
     let lock = OpenOptions::new().read(true).write(true).create(true).mode(0o600)
         .custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE
-                      | speedbackup_native_rs::O_NONBLOCK).open(LOCK)?;
+                      | speedbackup_native_rs::O_NONBLOCK).open(lock_path())?;
     let m = lock.metadata()?;
     if !m.is_file() || m.uid() != 0 || m.nlink() != 1 || m.mode() & 0o7777 != 0o600 {
         return Err(defer());
@@ -174,22 +172,22 @@ fn collect() -> io::Result<()> {
     if unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
         return Err(io::Error::other("cache lease busy"));
     }
-    recheck(Path::new(LOCK), &lock)?;
+    recheck(Path::new(lock_path()), &lock)?;
     let ids = ancestors()?;
     scan(&ids)?;
     scan(&ids)?;
-    recheck(Path::new(ROOT), &root)?;
+    recheck(Path::new(root_path()), &root)?;
     recheck(Path::new("/data"), &data)?;
-    recheck(Path::new(LOCK), &lock)?;
+    recheck(Path::new(lock_path()), &lock)?;
     for (old, child, debug) in [
         ("/data/speed_debug", "debug", true),
-        ("/data/.speedbackup-fileops", "fileops", false),
+        (speedbackup_native_rs::host_path!("/.speedbackup-fileops"), "fileops", false),
     ] {
-        if let Err(e) = move_dir(Path::new(old), &Path::new(ROOT).join(child), debug, 0) {
+        if let Err(e) = move_dir(Path::new(old), &Path::new(root_path()).join(child), debug, 0) {
             eprintln!("RUNTIME_LAYOUT defer path={old} reason={e}");
         }
     }
-    let oldtmp = Path::new("/data/.speedbackup_tmp");
+    let oldtmp = Path::new(speedbackup_native_rs::host_path!("/.speedbackup_tmp"));
     match fs::symlink_metadata(oldtmp) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -199,7 +197,7 @@ fn collect() -> io::Result<()> {
     let source = oldtmp.join(".uid_policy_locks");
     match fs::symlink_metadata(&source) {
         Ok(_) => {
-            let tmp = Path::new(ROOT).join("tmp");
+            let tmp = Path::new(root_path()).join("tmp");
             match fs::DirBuilder::new().mode(0o700).create(&tmp) {
                 Ok(()) => {},
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
@@ -222,7 +220,8 @@ fn collect() -> io::Result<()> {
     Ok(())
 }
 pub(crate) fn on_start() {
-    if ["/data/speed_debug", "/data/.speedbackup-fileops", "/data/.speedbackup_tmp"].iter().all(|p| matches!(fs::symlink_metadata(p),Err(e) if e.kind()==io::ErrorKind::NotFound)) { return; }
+    if speedbackup_native_rs::host_user()!=0 { return; } // Global legacy directories belong to the owner profile.
+    if ["/data/speed_debug", speedbackup_native_rs::host_path!("/.speedbackup-fileops"), speedbackup_native_rs::host_path!("/.speedbackup_tmp")].iter().all(|p| matches!(fs::symlink_metadata(p),Err(e) if e.kind()==io::ErrorKind::NotFound)) { return; }
     if let Err(e) = collect() { eprintln!("RUNTIME_LAYOUT defer reason={e}"); }
 }
 

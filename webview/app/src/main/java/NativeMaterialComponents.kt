@@ -95,6 +95,7 @@ internal val LocalMaterialSegment = staticCompositionLocalOf { 0 to 1 }
     val (index,count)=LocalMaterialSegment.current
     val haptic=LocalHapticFeedback.current
     SegmentedListItem(onClick={haptic.performHapticFeedback(HapticFeedbackType.VirtualKey);onChange(!checked)},enabled=enabled,
+        modifier=Modifier.semantics { role=Role.Switch; toggleableState=androidx.compose.ui.state.ToggleableState(checked) },
         shapes=ListItemDefaults.segmentedShapes(index,count),
         colors=ListItemDefaults.segmentedColors(containerColor=container,disabledContainerColor=container,supportingContentColor=c.onSurfaceVariant),
         leadingContent=nativeSettingIconSlot(enabled),
@@ -125,7 +126,7 @@ internal val LocalMaterialSegment = staticCompositionLocalOf { 0 to 1 }
 internal val LocalNativeFooterAction = staticCompositionLocalOf { false }
 internal val LocalNativeToolbarAction = staticCompositionLocalOf { false }
 
-@Composable internal fun MaterialAction(label:String,textStyle:TextStyle,enabled:Boolean,modifier:Modifier,primary:Boolean,dropdown:Boolean=false,navigation:Boolean=false,backwards:Boolean=false,onClick:()->Unit) {
+@Composable internal fun MaterialAction(label:String,textStyle:TextStyle,enabled:Boolean,modifier:Modifier,primary:Boolean,dropdown:Boolean=false,navigation:Boolean=false,backwards:Boolean=false,destructive:Boolean=false,onClick:()->Unit) {
     if(label.isBlank()||label=="×") {
         IconButton(onClick=onClick,enabled=enabled,modifier=modifier) {
             if(label=="×")Icon(Icons.Default.Close,null) else MaterialArrow(dropdown,backwards)
@@ -135,6 +136,16 @@ internal val LocalNativeToolbarAction = staticCompositionLocalOf { false }
         Text(label,modifier=Modifier.weight(1f),style=materialScaled(MaterialTheme.typography.labelLarge),textAlign=TextAlign.Start)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.width(24.dp),contentAlignment=Alignment.Center){MaterialArrow(false)}
+    } else if(destructive) FilledTonalButton(
+        onClick=onClick,
+        enabled=enabled,
+        modifier=modifier.heightIn(min=48.dp),
+        colors=ButtonDefaults.filledTonalButtonColors(
+            containerColor=MaterialTheme.colorScheme.errorContainer,
+            contentColor=MaterialTheme.colorScheme.onErrorContainer
+        )
+    ) {
+        Text(label,style=materialScaled(MaterialTheme.typography.labelLarge))
     } else if(primary) Button(onClick=onClick,enabled=enabled,modifier=modifier.heightIn(min=48.dp)) {
         Text(label,style=materialScaled(MaterialTheme.typography.labelLarge))
     } else if(LocalNativeToolbarAction.current) FilledTonalButton(onClick=onClick,enabled=enabled,modifier=modifier.heightIn(min=48.dp)) {
@@ -149,7 +160,7 @@ internal val LocalNativeToolbarAction = staticCompositionLocalOf { false }
     }
 }
 
-@Composable internal fun MaterialComponentDialog(show:Boolean,onDismiss:()->Unit,onDismissFinished:()->Unit,content:@Composable ()->Unit) {
+@Composable internal fun MaterialComponentDialog(show:Boolean,onDismiss:()->Unit,onDismissFinished:()->Unit,dismissible:Boolean,content:@Composable ()->Unit) {
     var backCommitted by remember{mutableStateOf(false)}
     LaunchedEffect(show){if(show)backCommitted=false}
     val visible=remember{MutableTransitionState(false)}
@@ -164,11 +175,11 @@ internal val LocalNativeToolbarAction = staticCompositionLocalOf { false }
         val motion=MaterialTheme.motionScheme
         val spatial:FiniteAnimationSpec<Float> = if(LocalNativeReducedMotion.current)snap() else motion.defaultSpatialSpec()
         val effects:FiniteAnimationSpec<Float> = if(LocalNativeReducedMotion.current)snap() else motion.defaultEffectsSpec()
-        BasicAlertDialog(onDismissRequest=onDismiss) {
+        BasicAlertDialog(onDismissRequest={if(dismissible)onDismiss()},properties=androidx.compose.ui.window.DialogProperties(dismissOnBackPress=dismissible,dismissOnClickOutside=dismissible)) {
             AnimatedVisibility(visibleState=visible,
                 enter=fadeIn(effects)+scaleIn(spatial,initialScale=.9f),
                 exit=if(backCommitted)fadeOut(effects) else fadeOut(effects)+scaleOut(spatial,targetScale=.9f)) {
-                Surface(modifier=materialWindowBack(show,onDismiss,onCommitted={backCommitted=it}),shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,
+                Surface(modifier=if(dismissible)materialWindowBack(show,onDismiss,onCommitted={backCommitted=it}) else Modifier,shape=MaterialTheme.shapes.extraLarge,color=MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor=MaterialTheme.colorScheme.onSurface) {
                     CompositionLocalProvider(LocalNativeBackdrop provides null,LocalNativeSurfaceBacked provides false){content()}
                 }

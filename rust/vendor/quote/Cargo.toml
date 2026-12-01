@@ -66,7 +66,7 @@ default-features = false
 rustversion = "1.0"
 
 [dev-dependencies.trybuild]
-version = "1.0.108"
+version = "1.0.125"
 features = ["diff"]
 
 [workspace]

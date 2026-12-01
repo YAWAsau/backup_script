@@ -282,13 +282,14 @@ fn package_valid(name:&str)->bool {
  && !name.ends_with('.') && !name.contains("..")
  && name.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'.' || b==b'_')
 }
-fn no_mounts(root:&Path)->io::Result<()> {
+fn no_mounts(root:&Path, requested:&Path)->io::Result<()> {
  // mountinfo escapes space, tab, newline and backslash. App root components
  // contain none of these, so comparison of the escaped prefix is exact.
  let text=fs::read_to_string("/proc/self/mountinfo")?;
  for line in text.lines(){
   let mount=line.split_whitespace().nth(4).ok_or_else(bad)?;
-  if Path::new(mount).starts_with(root){return Err(io::Error::other("INTERNAL_MOUNT_REFUSED"));}
+  let mount=Path::new(mount);
+  if mount.starts_with(root) || mount.starts_with(requested){return Err(io::Error::other("INTERNAL_MOUNT_REFUSED"));}
  }Ok(())
 }
 fn run(args:&[String])->io::Result<()> {
@@ -302,7 +303,7 @@ fn run(args:&[String])->io::Result<()> {
  let canonical_parent=fs::canonicalize(&parent)?;
  if canonical_parent!=parent && !(kind=="user" && uid/100000==0 && canonical_parent==Path::new("/data/data")){return Err(bad());}
  let root=canonical_parent.join(pkg);
- no_mounts(&root)?;no_mounts(&expected)?;
+ no_mounts(&root,&expected)?;
  let parent_fd=OpenOptions::new().read(true).custom_flags(FLAGS|speedbackup_native_rs::O_DIRECTORY_NATIVE).open(&canonical_parent)?;
  let parent_before=parent_fd.metadata()?;
  if fs::read_link(format!("/proc/self/fd/{}",parent_fd.as_raw_fd()))?!=canonical_parent{return Err(bad());}
@@ -323,26 +324,30 @@ fn run(args:&[String])->io::Result<()> {
  check_root()?;
  let empty=fs::read_dir(format!("/proc/self/fd/{}",f.as_raw_fd()))?.next().transpose()?.is_none();
  let (checked,heap,depth)=if empty{(1,Heap::new(),0)}else{parallel_plan(&f,before.dev())?};
- fd_budget(depth)?;check_root()?;no_mounts(&root)?;no_mounts(&expected)?;
+ fd_budget(depth)?;check_root()?;no_mounts(&root,&expected)?;
  if !entry_stat(&f,&CString::new(".").unwrap())?.matches(&f.metadata()?){return Err(bad());}
  let threshold=(checked/32).max(MIN_HEAVY);
  let heavy=heap.into_iter().filter(|x|(x.0).0>=threshold).map(|x|(x.0).1).collect();
  let check_ms=start.elapsed().as_millis();
  let removed=if empty{1}else{if checked<=256 {clear_small(&f,before.dev())?} else {clear_scheduled(&f,before.dev(),&heavy)?}};
  if removed!=checked{return Err(bad());}
- check_root()?;no_mounts(&root)?;no_mounts(&expected)?;
+ check_root()?;no_mounts(&root,&expected)?;
  if fs::read_dir(format!("/proc/self/fd/{}",f.as_raw_fd()))?.next().transpose()?.is_some(){return Err(bad());}
  println!("INTERNAL_TREE_CLEAR_OK checked={checked} removed={} checkMs={check_ms} clearMs={} elapsedMs={} workers={} rootPreserved=true",removed-1,start.elapsed().as_millis()-check_ms,start.elapsed().as_millis(),if empty{0}else if checked<=256{1}else{8});
  Ok(())
 }
-pub fn quiet_command(args:&[String])->i32 {
+pub fn quiet_command(args:&[String], require_empty_first:bool)->i32 {
  if args.len()!=4 { return 64; }
  let uid=match args[1].parse::<u32>() { Ok(v)=>v, Err(_)=>return 64 };
  let pkg=&args[3];
  if pkg.is_empty() || !pkg.contains('.') || !pkg.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'.' || b==b'_') { return 64; }
  let user=uid/100000;
  let begin=std::time::Instant::now();
- let before=crate::procwait::wait_scan_gone("pkg",pkg,1000,120,user);
+ let before=crate::procwait::wait_scan_gone_with_admission("pkg",pkg,1000,120,user,require_empty_first);
+ if require_empty_first && before==crate::procwait::INITIALLY_LIVE {
+  eprintln!("INTERNAL_CLEAR_LIVE_BEFORE_MUTATION");
+  return before;
+ }
  if before!=0 { eprintln!("INTERNAL_QUIET_FAILED phase=before rc={before}"); return before; }
  let pre_ms=begin.elapsed().as_millis();
  let rc=command(args);

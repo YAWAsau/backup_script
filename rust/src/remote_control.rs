@@ -72,18 +72,17 @@ fn settings(path: &Path) -> io::Result<BTreeMap<String, String>> {
             .collect(),
     )
 }
-fn editor(conf: &Path, root: &Path, user: &str, kind: &str) -> io::Result<bool> {
-    let mode = if conf
-        .file_name()
-        .is_some_and(|n| n == "restore_settings.conf")
+fn editor(_conf: &Path, root: &Path, user: &str, kind: &str) -> io::Result<bool> {
+    let mode = if matches!(std::env::var("SPEEDBACKUP_ENTRY_MODE").as_deref(),Ok("2"|"3"))
     {
         "restore"
     } else {
         "backup"
     };
+    let applist = if root.join("appList.json").exists() { root.join("appList.json") } else { root.join("appList.txt") };
     let status = Command::new(std::env::current_exe()?)
         .args(["speedscan", "applist-web"])
-        .arg(root.join("appList.txt"))
+        .arg(applist)
         .args(["--open", user])
         .arg(root)
         .args([mode, "settings"])

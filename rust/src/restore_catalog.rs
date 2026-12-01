@@ -63,12 +63,12 @@ fn legacy_rename(folder:&Path,target:&Path)->io::Result<()> {
     // legacy rename operation, but recheck all destination types, including links.
     match fs::symlink_metadata(target){Err(e) if e.kind()==io::ErrorKind::NotFound=>fs::rename(folder,target),Ok(_)=>Err(error("rename destination appeared")),Err(e)=>Err(e)}
 }
-fn rename(folder:&Path,name:&str,pkg:&str)->io::Result<()> {
+fn rename_one(folder:&Path,name:&str,pkg:&str)->io::Result<Option<(String,String)>> {
     if !token(name)||!token(pkg)||pkg.is_empty()||!pkg.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'_'||c==b'.')||pkg.contains(".."){return Err(error("rename identity"));}
     let old=folder.file_name().and_then(|x|x.to_str()).ok_or_else(||error("folder name"))?;
     if !fs::symlink_metadata(folder)?.is_dir(){return Err(error("not a directory"));}
     let base=if old==pkg{safe_name(name.lines().next().unwrap_or(""),pkg)}else{pkg.to_owned()};let parent=folder.parent().ok_or_else(||error("folder parent"))?;
-    let mut target=parent.join(&base);if target==folder{return Ok(());}
+    let mut target=parent.join(&base);if target==folder{return Ok(None);}
     let mut i=1;while target.is_dir(){target=parent.join(format!("{base}_{i}"));i+=1;}
     // renameat2 refuses a concurrent destination creation instead of overwriting it.
     use std::os::unix::ffi::OsStrExt;
@@ -82,7 +82,47 @@ fn rename(folder:&Path,name:&str,pkg:&str)->io::Result<()> {
         let e=io::Error::last_os_error();
         if matches!(e.raw_os_error(),Some(22|38|95)){legacy_rename(folder,&target)?;}else{return Err(e);}
     }
-    println!("{}\t{}\t{}",old,target.file_name().unwrap().to_string_lossy(),pkg);Ok(())
+    Ok(Some((old.to_owned(),target.file_name().unwrap().to_string_lossy().into_owned())))
+}
+fn rename(folder:&Path,name:&str,pkg:&str)->io::Result<()> {
+    if let Some((old,new_name))=rename_one(folder,name,pkg)?{
+        println!("{old}\t{new_name}\t{pkg}");
+    }
+    Ok(())
+}
+fn rename_batch(scan_tsv:&Path,rename_map_out:&Path)->io::Result<()> {
+    let input=fs::read_to_string(scan_tsv)?;
+    let mut seen=std::collections::BTreeSet::new();
+    let mut map_body=String::new();
+    for line in input.lines(){
+        if line.is_empty(){continue;}
+        let f:Vec<_>=line.split('\t').collect();
+        if f.len()<4{continue;}
+        let apk_path=Path::new(f[0]);
+        let name=f[1];
+        let pkg=f[2];
+        let installed=f[3];
+        let Some(folder)=apk_path.parent() else {continue;};
+        if name=="-"||pkg=="-"{
+            println!("NEED_PROBE\t{}\t{}",f[0],installed);
+            continue;
+        }
+        if !seen.insert(folder.to_path_buf()){continue;}
+        let old_label=folder.file_name().and_then(|x|x.to_str()).unwrap_or("");
+        match rename_one(folder,name,pkg){
+            Ok(Some((old,new_name)))=>{
+                map_body.push_str(&format!("{old}\t{new_name}\t{pkg}\n"));
+                println!("OK\t{old}\t{new_name}\t{pkg}\t{installed}");
+            }
+            Ok(None)=>{
+                println!("OK\t{old_label}\t{old_label}\t{pkg}\t{installed}");
+            }
+            Err(_)=>{
+                println!("FAIL\t{old_label}\t{old_label}\t{pkg}\t{installed}");
+            }
+        }
+    }
+    publish(rename_map_out,&map_body)
 }
 fn media(root:&Path,out:&Path,reset:bool)->io::Result<()> {
     if !reset&&!root.join("Media").is_dir(){return Ok(());}
@@ -103,6 +143,7 @@ pub(super) fn run(args:&[String])->i32 {
         Some("scan") if args.len()==4=>scan(Path::new(&args[1]),Path::new(&args[2]),Path::new(&args[3])),
         Some("retarget") if args.len()==3=>retarget(Path::new(&args[1]),Path::new(&args[2])),
         Some("rename") if args.len()==4=>rename(Path::new(&args[1]),&args[2],&args[3]),
+        Some("rename-batch") if args.len()==3=>rename_batch(Path::new(&args[1]),Path::new(&args[2])),
         Some("media") if args.len()==4&&matches!(args[3].as_str(),"reset"|"append")=>media(Path::new(&args[1]),Path::new(&args[2]),args[3]=="reset"),
         Some("apps") if args.len()==3=>apps(Path::new(&args[1]),Path::new(&args[2])),
         Some("folders") if args.len()==2=>(||{for line in fs::read_to_string(&args[1])?.lines(){if let Some((a,b,pkg))=label_span(line){if !pkg.is_empty()&&pkg.split('.').all(|p|!p.is_empty()&&p.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')){println!("{}",line[a..b].replace(['!','！'],""));}}}Ok(())})(),
@@ -114,4 +155,19 @@ pub(super) fn run(args:&[String])->i32 {
     use super::*;
     #[test] fn safe_names_match_shell(){assert_eq!(safe_name("Media","pkg"),"app_Media");assert_eq!(safe_name("a../b c$","pkg"),"a___b_c_");assert_eq!(safe_name("","org.test.app"),"org.test.app");}
     #[test] fn label_markers_and_notes(){let s=" #＃ !play ！Old！ org.test.app # note\n";let (a,b,p)=label_span(s).unwrap();assert_eq!(&s[a..b],"Old");assert_eq!(p,"org.test.app");}
+    #[test] fn rename_batch_renames_valid_and_keeps_map(){
+        let base=std::env::temp_dir().join(format!("sb_rename_batch_{}",std::process::id()));
+        let _=fs::remove_dir_all(&base);
+        let d1=base.join("DemoApp");let d2=base.join("org.demo.two");
+        fs::create_dir_all(&d1).unwrap();fs::create_dir_all(&d2).unwrap();
+        let scan=base.join("scan.tsv");let map=base.join("map.tsv");
+        fs::write(&scan,format!("{}/apk.tar.zst\tDemoApp\torg.demo.one\t1\n{}/apk.tar.zst\tTwoApp\torg.demo.two\t1\n{}/apk.tar.zst\t-\t-\t0\n",d1.display(),d2.display(),base.join("Missing").display())).unwrap();
+        rename_batch(&scan,&map).unwrap();
+        assert!(base.join("org.demo.one").is_dir());
+        assert!(base.join("TwoApp").is_dir());
+        let map_text=fs::read_to_string(&map).unwrap();
+        assert!(map_text.contains("DemoApp\torg.demo.one\torg.demo.one\n"));
+        assert!(map_text.contains("org.demo.two\tTwoApp\torg.demo.two\n"));
+        let _=fs::remove_dir_all(&base);
+    }
 }

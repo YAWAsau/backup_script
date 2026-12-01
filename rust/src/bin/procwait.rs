@@ -323,7 +323,13 @@ fn scan_wait_until(pids: &str, deadline: Instant, stats: &mut ScanWaitStats) {
     }
 }
 
+pub(crate) const INITIALLY_LIVE: i32 = 75;
+
 pub(crate) fn wait_scan_gone(kind: &str, target: &str, timeout_ms: i64, stable_ms: i64, user: u32) -> i32 {
+    wait_scan_gone_with_admission(kind, target, timeout_ms, stable_ms, user, false)
+}
+
+pub(crate) fn wait_scan_gone_with_admission(kind: &str, target: &str, timeout_ms: i64, stable_ms: i64, user: u32, require_empty_first: bool) -> i32 {
     let timeout_ms = timeout_ms.max(0);
     let stable_ms = stable_ms.max(0);
     let start = Instant::now();
@@ -363,6 +369,9 @@ pub(crate) fn wait_scan_gone(kind: &str, target: &str, timeout_ms: i64, stable_m
             }
         };
         stats.scans+=1; stats.scan_us+=scan_start.elapsed().as_micros();
+        if require_empty_first && stats.scans == 1 && count > 0 {
+            return INITIALLY_LIVE;
+        }
         if count == 0 {
             let fe = *first_empty.get_or_insert_with(Instant::now);
             if fe.elapsed().as_millis() as i64 >= stable_ms {

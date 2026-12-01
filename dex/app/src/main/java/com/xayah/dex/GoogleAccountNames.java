@@ -38,12 +38,17 @@ final class GoogleAccountNames {
         if(!new File("/data/user/"+user+"/com.google.android.gms").isDirectory())return result;
         File file=new File("/data/system_ce/"+user+"/accounts_ce.db");
         if(!file.isFile())return result;
-        return GoogleAccountCache.read(file,new File("/data/.speedbackup/account_names"),user,fresh);
+        return GoogleAccountCache.read(file,new File(GuardLifecycle.hostFiles("/.speedbackup/account_names")),user,fresh);
     }
     // Only called with an owned private copy, never with the system account database.
     static List<Account> queryCopy(File file) throws Exception {
         List<Account> result=new ArrayList<>();
-        try(SQLiteDatabase db=TimelineDatabase.open(file,SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+        // This disposable copy may need WAL recovery. Set its sync mode explicitly:
+        // some OEM defaults look up packages for this standalone root process.
+        SQLiteDatabase.OpenParams params=new SQLiteDatabase.OpenParams.Builder()
+                .addOpenFlags(SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)
+                .setSynchronousMode("FULL").build();
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file,params)) {
             TimelineDatabase.require("ok".equals(TimelineDatabase.scalar(db,"PRAGMA quick_check")),"account_copy_invalid");
         try(
             Cursor c=db.rawQuery("SELECT a.name,g.value,coalesce(f.value,''),coalesce(l.value,'') FROM accounts a JOIN extras g ON g.accounts_id=a._id AND g.key='GoogleUserId' LEFT JOIN extras f ON f.accounts_id=a._id AND f.key='firstName' LEFT JOIN extras l ON l.accounts_id=a._id AND l.key='lastName' WHERE a.type='com.google' ORDER BY a._id",null)) {
@@ -93,9 +98,10 @@ final class GoogleAccountNames {
         for(Account a:read(user))if(a.gaia.equals(gaia))return label(a);
         return "來源帳號名稱未知";
     }
-    static String fields(int user)throws Exception {
+    static String fields(int user)throws Exception { return fields(read(user,true)); }
+    static String fields(List<Account> accounts)throws Exception {
         StringBuilder out=new StringBuilder();
-        for(Account a:read(user,true)){out.append(TimelineArchiveV3.selector(a.gaia)).append('\t').append(label(a)).append('\n');out.append(a.selector).append('\t').append(label(a)).append('\n');}
+        for(Account a:accounts){out.append(TimelineArchiveV3.selector(a.gaia)).append('\t').append(label(a)).append('\n');out.append(a.selector).append('\t').append(label(a)).append('\n');}
         return out.toString();
     }
 }

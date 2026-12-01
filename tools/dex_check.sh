@@ -1,21 +1,24 @@
 #!/system/bin/sh
 # SpeedBackup dex_check; script functionality and build come from versions.properties.
 # 不再鎖 Dex 版本字串、build 號、tools.sh patch marker 或歷史回歸 grep；只檢查目前 tools 真正依賴的 Dex 核心能力是否可用。
+case ${SPEEDBACKUP_HOST_USER:=0} in *[!0-9]*) exit 2 ;; esac
+SPEEDBACKUP_FILES="/data/user/$SPEEDBACKUP_HOST_USER/io.github.yawasau.speedbackup.webview/files"
+export SPEEDBACKUP_FILES SPEEDBACKUP_HOST_USER
 PKG="${1:-${PKG:-com.tencent.mobileqq}}"
 USER_ID="${2:-${USER_ID:-0}}"
-CLASSPATH_PATH="${CLASSPATH_PATH:-/data/.speedbackup/tools/classes.dex}"
+CLASSPATH_PATH="${CLASSPATH_PATH:-${SPEEDBACKUP_FILES}/.speedbackup/tools/classes.dex}"
 TOOLS_PATH="${TOOLS_PATH:-}"
 TEST_LOG_DIR="${TEST_LOG_DIR:-${PWD:-.}}"
 TEST_LOG_FILE="${TEST_LOG_FILE:-$TEST_LOG_DIR/dex_check.log}"
 TEST_SUMMARY_FILE="${TEST_SUMMARY_FILE:-$TEST_LOG_DIR/dex_full_test.summary}"
-DEX_CHECK_VERSION="v1208"
-DEX_CHECK_BUILD="v1208"
+DEX_CHECK_VERSION="v1415"
+DEX_CHECK_BUILD="v1417"
 BACKUP_WIFI_ENABLE="${BACKUP_WIFI_ENABLE:-1}"
 SB_SELFTEST_LEVEL="${SB_SELFTEST_LEVEL:-quick}"
 CHANGELOG_URL="${CHANGELOG_URL:-https://api.github.com/repos/XayahSuSuSu/Android-DataBackup/releases/latest}"
 SELFTEST_SCRIPT_VERSION="${SELFTEST_SCRIPT_VERSION:-$DEX_CHECK_VERSION}"
 SPEEDBACKUP_PATCH_BUILD="${SPEEDBACKUP_PATCH_BUILD:-$DEX_CHECK_BUILD}"
-PATH="$(dirname "$CLASSPATH_PATH" 2>/dev/null):/data/.speedbackup/tools:$PATH"
+PATH="$(dirname "$CLASSPATH_PATH" 2>/dev/null):${SPEEDBACKUP_FILES}/.speedbackup/tools:$PATH"
 export PATH
 _json_cmd(){ speednative speedscan json "$@"; }
 HIDDEN_CLASS="com.xayah.dex.HiddenApiUtil"
@@ -33,13 +36,13 @@ HAD_CMD_STDERR=0
 CRITICAL_FAIL=0
 DEX_CHECK_TMPDIR_OWN=0
 if [ -z "${DEX_CHECK_TMPDIR:-}" ]; then
-	DEX_CHECK_TMPDIR=$(umask 077; mktemp -d /data/local/tmp/.speedbackup_run_dexcheck_XXXXXXXX) || exit 1
+	DEX_CHECK_TMPDIR=$(umask 077; mktemp -d /data/local/tmp/.run_dexcheck_XXXXXXXX) || exit 1
 	DEX_CHECK_TMPDIR_OWN=1
 fi
 # Match GuardLifecycle's private, canonical run-directory contract. Never
 # fall back to shared /data/local/tmp or remove a caller-owned directory.
 case "$DEX_CHECK_TMPDIR" in
-	/data/local/tmp/.speedbackup_run_*|/data/.speedbackup/tmp/.speedbackup_run_*|/data/.speedbackup_tmp/.speedbackup_run_*) ;;
+	/data/local/tmp/.run_*|${SPEEDBACKUP_FILES}/.r/t/.run_*|${SPEEDBACKUP_FILES}/.speedbackup_tmp/.run_*) ;;
 	*) echo 'Unsafe dex_check run directory' >&2; exit 1 ;;
 esac
 if [ ! -d "$DEX_CHECK_TMPDIR" ] || [ -L "$DEX_CHECK_TMPDIR" ] ||
@@ -50,7 +53,7 @@ if [ ! -d "$DEX_CHECK_TMPDIR" ] || [ -L "$DEX_CHECK_TMPDIR" ] ||
 fi
 TMPDIR="$DEX_CHECK_TMPDIR"
 SPEEDBACKUP_RUN_TMPDIR="$DEX_CHECK_TMPDIR"
-SPEEDBACKUP_CGROUP_FREEZER_SOCKET="$DEX_CHECK_TMPDIR/speedbackup_cgfreezerd.sock"
+SPEEDBACKUP_CGROUP_FREEZER_SOCKET="$DEX_CHECK_TMPDIR/cg.sock"
 SPEEDBACKUP_PROCESS_OBSERVER_BATCH_STATE_DIR="$DEX_CHECK_TMPDIR/.speedbackup_process_observer_batch_state"
 SPEEDBACKUP_WAKEBLOCK_STATE_DIR="$DEX_CHECK_TMPDIR/.speedbackup_wakeblock_state"
 SPEEDBACKUP_UID_NETBLOCK_STATE_DIR="$DEX_CHECK_TMPDIR/.speedbackup_uid_netblock_state"
@@ -208,7 +211,7 @@ for _root_cap in unixsock.stream_relay.v1 unixsock.plain_response_eof.v1 unixsoc
 	esac
 done
 
-_uidexec="$(command -v uidexec 2>/dev/null)"; [ -n "$_uidexec" ] || _uidexec="/data/.speedbackup/tools/uidexec"
+_uidexec="$(command -v uidexec 2>/dev/null)"; [ -n "$_uidexec" ] || _uidexec="${SPEEDBACKUP_FILES}/.speedbackup/tools/uidexec"
 if [ -x "$_uidexec" ]; then
 	_out="$(uidexec 0 0 "$DEX_CHECK_TMPDIR" "$CLASSPATH_PATH" /system/bin/id 2>&1 | head -n 1)"
 	echo "$_out" | grep -q 'uid=0' && ok "Root 權限執行環境" "rc=0" || warn "Root 權限執行環境" "$_out"
@@ -302,7 +305,7 @@ _cg_bin="$(command -v cgfreezer 2>/dev/null)"; [ -n "$_cg_bin" ] || _cg_bin="$TO
 if [ -x "$_cg_bin" ]; then
 	_cg_caps="$("$_cg_bin" capabilities 2>/dev/null)"; _cg_caps_rc=$?
 	printf '%s\n' "$_cg_caps" > "$TEST_LOG_DIR/cgfreezer_capabilities.txt" 2>/dev/null
-	for _cg_need in cgroup-v2-uid-root-fallback freeze-package-single-request-v1 freeze-package-refresh-v1 freeze-identity-report-v1 daemon-worker-error-detail-v1 subscribe-peer-close-v1 daemon-worker-admission-v1 daemon-stop-reaped-v1 kill-package-live-rescan-v1 pidfd-signal-optional-v1 cgroup-kill-fastpath-v1 thaw-uid-emergency-v1 daemon-parent-control-v1 daemon-diagnostics-batch-v1 daemon-stats-v1 batch-pid-list-v1 cgroup-wchan-confirm-v1 backend-select-cache-v1; do
+	for _cg_need in cgroup-v2-uid-root-fallback freeze-package-single-request-v1 freeze-package-refresh-v1 freeze-identity-report-v1 daemon-worker-error-detail-v1 subscribe-peer-close-v1 daemon-worker-admission-v1 daemon-stop-reaped-v1 kill-package-live-rescan-v1 pidfd-signal-optional-v1 cgroup-kill-fastpath-v1 thaw-uid-emergency-v1 daemon-parent-control-v1 daemon-diagnostics-batch-v1 daemon-stats-v1 batch-pid-list-v1 cgroup-wchan-confirm-v1 backend-select-cache-v1 app-uid-attempt-v1; do
 		if [ "$_cg_caps_rc" -eq 0 ] && printf '%s\n' "$_cg_caps" | tr ',' '\n' | grep -Fx "$_cg_need" >/dev/null 2>&1; then
 			ok "cgfreezer $_cg_need" "capability-only present"
 		else
@@ -317,7 +320,7 @@ if [ -x "$_cg_bin" ]; then
 else
 	critical_fail "cgfreezer 批量診斷能力" "missing binary $_cg_bin"
 fi
-_ew_bin="$(command -v eventwait 2>/dev/null)"; [ -n "$_ew_bin" ] || _ew_bin="/data/.speedbackup/tools/eventwait"
+_ew_bin="$(command -v eventwait 2>/dev/null)"; [ -n "$_ew_bin" ] || _ew_bin="${SPEEDBACKUP_FILES}/.speedbackup/tools/eventwait"
 if [ -x "$_ew_bin" ]; then
 	_ew_ver="$($_ew_bin --version 2>/dev/null)"; _ew_ver_rc=$?
 	_ew_ver="$(printf '%s\n' "$_ew_ver" | head -n 1)"
@@ -360,7 +363,7 @@ else
 	critical_fail "eventwait pidfd capability" "eventwait_not_found"
 fi
 
-_cg_bin="$(command -v cgfreezer 2>/dev/null)"; [ -n "$_cg_bin" ] || _cg_bin="/data/.speedbackup/tools/cgfreezer"
+_cg_bin="$(command -v cgfreezer 2>/dev/null)"; [ -n "$_cg_bin" ] || _cg_bin="${SPEEDBACKUP_FILES}/.speedbackup/tools/cgfreezer"
 if [ -x "$_cg_bin" ]; then
 	_cg_usage="$($_cg_bin 2>&1 | head -n 5)"
 	printf '%s\n' "$_cg_usage" | grep -F "proc-wchan" >/dev/null 2>&1 && ok "cgroup WCHAN native 指令" "present" || critical_fail "cgroup WCHAN native 指令" "missing proc-wchan，請重編/替換 cgfreezer"
@@ -386,7 +389,7 @@ else
 	critical_fail "cgroup WCHAN 狀態確認" "cgfreezer_not_found"
 fi
 
-_ss_bin="$(command -v speedscan 2>/dev/null)"; [ -n "$_ss_bin" ] || _ss_bin="/data/.speedbackup/tools/speedscan"
+_ss_bin="$(command -v speedscan 2>/dev/null)"; [ -n "$_ss_bin" ] || _ss_bin="${SPEEDBACKUP_FILES}/.speedbackup/tools/speedscan"
 if [ -x "$_ss_bin" ]; then
 		# speedscan contract is capability-only. Do not grep usage/help text or exact --version;
 		# help wording and VERSION are diagnostic-only and may legitimately lag behind capabilities.
@@ -572,7 +575,7 @@ AppB/apk.tar.zst
 	mkdir -p "$_ss_lr_android/data/com.speedbackup.test" "$_ss_lr_userde/com.speedbackup.test" 2>/dev/null
 	printf 'TestApp\tcom.speedbackup.test\t0\t1\n' > "$_ss_lr_sel" 2>/dev/null
 	printf 'com.speedbackup.test\tdata\t1234\ncom.speedbackup.test\tuser_de\t999\n' > "$_ss_lr_dirs" 2>/dev/null
-	_ss_lr_msg="$($_ss_bin remote-stream-local-read-plan "$_ss_lr_sel" "$_ss_lr_dirs" "$_ss_lr_out" true true true "$_ss_lr_android" "$_ss_lr_user" "$_ss_lr_userde" 2>&1)"; _ss_lr_rc=$?
+	_ss_lr_msg="$("$_ss_bin" remote-stream-local-read-plan "$_ss_lr_sel" "$_ss_lr_dirs" "$_ss_lr_out" true "$_ss_lr_android" "$_ss_lr_user" "$_ss_lr_userde" 2>&1)"; _ss_lr_rc=$?
 	printf '%s\n' "$_ss_lr_msg" > "$TEST_LOG_DIR/speedscan_local_read_plan.summary.txt" 2>/dev/null
 	if [ "$_ss_lr_rc" -eq 0 ] && [ "$(awk -F '\t' '$2=="com.speedbackup.test" && $3=="data"{n++} END{print n+0}' "$_ss_lr_out" 2>/dev/null)" -eq 1 ] && [ "$(awk -F '\t' '$2=="com.speedbackup.test" && $3=="user_de"{n++} END{print n+0}' "$_ss_lr_out" 2>/dev/null)" -eq 1 ]; then
 		ok "speedscan local-read release plan" "rc=0 conservative-nonzero-retained"
@@ -816,7 +819,7 @@ if [ -f "$_tools_self" ] \
 	&& grep -Fx 'printMode=print-builtin' "$_diagnostic_probe" >/dev/null 2>&1 \
 	&& grep -F "_sb_println()" "$_tools_self" >/dev/null 2>&1 \
 	&& grep -F "print -r --" "$_tools_self" >/dev/null 2>&1 \
-	&& grep -F 'timelineMode=builtin-print' "$_tools_self" >/dev/null 2>&1 \
+	&& grep -F 'speedscan diagnostic-init' "$_tools_self" >/dev/null 2>&1 \
 	&& grep -F '"${SPEEDBACKUP_PRINT_MODE:-unresolved}"' "$_tools_self" >/dev/null 2>&1 \
 	&& grep -F 'SPEEDBACKUP_PRINT_MODE="print-builtin"' "$_tools_self" >/dev/null 2>&1 \
 	&& ! grep -F "printMode=\${SPEEDBACKUP_PRINT_MODE:-auto}" "$_tools_self" >/dev/null 2>&1 \

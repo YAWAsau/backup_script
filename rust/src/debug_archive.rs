@@ -214,7 +214,7 @@ mod diagnostic_lock_tests {
         fs::create_dir(&root).unwrap();
         struct Cleanup(std::path::PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
         let _cleanup=Cleanup(root.clone());let run=root.join("run");fs::create_dir(&run).unwrap();fs::write(run.join("main.log"),"hello\n").unwrap();
-        let dest=root.join("speed_debug_test.tar");let tar=Path::new("/data/.speedbackup/tools/tar");
+        let dest=root.join("speed_debug_test.tar");let tar=Path::new(speedbackup_native_rs::host_path!("/.speedbackup/tools/tar"));
         archive(tar,&dest,&run,true,Duration::from_secs(5)).unwrap();let original=fs::read(&dest).unwrap();
         let held=lock(&root,Duration::from_secs(1)).unwrap();
         assert_eq!(archive(tar,&dest,&run,true,Duration::from_millis(100)).unwrap_err().kind(),io::ErrorKind::TimedOut);
@@ -228,10 +228,17 @@ mod diagnostic_lock_tests {
 }
 
 /// Prune only while holding the same directory lock as publication.
+fn prune_path_allowed(base: &Path) -> bool {
+    base.is_absolute()
+        && (base == Path::new(speedbackup_native_rs::host_path!("/.speedbackup/debug"))
+            || base.file_name().and_then(|s| s.to_str()) == Some("speed_debug"))
+}
 pub fn prune_command(args:&[String])->i32 {
     if args.len()!=2{return 2;}
     let base=Path::new(&args[0]);
-    if !base.is_absolute()||base.file_name().and_then(|s|s.to_str())!=Some("speed_debug")||base.canonicalize().ok().as_deref()!=Some(base){return 2;}
+    if !prune_path_allowed(base)||base.canonicalize().ok().as_deref()!=Some(base){
+        eprintln!("DEBUG_PRUNE_FAILED invalid diagnostic directory");return 2;
+    }
     let keep=if args[1].is_empty()||!args[1].bytes().all(|b|b.is_ascii_digit()){10}else{args[1].parse::<usize>().unwrap_or(usize::MAX)};
     let result=(||->io::Result<()>{
         let _guard=lock(base,Duration::from_secs(5))?;
@@ -249,7 +256,7 @@ pub fn prune_command(args:&[String])->i32 {
                 Err(e) if e.kind()==io::ErrorKind::NotFound=>None,
                 Err(_)=>continue,
             };
-            if fs::remove_file(&path).is_ok(){println!("{} {}", super::applist_web::terminal_text("[speed_debug] 已刪除舊除錯壓縮包:"),path.display());}
+            if fs::remove_file(&path).is_ok(){eprintln!("{} {}", super::applist_web::terminal_text("[speed_debug] 已刪除舊除錯壓縮包:"),path.display());}
         }Ok(())
     })();
     match result{Ok(())=>0,Err(e)=>{eprintln!("DEBUG_PRUNE_FAILED {e}");1}}
@@ -257,6 +264,14 @@ pub fn prune_command(args:&[String])->i32 {
 #[cfg(test)]
 mod diagnostic_prune_tests {
     use super::*;
+    #[test]
+    fn current_and_legacy_directory_policy() {
+        assert!(prune_path_allowed(Path::new(speedbackup_native_rs::host_path!("/.speedbackup/debug"))));
+        assert!(prune_path_allowed(Path::new("/data/local/tmp/test/speed_debug")));
+        for path in ["debug", "speed_debug", "/data/local/tmp/debug", speedbackup_native_rs::host_path!("/.speedbackup/debug/child"), speedbackup_native_rs::host_path!("/.speedbackup/other")] {
+            assert!(!prune_path_allowed(Path::new(path)), "{path}");
+        }
+    }
     #[test]
     #[ignore="isolated Android device test"]
     fn keep_count_and_active_legacy(){

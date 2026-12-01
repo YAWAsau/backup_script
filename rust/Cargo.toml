@@ -1,6 +1,6 @@
 [package]
 name = "speedbackup-native-rs"
-version = "1208.0.0"
+version = "1417.0.0"
 edition = "2021"
 autobins = false
 license = "GPL-3.0-only"
@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 [dependencies]
 serde = "=1.0.229"
 if-addrs = "=0.15.0"
-mdns-sd = { version = "=0.21.7", default-features = false }
+mdns-sd = { version = "=0.22.0", default-features = false }
 serde_json = { version = "=1.0.154", features = ["raw_value"] }
 
 [profile.release]
@@ -26,22 +26,22 @@ path = "src/main.rs"
 [patch.crates-io]
 itoa = { git = "https://github.com/dtolnay/itoa", rev = "9339ca99a43c550b5ee36e2afe524d1c90413461" }
 memchr = { git = "https://github.com/BurntSushi/memchr", rev = "bd6068c30e9074a90c285e47912fa0b047d07597" }
-proc-macro2 = { git = "https://github.com/dtolnay/proc-macro2", rev = "8058872fd1eacdd6b13d3cd78c5637f0dd0c0120" }
-quote = { git = "https://github.com/dtolnay/quote", rev = "27be8db3c8eb07e7ccd83c2e695d5297c2466253" }
-serde = { git = "https://github.com/serde-rs/serde", rev = "aa7913ad0211fef960df68e7812a6211145a888c" }
-serde_core = { git = "https://github.com/serde-rs/serde", rev = "aa7913ad0211fef960df68e7812a6211145a888c" }
-serde_derive = { git = "https://github.com/serde-rs/serde", rev = "aa7913ad0211fef960df68e7812a6211145a888c" }
-serde_json = { git = "https://github.com/serde-rs/json", rev = "8c535a260ce561eaab4111aafc29038eb9f77ff3" }
-syn = { git = "https://github.com/dtolnay/syn", rev = "97ec37dda8a893a460066da694fd1eb7cb30538a" }
+proc-macro2 = { git = "https://github.com/dtolnay/proc-macro2", rev = "3bb0ff897740ffc1e54ac6afb155bf7a58fc2f0d" }
+quote = { git = "https://github.com/dtolnay/quote", rev = "ce5be8628e876aae92a8fd6dcaa30ed3957450bf" }
+serde = { git = "https://github.com/serde-rs/serde", rev = "5be4690236e16d8a16d80f76703e59091ac3be2e" }
+serde_core = { git = "https://github.com/serde-rs/serde", rev = "5be4690236e16d8a16d80f76703e59091ac3be2e" }
+serde_derive = { git = "https://github.com/serde-rs/serde", rev = "5be4690236e16d8a16d80f76703e59091ac3be2e" }
+serde_json = { git = "https://github.com/serde-rs/json", rev = "f51fa15a7015c7d02817a46d2db44c899a0016e8" }
+syn = { git = "https://github.com/dtolnay/syn", rev = "0e5da63adb976a8b6abe9aa23c20b2eac43af239" }
 unicode-ident = { git = "https://github.com/dtolnay/unicode-ident", rev = "28018f288934fa6be60a6e791e071b7a7195643e" }
 zmij = { git = "https://github.com/dtolnay/zmij", rev = "35355256734db2c69a19aba4cae98c7fd8e14adf" }
 fastrand = { git = "https://github.com/smol-rs/fastrand", rev = "7a1cc2c69ebde6cb3442809213db3fe19a2cb0ba" }
-flume = { git = "https://github.com/zesterer/flume", rev = "6bb48467b47ebbc85794c6b6072614d086bdf930" }
-if-addrs = { git = "https://github.com/messense/if-addrs", rev = "2221caa52575fa8774609885a050febcce17ad93" }
-libc = { git = "https://github.com/rust-lang/libc", rev = "ccc2ff4aaab962f7fde7b8edda7379c045b1ca12" }
+flume = { git = "https://github.com/zesterer/flume", rev = "aa0e9dc3ee0134799fb2ad4b5ca60a34d2660359" }
+if-addrs = { git = "https://github.com/messense/if-addrs", rev = "69a4c62714d93dec5c694d4762b5f266a5a65b8d" }
+libc = { git = "https://github.com/rust-lang/libc", rev = "50654291e5983661bda8261b57225f06787df6a6" }
 log = { git = "https://github.com/rust-lang/log", rev = "75fcb86da1cce3b9476c58c911482ec43ec235f4" }
-mdns-sd = { git = "https://github.com/keepsimple1/mdns-sd", rev = "8eb02e58c27b423095fac14796896841a28efd16" }
-mio = { git = "https://github.com/tokio-rs/mio", rev = "5e2b24a46287dfe06ad025b6ff5b997497bdb606" }
+mdns-sd = { git = "https://github.com/keepsimple1/mdns-sd", rev = "534eeb8629a41abfd17b50610505e73e0f0618af" }
+mio = { git = "https://github.com/tokio-rs/mio", rev = "101e5b7c92b1b5f8abc0ba3eb81b264943e13e37" }
 scopeguard = { git = "https://github.com/bluss/scopeguard", rev = "bb988222848d39b0b9037b29da3a3a1eb05ebf4b" }
 socket-pktinfo = { git = "https://github.com/pixsper/socket-pktinfo", rev = "c6e67877f079411bb1de395b2843a12ddc6f555b" }
-socket2 = { git = "https://github.com/rust-lang/socket2", rev = "8b8b96fdaa1301698fd2b6f4de188635df4a8bd1" }
+socket2 = { git = "https://github.com/rust-lang/socket2", rev = "7934914a2347fcd08b4470618697a5f55ddb953a" }

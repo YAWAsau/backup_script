@@ -45,7 +45,7 @@ public final class PowerNotifyUtil {
                 File[] files = dir.listFiles(); if (files == null) continue;
                 boolean known = true;
                 for (File file : files) {
-                    if (!Arrays.asList("job.json", "ready", "offered", "attempted", "workers", "coordinator", "ui.log", "issues").contains(file.getName())) known = false;
+                    if (!Arrays.asList("job.json", "ready", "offered", "attempted", "workers", "coordinator", "ui.log", "issues", "operation-result.json", "operation-result.lock", "operation-report-error").contains(file.getName())) known = false;
                     secure(file,false);
                 }
                 if (!known) continue;
@@ -56,7 +56,7 @@ public final class PowerNotifyUtil {
     }
 
     static synchronized String localJob(String[] args) throws Exception {
-        if(args.length==0 || !Arrays.asList("begin","problem","prepare").contains(args[0]))throw new IOException("local command");
+        if(args.length==0 || !Arrays.asList("begin","prepare-workers").contains(args[0]))throw new IOException("local command");
         return execute(args,STORE);
     }
     static String execute(String[] args, File store) throws Exception {
@@ -81,7 +81,7 @@ public final class PowerNotifyUtil {
         }
         secure(store, true);
         boolean originCheck = "match-origin".equals(command) && args.length == 3;
-        boolean preparation="prepare".equals(command)&&args.length==8;
+        boolean preparation="prepare-workers".equals(command)&&args.length==7;
         if ((!originCheck && !preparation && args.length != 2) || !args[1].matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) throw new IOException();
         String id = args[1]; File dir = new File(store, id); secure(dir, true);
         JsonObject job = JsonParser.parseString(read(new File(dir, "job.json"), 2048)).getAsJsonObject();
@@ -96,17 +96,10 @@ public final class PowerNotifyUtil {
             Files.deleteIfExists(new File(dir,"ready").toPath());
             // Validate origin/result before publishing either workers or ready.
             if(!base.equals(origin(args[6])))throw new IOException("origin");
-            Integer.parseInt(args[7]);
             File run=GuardLifecycle.runDirectory(new File(args[4]));
             String extras=PowerJobState.collectExtras(run,args[3],args[5]);
             PowerJobState.snapshot(dir,args[2],extras);
-            return PowerJobState.ready(dir,base,args[6],args[7]);
-        }
-        if("problem".equals(command)){
-            write(new File(dir,"issues"),"1\n");
-            File ready=new File(dir,"ready");
-            if(ready.exists() && read(ready,32).trim().equals("success"))write(ready,"partial\n");
-            return "PROBLEM_RECORDED";
+            return "WORKERS_READY";
         }
         String outcome = read(new File(dir, "ready"), 32).trim();
         if (!Arrays.asList("success", "failed", "partial", "cancelled").contains(outcome)) throw new IOException();

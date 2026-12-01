@@ -175,7 +175,7 @@ fn send(s: &mut UnixStream, id: &str, state: &str, rc: i32, body: &[u8]) -> io::
 }
 fn permitted(args: &[String]) -> bool {
     let count = match args.first().map(String::as_str) {
-        Some("internal-tree-clear") | Some("internal-tree-clear-quiet") => 5,
+        Some("internal-tree-clear") | Some("internal-tree-clear-quiet") | Some("internal-tree-clear-if-gone") => 5,
         Some("app-permissions") => 5,
         Some("restore-package-maps") => 5,
         Some("external-tree-check")
@@ -206,11 +206,11 @@ fn mutation_lease() -> io::Result<Vec<std::fs::File>> {
         }
         Ok(())
     }
-    directory(Path::new("/data/.speedbackup"), 0o711, true)?;
-    let canonical = Path::new("/data/.speedbackup/fileops");
+    directory(Path::new(speedbackup_native_rs::host_path!("/.speedbackup")), 0o711, true)?;
+    let canonical = Path::new(speedbackup_native_rs::host_path!("/.speedbackup/fileops"));
     directory(canonical, 0o700, true)?;
     let mut dirs = vec![canonical];
-    let legacy = Path::new("/data/.speedbackup-fileops");
+    let legacy = Path::new(speedbackup_native_rs::host_path!("/.speedbackup-fileops"));
     match fs::symlink_metadata(legacy) {
         Ok(_) => {
             directory(legacy, 0o700, false)?;
@@ -465,7 +465,7 @@ fn serve(socket: &Path, owner: i32, owner_start: &str) -> io::Result<()> {
         return Err(bad());
     }
     if socket.as_os_str().len() >= 104
-        || socket.file_name().and_then(|s| s.to_str()) != Some("fileops.sock")
+        || socket.file_name().and_then(|s| s.to_str()) != Some("f.sock")
     {
         return Err(bad());
     }

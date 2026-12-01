@@ -1,8 +1,8 @@
 //! Reclaim only immutable bootstrap binaries. Recovery state and mutex inodes are not garbage.
 use std::{fs::{self,File,OpenOptions},io::{self,Read},os::{fd::AsRawFd,unix::fs::{MetadataExt,OpenOptionsExt}},path::Path,time::{Duration,SystemTime}};
 unsafe extern "C" { fn flock(fd:i32,operation:i32)->i32; fn close(fd:i32)->i32; }
-const ROOT:&str="/data/.speedbackup";
-const LOCK:&str="/data/.speedbackup/cache.lock";
+fn root_path() -> &'static str { speedbackup_native_rs::host_path!("/.speedbackup") }
+fn lock_path() -> &'static str { speedbackup_native_rs::host_path!("/.speedbackup/cache.lock") }
 const GRACE:Duration=Duration::from_secs(600);
 fn invalid()->io::Error {io::Error::other("cache identity or process visibility unavailable")}
 fn private_dir(path:&Path)->io::Result<()> {
@@ -86,7 +86,7 @@ fn prune(base:&Path,current:&Path,refs:&[Vec<u8>],now:SystemTime)->io::Result<us
         }
     }
     // Only retired roots are removed, and only if the OS confirms they are empty.
-    if base!=Path::new("/data/.speedbackup/console_boot") && old_enough(&fs::symlink_metadata(base)?,now) {let _=fs::remove_dir(base);}
+    if base!=Path::new(speedbackup_native_rs::host_path!("/.speedbackup/console_boot")) && old_enough(&fs::symlink_metadata(base)?,now) {let _=fs::remove_dir(base);}
     Ok(removed)
 }
 pub(crate) fn on_start() {
@@ -95,24 +95,24 @@ pub(crate) fn on_start() {
     let mut leased=false;
     if std::env::var("SPEEDBACKUP_CACHE_LEASE_FD").ok().as_deref()==Some("9") {
         std::env::remove_var("SPEEDBACKUP_CACHE_LEASE_FD");
-        if fs::read_link("/proc/self/fd/9").ok().as_deref()==Some(Path::new(LOCK)){unsafe{close(9);}leased=true;}
+        if fs::read_link("/proc/self/fd/9").ok().as_deref()==Some(Path::new(lock_path())){unsafe{close(9);}leased=true;}
     }
     if !leased {eprintln!("RUNTIME_CACHE_CLEANUP retained reason=no-bootstrap-lease");return;}
     if let Err(e)=collect(){eprintln!("RUNTIME_CACHE_CLEANUP retained reason={e}");}
 }
 fn collect()->io::Result<()> {
-    private_dir(Path::new(ROOT))?;
-    let lock=OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE|speedbackup_native_rs::O_NONBLOCK).open(LOCK)?;
+    private_dir(Path::new(root_path()))?;
+    let lock=OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(speedbackup_native_rs::O_NOFOLLOW_NATIVE|speedbackup_native_rs::O_NONBLOCK).open(lock_path())?;
     let m=lock.metadata()?;if !m.is_file()||m.uid()!=0||m.nlink()!=1||m.mode()&0o077!=0{return Err(invalid());}
     if unsafe{flock(lock.as_raw_fd(),2|4)}!=0{return Err(io::Error::other("another launcher/cleanup holds cache lease"));}
     let refs=references()?;let current=std::env::current_exe()?;let now=SystemTime::now();let mut removed=0;
-    for base in ["/data/.speedbackup/console_boot","/data/.speedbackup_console_boot"] {removed+=prune(Path::new(base),&current,&refs,now)?;}
-    let legacy_tmp=Path::new("/data/.speedbackup_tmp");
+    for base in [speedbackup_native_rs::host_path!("/.speedbackup/console_boot"),speedbackup_native_rs::host_path!("/.speedbackup_console_boot")] {removed+=prune(Path::new(base),&current,&refs,now)?;}
+    let legacy_tmp=Path::new(speedbackup_native_rs::host_path!("/.speedbackup_tmp"));
     if legacy_tmp.try_exists()? {
         private_dir(legacy_tmp)?;
         if old_enough(&fs::symlink_metadata(legacy_tmp)?,now) && !refs.iter().any(|r|contains(r,legacy_tmp)||r.windows(14).any(|s|s==b"com.xayah.dex.")) {
             // UidPolicyLock intentionally keeps its cross-version lock inode here.
-            match fs::remove_dir(legacy_tmp) {Ok(())=>{},Err(e)if e.kind()==io::ErrorKind::DirectoryNotEmpty=>eprintln!("RUNTIME_CACHE_CLEANUP retained path=/data/.speedbackup_tmp reason=locks-or-recovery-state"),Err(e)=>return Err(e)}
+            match fs::remove_dir(legacy_tmp) {Ok(())=>{},Err(e)if e.kind()==io::ErrorKind::DirectoryNotEmpty=>eprintln!("RUNTIME_CACHE_CLEANUP retained path={} reason=locks-or-recovery-state",legacy_tmp.display()),Err(e)=>return Err(e)}
         }
     }
     eprintln!("RUNTIME_CACHE_CLEANUP removedFiles={removed}");Ok(())

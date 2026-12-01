@@ -71,7 +71,7 @@ mod tests {
     fn every_symlink_name_keeps_argv() {
         for name in APPLETS {
             let input = vec![
-                OsString::from(format!("/data/.speedbackup/tools/{name}")),
+                OsString::from(format!("/data/user/0/io.github.yawasau.speedbackup.webview/files/.speedbackup/tools/{name}")),
                 "--version".into(),
             ];
             let (selected, argv) = select(input.clone()).unwrap();

@@ -3,11 +3,14 @@
   <groupId>top.yukonga.miuix.kmp</groupId>
   <artifactId>miuix-preference-android</artifactId>
   <versioning>
-    <latest>0.9.4-d8efe18-sb1-SNAPSHOT</latest>
+    <latest>0.9.5-e58b388-sb2-SNAPSHOT</latest>
     <versions>
-      <version>0.9.4-d8efe18-SNAPSHOT</version>
+      <version>0.9.4-9d4b9c8-SNAPSHOT</version>
       <version>0.9.4-d8efe18-sb1-SNAPSHOT</version>
+      <version>0.9.5-3526cfe-sb1-SNAPSHOT</version>
+      <version>0.9.5-b00169b-sb1-SNAPSHOT</version>
+      <version>0.9.5-e58b388-sb2-SNAPSHOT</version>
     </versions>
-    <lastUpdated>20261115144146</lastUpdated>
+    <lastUpdated>20261127171000</lastUpdated>
   </versioning>
 </metadata>

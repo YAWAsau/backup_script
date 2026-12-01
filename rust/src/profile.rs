@@ -167,6 +167,7 @@ const ENTRY: &[&str] = &[
     "archive_input_bytes",
     "change_fingerprint",
     "timeline_archive",
+    "timeline_sources",
     "apk_version",
     "versionCode",
     "PackageName",
@@ -184,6 +185,7 @@ const REFRESH: &[&str] = &[
     "archive_input_bytes",
     "change_fingerprint",
     "timeline_archive",
+    "timeline_sources",
     "path",
     "keystore",
     "apk_version",
@@ -259,6 +261,22 @@ fn compact(s: &V) -> Result<V, String> {
     o.put("ssaid", alt(s, "ssaid", atom("null")));
     Ok(o)
 }
+// The same IEEE PNG CRC polynomial, precomputed once at compile time.
+const PNG_CRC_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ if crc & 1 != 0 { 0xedb88320 } else { 0 };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
 // Only bounded, checksum-valid 48/64/128-square RGBA PNGs can enter a persisted icon or WebUI.
 pub(super) fn valid_icon(value:&str)->bool {
     if value.is_empty()||value.len()>43692||value.len()%4!=0{return false;}
@@ -279,7 +297,7 @@ pub(super) fn valid_icon(value:&str)->bool {
         let n=u32::from_be_bytes(bytes[pos..pos+4].try_into().unwrap())as usize;
         if n>32768||pos+12+n>bytes.len(){return false;}
         let kind=&bytes[pos+4..pos+8];let body=&bytes[pos+8..pos+8+n];
-        let mut crc=0xffffffffu32;for b in &bytes[pos+4..pos+8+n]{crc^=*b as u32;for _ in 0..8{crc=(crc>>1)^if crc&1!=0{0xedb88320}else{0};}}
+        let mut crc=0xffffffffu32;for b in &bytes[pos+4..pos+8+n]{crc=(crc>>8)^PNG_CRC_TABLE[((crc^(*b as u32))&255)as usize];}
         if (crc^0xffffffff)!=u32::from_be_bytes(bytes[pos+8+n..pos+12+n].try_into().unwrap()){return false;}
         if first {if kind!=b"IHDR"||!(body==[0,0,0,48,0,0,0,48,8,6,0,0,0]||body==[0,0,0,64,0,0,0,64,8,6,0,0,0]||body==[0,0,0,128,0,0,0,128,8,6,0,0,0]){return false;}first=false;}
         else if kind==b"IHDR"{return false;}
@@ -562,6 +580,72 @@ fn finalize_stage(source: &str, target: &str) -> Result<(), String> {
     println!("SBRESULT\t1\tprofile-stage\tok\t{}\t{}", body.len(), changed as u8);
     Ok(())
 }
+// A rejected read can coexist with confirmed sibling uploads. Keep the seeded
+// profile, including its private/legacy fields, and apply only archive facts.
+fn merge_published_fields(mut seed: V, current: &V, label: &str, pkg: &str, entries: &str) -> Result<V, String> {
+    fn check_keys(value: &V) -> Result<(), String> {
+        let V::Object(fields) = value else { return Err("expected profile object".into()) };
+        let mut seen = std::collections::HashSet::new();
+        if !fields.iter().all(|(k, _)| seen.insert(k)) { return Err("ambiguous duplicate profile key".into()); }
+        Ok(())
+    }
+    let kinds = ["apk", "user", "user_de", "data", "obb", "media", "thanox", "hma"];
+    if label.is_empty() || label == "Backup time" || kinds.contains(&label) || pkg.is_empty() || entries.trim().is_empty() {
+        return Err("ambiguous archive or package identity".into());
+    }
+    for profile in [&seed, current] {
+        check_keys(profile)?;
+        let app = profile.get(label).ok_or("missing app identity")?;
+        check_keys(app)?;
+        if app.get("PackageName").and_then(V::text) != Some(pkg) {
+            return Err("seed or working profile has different package".into());
+        }
+    }
+    for kind in entries.split_ascii_whitespace() {
+        if !kinds.contains(&kind) { return Err("unknown published archive".into()); }
+        let key = if kind == "apk" { label } else { kind };
+        let src = current.get(key).filter(|v| v.object()).ok_or("missing published entry")?;
+        let mut dst = seed.get(key).cloned().unwrap_or_else(obj);
+        check_keys(src)?;
+        check_keys(&dst)?;
+        if kind == "apk" {
+            let version = src.get("apk_version").and_then(V::text).filter(|v| !v.is_empty()).ok_or("missing APK version")?;
+            dst.put("apk_version", V::String(version.into()));
+        } else {
+            let size = src.get("Size").and_then(V::text).ok_or("missing size")?;
+            if size.is_empty() || !size.bytes().all(|v| v.is_ascii_digit()) { return Err("invalid archive size".into()); }
+            dst.put("Size", V::String(size.into()));
+            let fp = src.get("change_fingerprint").and_then(V::text).ok_or("missing fingerprint field")?;
+            dst.put("change_fingerprint", V::String(fp.into()));
+        }
+        // set-payload and set-apk delete a stale input size if this run lacks an exact count.
+        if let Some(input) = src.get("archive_input_bytes") {
+            let n = input.text().ok_or("invalid exact size")?;
+            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return Err("invalid exact size".into()); }
+            dst.put("archive_input_bytes", input.clone());
+        } else if let V::Object(fields) = &mut dst {
+            fields.retain(|(k, _)| k != "archive_input_bytes");
+        }
+        seed.put(key, dst);
+        if kind == "user" {
+            if let Some(value) = current.get(label).and_then(|v| v.get("keystore")).and_then(V::text) {
+                if !matches!(value, "true" | "false") { return Err("invalid keystore value".into()); }
+                let mut app = seed.get(label).ok_or("missing app identity")?.clone();
+                app.put("keystore", V::String(value.into()));
+                seed.put(label, app);
+            }
+        }
+    }
+    Ok(seed)
+}
+
+fn stage_published_fields(seed: &str, working: &str, label: &str, pkg: &str, entries: &str) -> Result<(), String> {
+    let merged = merge_published_fields(read(seed)?, &read(working)?, label, pkg, entries)?;
+    let body = format!("{}\n", merged.emit(true, 0));
+    parse(&body)?;
+    publish_document(seed, body.as_bytes())
+}
+
 fn refresh(old: &V, entry: &str, pkg: &str, state: &V) -> Result<V, String> {
     require_complete_state(state)?;
     let empty = obj();
@@ -649,6 +733,8 @@ pub(super) fn run(args: &[String]) -> i32 {
                 write(&args[4], &normalize(&read(&args[3])?)?, true)
             }
             Some("finalize-stage") if args.len() == 5 => finalize_stage(&args[3], &args[4]),
+            Some("stage-published-fields") if args.len() == 8 =>
+                stage_published_fields(&args[3], &args[4], &args[5], &args[6], &args[7]),
             Some("backup") if args.len() == 7 => {
                 backup(&read(&args[3])?, &args[4], &read(&args[5])?, &args[6])
             }
@@ -675,6 +761,7 @@ pub(super) fn run(args: &[String]) -> i32 {
 
 #[path = "json_ops.rs"]
 mod json_ops;
+pub(crate) use json_ops::backup_ssaid_package;
 pub(super) fn backup_update_plan(args: &[String]) -> i32 {
     json_ops::backup_update_plan(args)
 }
@@ -747,3 +834,45 @@ pub(super) fn top_string(body: &str, keys: &[&str]) -> Option<String> {
 }
 
 pub(super) fn regen_identity(text:&str)->Result<(String,String),String>{json_ops::regen_identity(text)}
+
+pub(super) fn check_json_metadata(raw: &str) -> Result<bool, ()> {
+    // Mirror json -e identity and json -e metadata-valid, including complete
+    // document sequences and the false/null/empty-input exit-status semantics.
+    let values = json_ops::documents(raw).map_err(|_| ())?;
+    let last = values.last().filter(|v| v.truth()).ok_or(())?;
+    Ok(json_ops::metadata_valid(last))
+}
+
+#[cfg(test)]
+mod png_crc_tests {
+    use super::*;
+    #[test]
+    fn png_crc_table_matches_bitwise_and_preserves_validation() {
+        let mut slow=0xffffffffu32;let mut fast=slow;
+        for i in 0..32768u32 {
+            let b=(i.wrapping_mul(73).wrapping_add(i>>8))as u8;
+            slow^=b as u32;for _ in 0..8{slow=(slow>>1)^if slow&1!=0{0xedb88320}else{0};}
+            fast=(fast>>8)^PNG_CRC_TABLE[((fast^(b as u32))&255)as usize];
+            assert_eq!(fast,slow);
+        }
+        let valid="iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAZUlEQVR4nO3PMQ0AIADAMPxbQAo28AMiOBqSHfu7sec6Pzc0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgNcuEHhypQ9/px8AAAAASUVORK5CYII=";
+        assert!(valid_icon(valid));
+        for i in 0..valid.len(){let mut bytes=valid.as_bytes().to_vec();bytes[i]=if bytes[i]==b'A'{b'B'}else{b'A'};assert!(!valid_icon(std::str::from_utf8(&bytes).unwrap()));}
+        for i in (0..valid.len()).step_by(4){assert!(!valid_icon(&valid[..i]));}
+    }
+}
+
+#[cfg(test)]
+mod timeline_sources_tests {
+    use super::*;
+    #[test]
+    fn timeline_source_index_survives_normalize_and_refresh_fields() {
+        let body=r#"{"Maps":{"PackageName":"com.google.android.apps.maps","timeline_archive":"timeline_123.sbtimeline","timeline_sources":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t來源\n"}}"#;
+        let root=parse(body).unwrap();let entry=root.get("Maps").unwrap();
+        let expected=entry.get("timeline_sources").unwrap().text().unwrap();
+        assert_eq!(normalize(&root).unwrap().get("Maps").unwrap().get("timeline_sources").unwrap().text(),Some(expected));
+        assert_eq!(pick(entry,REFRESH,true).get("timeline_sources").unwrap().text(),Some(expected));
+        let absent=parse(r#"{"Maps":{"PackageName":"com.google.android.apps.maps","timeline_archive":"timeline_123.sbtimeline"}}"#).unwrap();
+        assert!(normalize(&absent).unwrap().get("Maps").unwrap().get("timeline_sources").is_none());
+    }
+}

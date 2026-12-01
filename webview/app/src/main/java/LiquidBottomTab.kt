@@ -19,6 +19,9 @@ import com.kyant.shapes.Capsule
 internal val LocalLiquidBottomTabScale =
     staticCompositionLocalOf { { 1f } }
 
+internal val LocalLiquidBottomTabSelectedLayer =
+    staticCompositionLocalOf { false }
+
 @Composable
 fun RowScope.LiquidBottomTab(
     onClick: () -> Unit,
@@ -42,7 +45,7 @@ fun RowScope.LiquidBottomTab(
                 scaleX = scale
                 scaleY = scale
             },
-        verticalArrangement = Arrangement.spacedBy(2f.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content
     )

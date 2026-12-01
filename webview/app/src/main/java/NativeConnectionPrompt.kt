@@ -9,6 +9,13 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
     private var offered=false
     private var closed=false
     private var requested=false
+    private var setupType:String?=null
+    private var afterSave:(()->Unit)?=null
+    fun setup(type:String,onSaved:()->Unit){
+        if(closed||saving)return
+        connected()
+        setupType=type;afterSave=onSaved;showing=true;start();session.emit()
+    }
     var showing=false; private set
     private var selected:NativeDiscovery.Endpoint?=null
     private var user=""
@@ -44,10 +51,10 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
     val found get()=foundAny
     val searched get()=completed
     val error get()=scanError
-    private fun canOffer()=eligible()&&(requested||automatic())
+    private fun canOffer()=setupType!=null || (eligible()&&(requested||automatic()))
     fun reopen(){if(closed||saving||!eligible())return;scan?.close();scan=null;offered=false;requested=true;start()}
     fun connected(){
-        if(saving)return
+        if(saving||setupType!=null)return
         clearRevision();scan?.close();scan=null;showing=false;selected=null;user="";password="";message=""
         foundAny=false;completed=false;scanError="";requested=false;offered=false
         c.forgetPrefix("connection:user");c.forgetPrefix("connection:password")
@@ -64,7 +71,7 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
             if(!offered&&canOffer()&&foundAny){offered=true;showing=true}
         }.also{it.start()}
     }
-    fun back(emit:Boolean=true){if(saving)return;clearRevision();showing=false;offered=true;selected=null;password="";scan?.close();scan=null;if(emit)session.emit()}
+    fun back(emit:Boolean=true){if(saving)return;setupType=null;afterSave=null;clearRevision();showing=false;offered=true;selected=null;password="";scan?.close();scan=null;if(emit)session.emit()}
     private fun verify(){
         val endpoint=selected?:return
         val discovery=scan?:return
@@ -73,10 +80,10 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
         val enteredUser=user;val enteredPassword=password
         discovery.resolve(endpoint,enteredUser,enteredPassword,{target,error->selected=target;message=error}){verified->
             selected=verified;saving=true;message="連線可用，正在儲存…";session.emit()
-            val body=obj("protocol" to if(verified.type=="SMB")"smb" else "webdav","url" to verified.url,"identity" to verified.identity,"user" to enteredUser,"password" to enteredPassword,"revision" to revision).toString()
+            val body=obj("activateRemote" to (setupType!=null),"protocol" to if(verified.type=="SMB")"smb" else "webdav","url" to verified.url,"identity" to verified.identity,"user" to enteredUser,"password" to enteredPassword,"revision" to revision).toString()
             Thread({
                 val ok=try{session.api.fork().use{it.post("discovery-save",body)};true}catch(_:Exception){false}
-                session.execute{if(!closed){saving=false;if(ok){session.status="連線驗證成功，地址與帳密已儲存。";back()}else{message="連線可用，但儲存失敗或設定已變更。請取消後從設定頁確認，未自動覆蓋。";session.emit()}}}
+                session.execute{if(!closed){saving=false;if(ok){session.status="連線驗證成功，地址與帳密已儲存。";val done=afterSave;back(false);if(done!=null)done() else session.emit()}else{message="連線可用，但儲存失敗或設定已變更。請取消後從設定頁確認，未自動覆蓋。";session.emit()}}}
             },"native-connection-save").apply{isDaemon=true;start()}
         }
     }
@@ -85,11 +92,16 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
         val discovery=scan?:return null
         val busy=saving||discovery.resolving
         val endpoint=selected
-        val nodes=mutableListOf(c.node("connection:title","text",if(endpoint==null)"發現 SMB／WebDAV 服務" else "${endpoint.type} 連線設定"))
+        val nodes=mutableListOf(c.node("connection:title","text",if(endpoint==null)"發現 ${setupType?:"SMB／WebDAV"} 服務" else "${endpoint.type} 連線設定"))
         if(endpoint==null){
             if(discovery.running)nodes+=c.node("connection:scan","loading",discovery.message)
             nodes+=c.node("connection:hint","text","選擇設備後輸入帳密；驗證可用才儲存，不會開始備份。")
-            discovery.endpoints.filterNot{it.candidate}.forEach{item->nodes+=c.button("connection:choose:${item.url}","${item.title}\n${item.url}"){
+            val matches=discovery.endpoints.filter{!it.candidate && (setupType==null||it.type.equals(setupType,true))}
+            if(!discovery.running && matches.isEmpty()){
+                nodes+=c.node("connection:empty","text",if(discovery.failed)discovery.message else "沒有找到服務，請確認手機與伺服器連到同一個區域網路。")
+                nodes+=c.button("connection:retry","重新搜尋"){discovery.start(true);session.emit()}
+            }
+            matches.forEach{item->nodes+=c.button("connection:choose:${item.url}","${item.title}\n${item.url}"){
                 c.forgetPrefix("connection:user");c.forgetPrefix("connection:password")
                 selected=item;user="";password="";message="請輸入登入帳密；匿名服務可留空驗證。"
                 loadRevision()
@@ -97,8 +109,8 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
         }else{
             nodes+=c.node("connection:url","text",endpoint.url).put("translate",false)
             nodes+=c.node("connection:message",if(busy||revisionLoading)"loading" else "text",if(discovery.resolving||message.isEmpty()||discovery.endpoints.none{it.url==endpoint.url})discovery.message else message)
-            nodes+=c.input("connection:user","帳號",user){user=it}.put("disabled",busy)
-            nodes+=c.input("connection:password","密碼",password){password=it}.put("password",true).put("disabled",busy)
+            nodes+=c.input("connection:user","帳號",user){user=it}.put("credentialType","username").put("disabled",busy)
+            nodes+=c.input("connection:password","密碼",password){password=it}.put("credentialType","password").put("password",true).put("disabled",busy)
             if(!busy&&discovery.endpoints.none{it.url==endpoint.url}){
                 discovery.endpoints.forEach{share->nodes+=c.button("connection:share:${share.url}","${share.title}\n${share.url}"){selected=share;verify()}.put("literalLabel",true).put("navigation",true)}
             }

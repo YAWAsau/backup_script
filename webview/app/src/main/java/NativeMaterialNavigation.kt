@@ -19,11 +19,11 @@ import kotlinx.coroutines.delay
 
 /** Controller acknowledgements own route changes; Material owns their presentation. */
 @Composable internal fun <T:Any> NativeMaterialNavHost(route:String,value:T,reducedMotion:Boolean,modifier:Modifier,
-    onBack:()->Unit,root:Boolean,backRoute:String,previewBack:Boolean,boundaryBack:Boolean,onMotion:(Boolean)->Unit,content:@Composable (T)->Unit) {
+    onBack:()->Unit,root:Boolean,backRoute:String,previewBack:Boolean,boundaryBack:Boolean,restoredParent:T?,liveMenuInput:Boolean,onMotion:(Boolean)->Unit,content:@Composable (T)->Unit) {
     val models=remember{mutableStateMapOf<String,T>()}
     val history=remember{mutableListOf<String>()}
     var returning by remember{mutableStateOf(false)}
-    remember(route,value,backRoute){
+    remember(route,value,backRoute,restoredParent){
         models[route]=value
         if(root&&history.firstOrNull()!=route)history.clear()
         if(history.lastOrNull()!=route){
@@ -36,6 +36,10 @@ import kotlinx.coroutines.delay
         if(parent>=0&&parent<history.lastIndex-1){
             while(history.size>parent+1)history.removeAt(history.lastIndex)
             history.add(route)
+        }
+        if(restoredParent!=null&&previewBack&&backRoute.isNotEmpty()&&backRoute!=route&&backRoute !in history){
+            models[backRoute]=restoredParent
+            history.add(history.lastIndex.coerceAtLeast(0),backRoute)
         }
         if(models.size>64){
             val live=history.toSet()
@@ -130,7 +134,7 @@ import kotlinx.coroutines.delay
                 }){content(model)}
             } }
         }
-        if(transition.isRunning||backProgress>0f||pendingOrigin!=null)Box(Modifier.fillMaxSize().pointerInput(Unit){
+        if((transition.isRunning&&!liveMenuInput)||backProgress>0f||pendingOrigin!=null)Box(Modifier.fillMaxSize().pointerInput(Unit){
             awaitPointerEventScope {while(true)awaitPointerEvent().changes.forEach{it.consume()}}
         })
     }

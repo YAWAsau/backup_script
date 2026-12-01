@@ -26,30 +26,34 @@
   },
   "Miuix": {
     "repository": "https://github.com/compose-miuix-ui/miuix",
-    "commit": "d8efe1872c08c863a8b33e7044dd2a8b43038032",
-    "version": "0.9.4-d8efe18-sb1-SNAPSHOT",
+    "commit": "e58b388ffe3ed8d29af2c4d38eedc5907a58066c",
+    "version": "0.9.5-e58b388-sb2-SNAPSHOT",
     "patch": "patches/miuix-deferred-predictive-back.patch",
-    "tests": "51 UI desktop tests including 24 pager contracts; 193 patched navigation desktop tests passed",
+    "tests": "miuix-ui:desktopTest and miuix-nav:desktopTest passed",
     "adaptations": [
       "Retain deferred predictive-back patch",
       "Count final coalesced pointer displacement before takeover release",
       "Accept per-theme touch snap animation and native vertical overscroll signal",
-      "Both homepage themes use cross-axis pager; retain each theme snap spec and overscroll effect"
+      "Both homepage themes use cross-axis pager; retain each theme snap spec and overscroll effect",
+      "Prior slider layout-read fix is included upstream; no duplicate patch applied"
     ],
     "gesture_patch": "patches/miuix-pager-release-delta.patch",
-    "ui_version": "0.9.4-d8efe18-sb2-SNAPSHOT",
-    "slider_patch": {
-      "file": "patches/miuix-slider-layout-read.patch",
-      "upstream_commit": "3a980f7c509c62c6d315f71ac28b40ecc8d31f3b",
-      "scope": "Slider variants only; defer layout state reads into pointer handlers. Other modules remain sb1; custom liquid glass unchanged."
+    "ui_version": "0.9.5-e58b388-sb2-SNAPSHOT",
+    "legacy_icons_version": "0.9.5-b00169b-sb1-SNAPSHOT",
+    "legacy_icon_patch": "patches/miuix-legacy-icon-abi.patch",
+    "legacy_basic_icons": {
+      "commit": "b00169ba56fa35ac3a36b2cc58f80d0807d573a8",
+      "files": [
+        "webview/app/src/main/java/miuixlegacy/Close.kt",
+        "webview/app/src/main/java/miuixlegacy/ArrowRight.kt",
+        "webview/app/src/main/java/miuixlegacy/ArrowUpDown.kt"
+      ]
     }
   },
   "MaterialKolor": {
     "repository": "https://github.com/jordond/MaterialKolor",
-    "commit": "c5100e46c3996503c025d86448bfb8d59a28a463",
-    "version": "6.0.0-c5100e46-SNAPSHOT",
-    "mcu_checked_revision": "194144d75ed7d34f06264a625e086db81a7ab9aa",
-    "mcu_review": "Latest Kotlin algorithms unchanged from pinned submodule"
+    "commit": "48c8455f80bdc9516bbe7796a774d5feda818ba5",
+    "version": "6.1.0"
   },
   "libsu": {
     "repository": "https://github.com/topjohnwu/libsu",

@@ -143,7 +143,7 @@ version = "1.0.194"
 features = ["derive"]
 
 [dev-dependencies.trybuild]
-version = "1.0.108"
+version = "1.0.125"
 features = ["diff"]
 
 [target."cfg(any())".dependencies.serde]

@@ -59,11 +59,11 @@ internal fun NativePredictiveBackHandler(enabled:Boolean=true,onBack:suspend (Fl
 @Composable
 internal fun <T:Any> NativeNavHost(
     route:String, value:T, reducedMotion:Boolean, modifier:Modifier=Modifier,
-    onBack:()->Unit, root:Boolean=false, backRoute:String="", previewBack:Boolean=true, boundaryBack:Boolean=true, onMotion:(Boolean)->Unit={}, content: @Composable (T)->Unit
+    onBack:()->Unit, root:Boolean=false, backRoute:String="", previewBack:Boolean=true, boundaryBack:Boolean=true, restoredParent:T?=null,liveMenuInput:Boolean=false,onMotion:(Boolean)->Unit={}, content: @Composable (T)->Unit
 ) {
     if(!LocalNativeNavigationActive.current){Box(modifier){content(value)};return}
     if(LocalNativeMaterial.current){
-        NativeMaterialNavHost(route,value,reducedMotion,modifier,onBack,root,backRoute,previewBack,boundaryBack,onMotion,content)
+        NativeMaterialNavHost(route,value,reducedMotion,modifier,onBack,root,backRoute,previewBack,boundaryBack,restoredParent,liveMenuInput,onMotion,content)
         return
     }
     // A captured composition-local owner can itself belong to a removed entry.
@@ -89,7 +89,7 @@ internal fun <T:Any> NativeNavHost(
         }
     }
     // Route changes come from acknowledged controller models, never optimistic button clicks.
-    remember(route,value,backRoute) {
+    remember(route,value,backRoute,restoredParent) {
         models[route]=value
         if(pendingOrigin!=null&&(route!=pendingOrigin||backRoute!=pendingTarget)){
             pendingOrigin=null;pendingTarget=null
@@ -110,6 +110,10 @@ internal fun <T:Any> NativeNavHost(
             while(stack.size>parent+1)stack.removeAt(stack.lastIndex)
             stack.add(key)
         }
+        if(restoredParent!=null&&previewBack&&backRoute.isNotEmpty()&&backRoute!=route&&NativeRoute(backRoute) !in stack){
+            models[backRoute]=restoredParent
+            stack.add(stack.lastIndex.coerceAtLeast(0),NativeRoute(backRoute))
+        }
         // Bound snapshots even when a long jump skips entries that were never composed.
         if(models.size>64){
             val live=stack.map{(it as NativeRoute).id}.toSet()
@@ -121,7 +125,7 @@ internal fun <T:Any> NativeNavHost(
     Box(modifier) {
     NavDisplay(backStack=stack,modifier=Modifier.fillMaxSize(),
         transition=if(reducedMotion)NavTransitions.None else NavTransitions.MiuixDefault,
-        effects=NavDisplayEffects(cornerClipRadius=rememberNavSystemCornerRadius(),blockInputDuringTransition=true),
+        effects=NavDisplayEffects(cornerClipRadius=rememberNavSystemCornerRadius(),blockInputDuringTransition=!liveMenuInput),
         onBack={
             if(pendingOrigin==null){
                 val parent=NativeRoute(currentParent)

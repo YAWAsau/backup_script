@@ -1,20 +1,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.INTERNET"/>
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="SpeedBackup" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@style/AppTheme" android:supportsRtl="true">
-<activity android:name=".MainActivity" android:permission="android.permission.DUMP" android:exported="true" android:excludeFromRecents="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|layoutDirection|screenLayout|locale|keyboard|navigation|colorMode" android:enableOnBackInvokedCallback="true"/>
-<activity android:name=".LauncherActivity" android:enableOnBackInvokedCallback="true" android:exported="true" android:launchMode="singleTask" android:taskAffinity="io.github.yawasau.speedbackup.webview.launcher" android:excludeFromRecents="true"/>
+<activity android:name=".ApkInstallActivity" android:screenOrientation="portrait" android:enableOnBackInvokedCallback="true" android:exported="false" android:excludeFromRecents="false" android:taskAffinity="io.github.yawasau.speedbackup.webview.update" android:configChanges="orientation|screenSize|keyboardHidden|uiMode|locale|layoutDirection|fontScale|density"/>
+<activity android:name=".MainActivity" android:screenOrientation="portrait" android:permission="android.permission.DUMP" android:exported="true" android:excludeFromRecents="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|layoutDirection|screenLayout|locale|keyboard|navigation|colorMode" android:enableOnBackInvokedCallback="true"/>
+<activity android:name=".LauncherActivity" android:screenOrientation="portrait" android:enableOnBackInvokedCallback="true" android:exported="true" android:launchMode="singleTask" android:taskAffinity="io.github.yawasau.speedbackup.webview.launcher" android:excludeFromRecents="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <service android:name=".WorkGuardService" android:exported="false" android:process=":guardian" android:stopWithTask="false" android:foregroundServiceType="specialUse">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Monitor a user-started root backup or restore task and provide notification reconnection while its UI is closed."/>
 </service>
 <service android:name=".ProcessMonitorService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating CPU and memory monitor limited to SpeedBackup and its own root services."/>
 </service>
+<service android:name=".TaskOverlayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
+<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating dynamic pill showing live SpeedBackup backup and restore progress while using other apps."/>
+</service>
 <activity android:name=".ResumeActivity" android:permission="android.permission.DUMP" android:exported="true" android:process=":guardian" android:noHistory="true" android:excludeFromRecents="true"/>
-<receiver android:name=".ShortcutRefreshReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+<service android:name=".PartCleanupJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+<receiver android:name=".PartCleanupRequestReceiver" android:permission="android.permission.DUMP" android:exported="true">
+<intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+</receiver>
+<receiver android:name=".UpdateRestartReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
 <provider android:name="androidx.core.content.FileProvider" android:authorities="io.github.yawasau.speedbackup.webview.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diagnostic_paths"/></provider>
 </application></manifest>

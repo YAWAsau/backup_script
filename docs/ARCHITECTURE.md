@@ -54,7 +54,7 @@ WebDAV 回傳 401 或 SMB 明確認證拒絕時，前台操作會開啟帳號、
 | 遠端串流測速 | 依目前設定進行 SMB／WebDAV 5 GiB 上傳及下載，不在手機建立大型測速檔 |
 | SMB 掃描 | 自動掃描區網 SMB 主機與 share，免手動找 IP |
 | WebDAV 相容 | 支援逐層建目錄、PUT/MOVE/STAT/GET 校驗、404 非致命判斷等 WebDAV 相容處理 |
-| 日誌與 debug 包 | 自動生成 speed_debug 診斷包，legacy `log/log_yyyy-mm-dd_hh-mm.txt` 會同步主日誌摘要 |
+| 日誌與 debug 包 | 集中生成 speed_debug 診斷包，成功封存後保留最新 10 份（使用中封存檔暫不刪除）；本地入口旁不再建立 log 鏡像 |
 | 後台執行 | 支援後台執行模式，log 持續刷新 |
 | 狀態通知 | 支援備份 / 恢復進度與結果通知 |
 | 多用戶支援 | 支援 user 0、999 等多用戶環境，可指定或自動選擇用戶 |

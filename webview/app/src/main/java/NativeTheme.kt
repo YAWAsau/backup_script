@@ -18,6 +18,15 @@ import org.json.JSONObject
 internal val LocalNativeMaterial = staticCompositionLocalOf { false }
 internal val LocalNativeReducedMotion = staticCompositionLocalOf { false }
 
+@androidx.annotation.RequiresApi(31)
+private fun systemPrimaryColor(context: Context, dark: Boolean): Color {
+    val resource = if (android.os.Build.VERSION.SDK_INT >= 34) {
+        if (dark) android.R.color.system_primary_dark else android.R.color.system_primary_light
+    } else {
+        if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600
+    }
+    return Color(context.getColor(resource))
+}
 internal object NativeMaterialColors {
     // Explicit KernelSU palette choice; shared by light and dark.
     private val FIXED_MATERIAL_SEED = Color(0xFF2196F3)
@@ -32,7 +41,7 @@ internal object NativeMaterialColors {
     fun effectiveSpec(style:String,spec:String)=spec.takeIf{it in specs(style)}?:specs(style).last()
     fun make(context:Context,dark:Boolean,dynamic:Boolean,styleName:String="TonalSpot",specName:String="SPEC_2025"):ColorScheme {
         val seed=if(dynamic&&android.os.Build.VERSION.SDK_INT>=31) {
-            (if(dark)dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
+            systemPrimaryColor(context, dark)
         } else FIXED_MATERIAL_SEED
         val style=PaletteStyle.fromName(styleName.takeIf{it in styles}?:"TonalSpot")
         val spec=ColorSpec.SpecVersion.valueOf(effectiveSpec(style.name,specName))
@@ -119,9 +128,12 @@ internal object NativeMaterialColors {
             // controller remembers its matching Monet palette in composition.
             val controller=remember(seed,dark,dynamic) {
                 top.yukonga.miuix.kmp.theme.ThemeController(
-                    colorSchemeMode=if(dynamic)
-                        top.yukonga.miuix.kmp.theme.ColorSchemeMode.MonetSystem
-                    else top.yukonga.miuix.kmp.theme.ColorSchemeMode.System,
+                    colorSchemeMode=when {
+                        dynamic && dark -> top.yukonga.miuix.kmp.theme.ColorSchemeMode.MonetDark
+                        dynamic -> top.yukonga.miuix.kmp.theme.ColorSchemeMode.MonetLight
+                        dark -> top.yukonga.miuix.kmp.theme.ColorSchemeMode.Dark
+                        else -> top.yukonga.miuix.kmp.theme.ColorSchemeMode.Light
+                    },
                     keyColor=Color(seed),
                     isDark=dark,
                     paletteStyle=top.yukonga.miuix.kmp.theme.ThemePaletteStyle.TonalSpot,
@@ -156,7 +168,7 @@ internal object NativeMiuixColors {
     // Called at model boundaries, never from an animation or drawing loop.
     fun systemSeed(context:Context,dark:Boolean):Int =
         if(android.os.Build.VERSION.SDK_INT>=31)
-            (if(dark)dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary.toArgb()
+            systemPrimaryColor(context, dark).toArgb()
         else 0xff6750a4.toInt()
 
     @Synchronized

@@ -106,11 +106,18 @@ final class NativeApi implements AutoCloseable {
             InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
             String text = stream == null ? "" : boundedRead(stream, responseLimit);
             synchronized (this) { if (closed) throw new IOException("Session closed"); }
-            if (status < 200 || status >= 300) throw new ApiFailure(status, text);
+            if (status < 200 || status >= 300) {
+                if ("timeline".equals(route) && status == 409) {
+                    String reason = timelineReason(text);
+                    android.util.Log.w("SpeedBackupNative", "timeline catalog rejected: " + reason);
+                    if (diagnostic != null) diagnostic.accept("native-transport:timeline:409:" + reason);
+                }
+                throw new ApiFailure(status, text);
+            }
             return text;
         } catch (IOException e) {
             java.util.function.Consumer<String> sink=diagnostic;
-            if(sink!=null&&!"diagnostic".equals(route))try{sink.accept("native-transport:"+route+":"+(e instanceof ApiFailure?Integer.toString(((ApiFailure)e).status):e.getClass().getSimpleName()));}catch(RuntimeException ignored){}
+            if(sink!=null&&!"diagnostic".equals(route))try{sink.accept("native-transport:"+route+":"+(e instanceof UnixHttpConnection.TransportFailure?((UnixHttpConnection.TransportFailure)e).detail:e instanceof ApiFailure?Integer.toString(((ApiFailure)e).status):e.getClass().getSimpleName()));}catch(RuntimeException ignored){}
             throw e;
         } finally {
             synchronized (this) { active.remove(connection); }
@@ -145,6 +152,46 @@ final class NativeApi implements AutoCloseable {
                 }
             }
             throw new IOException("Health stream closed");
+        }finally{synchronized(this){active.remove(c);}c.disconnect();}
+    }
+
+    void followSpeedTest(java.util.function.Consumer<String> event) throws InterruptedException {
+        long delayMs = 250;
+        while (true) {
+            synchronized (this) { if (closed) return; }
+            try {
+                speedTestStream(event);
+            } catch (IOException disconnected) {
+                // Refresh once after a failed connection or an orderly EOF.
+            }
+            synchronized (this) { if (closed) return; }
+            try {
+                event.accept(get("speedtest"));
+                delayMs = 250;
+            } catch (IOException unavailable) {
+                delayMs = Math.min(4000, delayMs * 2);
+            }
+            synchronized (this) {
+                if (closed) return;
+                wait(delayMs);
+            }
+        }
+    }
+
+    private void speedTestStream(java.util.function.Consumer<String> event) throws IOException {
+        HttpURLConnection c=new UnixHttpConnection(origin+"/api/speedtest-stream");
+        synchronized(this){if(closed)throw new IOException("Session closed");active.add(c);}
+        try {
+            c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(5000);c.setReadTimeout(0);
+            c.setRequestProperty("X-SpeedBackup-Token",token);
+            if(c.getResponseCode()!=200)throw new IOException("SpeedTest stream unavailable");
+            try(java.io.Reader reader=new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8))){
+                StringBuilder line=new StringBuilder();int value;
+                while((value=reader.read())!=-1){
+                    if(line.length()>32*1024)throw new IOException("SpeedTest event too large");
+                    if(value=='\n'){if(line.length()>0)event.accept(line.toString());line.setLength(0);}else line.append((char)value);
+                }
+            }
         }finally{synchronized(this){active.remove(c);}c.disconnect();}
     }
 
@@ -212,10 +259,27 @@ final class NativeApi implements AutoCloseable {
         HttpURLConnection[] connections;
         synchronized (this) {
             closed = true;
+            notifyAll();
             connections = active.toArray(new HttpURLConnection[0]);
             active.clear();
         }
         for (HttpURLConnection connection : connections) connection.disconnect();
+    }
+
+    static String timelineReason(String body) {
+        switch (body) {
+            case "timeline selection unavailable": return "report-not-configured";
+            case "timeline selection identity": return "report-identity";
+            case "時間軸帳號選項讀取失敗；請重新同步後再設定跨帳號恢復。": return "account-options-prepare-failed";
+            case "清單仍在變更，請稍後重試": return "catalog-changing";
+            case "需要一般檔案": return "catalog-not-regular";
+            case "清單格式不支援": return "catalog-format";
+            case "清單過大": return "catalog-too-large";
+            case "清單必須是 UTF-8": return "catalog-encoding";
+            default:
+                java.util.regex.Matcher errno = java.util.regex.Pattern.compile("\\(os error ([0-9]{1,5})\\)$").matcher(body);
+                return errno.find() ? "catalog-errno-" + errno.group(1) : "unrecognized-backend-response";
+        }
     }
 
     static final class ApiFailure extends IOException {

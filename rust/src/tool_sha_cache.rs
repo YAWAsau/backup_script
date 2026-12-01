@@ -9,6 +9,10 @@ use std::{
     path::Path,
 };
 const NOFOLLOW: i32 = speedbackup_native_rs::O_NOFOLLOW_NATIVE;
+// Explicit unlock precedes CLOSE_WRITE, so a watcher cannot consume the only
+// close notification just before the kernel's implicit flock release.
+struct CacheLock(File);
+impl Drop for CacheLock {fn drop(&mut self){unsafe{flock(self.0.as_raw_fd(),8);}}}
 extern "C" {
     fn flock(fd: i32, op: i32) -> i32;
     fn geteuid() -> u32;
@@ -87,15 +91,19 @@ fn execute(a: &[String]) -> io::Result<&'static str> {
     private_dir(&dir)?;
     let lock = record(&dir.join("lock"))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
-    while unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
+    if unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
+      let mut wake = speedbackup_native_rs::event_condition::PathWake::new(&[&dir.join("lock")]);
+      while unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
         if std::time::Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "SHA cache lock busy",
             ));
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        wake.wait(None, deadline.saturating_duration_since(std::time::Instant::now()), false)?;
     }
+    }
+    let _lock=CacheLock(lock);
     let path = Path::new(&a[1]);
     if !path.is_absolute() || fs::canonicalize(path)? != path {
         return Err(bad());

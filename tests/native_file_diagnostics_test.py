@@ -3,6 +3,9 @@ Run: python3 -m unittest discover -s tests -p native_file_diagnostics_test.py
 """
 from pathlib import Path
 import unittest
+import shutil
+import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -10,16 +13,21 @@ ROOT = Path(__file__).resolve().parents[1]
 class NativeFileDiagnostics(unittest.TestCase):
     def test_response_routing_and_failure_order(self):
         source = (ROOT / 'dex/app/src/main/java/com/xayah/dex/NativeFileClient.java').read_text(encoding='utf-8')
-        run = source[source.index('static synchronized void run('):]
+        run = source[source.index('static synchronized boolean run('):]
+        decoded = run.index('String diagnostics=new String(r.body,StandardCharsets.UTF_8)')
+        busy = run.index('if (r.state.equals("done") && r.rc==75 && args[0].equals("internal-tree-clear-if-gone")', decoded)
+        receipt = run.index('contains("INTERNAL_CLEAR_LIVE_BEFORE_MUTATION")', busy)
+        deferred = run.index('return false;', receipt)
+        self.assertEqual(run.count('return false;'), 1)
         failure = run.index('if(r.rc!=0) {')
         write = run.index('System.err.write(r.body);System.err.flush();', failure)
         throw = run.index('throw new OperationFailure(r.rc);', write)
         diagnostic = run.index('DiagnosticLog.write("root_daemon_diagnostic.log"', throw)
         catch = run.index('} catch(Exception e)', diagnostic)
+        self.assertLess(deferred, failure)
         self.assertLess(failure, write)
         self.assertLess(write, throw)
         self.assertLess(throw, diagnostic)
-        self.assertIn('String diagnostics=new String(r.body,StandardCharsets.UTF_8)', run[throw:diagnostic])
         self.assertIn('line.startsWith("RESTORE_PACKAGE_MAP_UPDATE_ERROR ")', run[throw:diagnostic])
         self.assertIn('line.startsWith("OOM_PROTECT ")', run[throw:diagnostic])
         self.assertIn('System.err.println(line)', run[throw:diagnostic])
@@ -32,6 +40,35 @@ class NativeFileDiagnostics(unittest.TestCase):
         self.assertIn('((OperationFailure)e).code==125)uncertain=true', run[catch:])
         self.assertIn('System.err.println((uncertain?"FILE_RPC_UNSAFE":"FILE_RPC_FAILED")', run[catch:])
         self.assertIn('throw e;', run[catch:])
+
+    @unittest.skipUnless(shutil.which('java'), 'JDK required for receipt predicate')
+    def test_conditional_clear_receipt(self):
+        # Evaluate the actual Java predicate with broker responses including truncated diagnostics.
+        source = (ROOT / 'dex/app/src/main/java/com/xayah/dex/NativeFileClient.java').read_text(encoding='utf-8')
+        start = source.index('if (r.state.equals("done")')
+        predicate = source[start:source.index('return false;', start)]
+        code = """import java.util.Arrays;
+class ReceiptTest {
+    record Reply(String state, int rc) {}
+    static boolean needsGuard(Reply r, String command, String diagnostics) {
+        String[] args = {command};
+        """ + predicate + """return true; }
+        return false;
+    }
+    public static void main(String[] ignored) {
+        String cmd = "internal-tree-clear-if-gone", token = "INTERNAL_CLEAR_LIVE_BEFORE_MUTATION";
+        Reply busy = new Reply("done", 75);
+        if (!needsGuard(busy, cmd, token)
+                || needsGuard(busy, cmd, "") || needsGuard(busy, cmd, token + "...")
+                || needsGuard(busy, "internal-tree-clear-quiet", token)
+                || needsGuard(new Reply("not-started", 75), cmd, token)
+                || needsGuard(new Reply("done", 125), cmd, token)) throw new AssertionError();
+    }
+}"""
+        with tempfile.TemporaryDirectory() as temp:
+            java = Path(temp) / 'ReceiptTest.java'
+            java.write_text(code, encoding='utf-8')
+            subprocess.run(['java', str(java)], check=True, capture_output=True)
 
     def test_external_policy_info_routing_and_phase_boundaries(self):
         source = (ROOT / 'dex/app/src/main/java/com/xayah/dex/ExternalRestorePolicy.java').read_text(encoding='utf-8')

@@ -164,9 +164,6 @@ class ProcessMonitorService:Service() {
     private lateinit var titleView:TextView
     private lateinit var totalView:TextView
     private lateinit var closeView:TextView
-    private val appearancePrefs by lazy {
-        getSharedPreferences("native-appearance",Context.MODE_PRIVATE)
-    }
     private val appearanceKeys=setOf(
         "style","appearance","monet","miuix-monet",
         "material-palette","material-spec","monitor-transparency"
@@ -180,11 +177,14 @@ class ProcessMonitorService:Service() {
     private val appearanceRefresh=Runnable {
         if(!destroyed)refreshAppearance()
     }
-    private val appearanceListener=SharedPreferences.OnSharedPreferenceChangeListener { _,key->
-        if(key==null||key in appearanceKeys){
-            // Never touch views on a preference writer's thread. Coalesce commits.
-            main.removeCallbacks(appearanceRefresh)
-            main.post(appearanceRefresh)
+    private val appearanceObserver by lazy {
+        object:android.os.FileObserver(java.io.File(filesDir,".speedbackup/appearance").path,android.os.FileObserver.MOVED_TO){
+            override fun onEvent(event:Int,path:String?){
+                if(path=="preferences.json"){
+                    main.removeCallbacks(appearanceRefresh)
+                    main.post(appearanceRefresh)
+                }
+            }
         }
     }
     private var result:ResultReceiver?=null
@@ -208,7 +208,7 @@ class ProcessMonitorService:Service() {
         else registerReceiver(screenReceiver,filter)
         registered=true
         if(!appearanceRegistered){
-            appearancePrefs.registerOnSharedPreferenceChangeListener(appearanceListener)
+            appearanceObserver.startWatching()
             appearanceRegistered=true
         }
         ProcessMonitorState.attach(this)
@@ -509,7 +509,7 @@ class ProcessMonitorService:Service() {
         val appearance=NativeAppearance(this).apply{loadLocal()}
         val values=appearance.values
         val dark=appearance.dark()
-        val transparency=appearancePrefs.getInt("monitor-transparency",65).coerceIn(0,100)
+        val transparency=values["monitor-transparency"]?.toIntOrNull()?.coerceIn(0,100)?:65
         val snapshot:List<Any?> = appearanceKeys.map{values[it]}+listOf(dark,transparency)
         if(appliedAppearance==snapshot)return
 
@@ -813,7 +813,7 @@ class ProcessMonitorService:Service() {
         if(destroyed)return
         destroyed=true
         if(appearanceRegistered){
-            appearancePrefs.unregisterOnSharedPreferenceChangeListener(appearanceListener)
+            appearanceObserver.stopWatching()
             appearanceRegistered=false
         }
         main.removeCallbacks(appearanceRefresh)

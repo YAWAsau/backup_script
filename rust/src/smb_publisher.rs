@@ -160,6 +160,25 @@ impl State {
 fn safe(s: &str) -> bool {
     !s.bytes().any(|b| b == 0 || b";!\"`|<>\n\r".contains(&b))
 }
+fn is_probe_cmd(cmd: &str) -> bool {
+    cmd.starts_with("ls ") || cmd.starts_with("allinfo ") || cmd == "pwd"
+}
+fn valid_owned_part(part: &str) -> bool {
+    part.starts_with(".speedbackup_")
+        && part.ends_with(".part")
+        && part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+fn smb_join_path(dir: &str, name: &str) -> String {
+    let d = dir.replace('/', "\\");
+    let d = d.trim_matches('\\');
+    if d.is_empty() {
+        format!("\\{name}")
+    } else {
+        format!("\\{d}\\{name}")
+    }
+}
 fn fingerprint(p: &str, auth: bool) -> io::Result<String> {
     if p == "-" && !auth {
         return Ok("none".into());
@@ -255,7 +274,7 @@ fn command_frame(d: &Path, s: &mut State, cmd: &str, owner: &File) -> io::Result
         .mode(0o600)
         .custom_flags(NOFOLLOW)
         .open(&busy)?;
-    mark.write_all(if cmd.starts_with("ls ") || cmd == "pwd" {
+    mark.write_all(if is_probe_cmd(cmd) {
         b"probe\n"
     } else {
         b"mutation\n"
@@ -492,7 +511,7 @@ fn execute(args: &[String], mutation_possible: &mut bool) -> io::Result<i32> {
     }
     // Warm operation never starts a process: Shell must register/protect it first.
     // 79 is a cold-registration request, emitted only before any SMB frame.
-    if op == "commit-registered" {
+    if matches!(op.as_str(), "commit-registered" | "ls-registered" | "del-owned-registered") {
         match &prior {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(79),
             Ok(state) => {
@@ -519,6 +538,77 @@ fn execute(args: &[String], mutation_possible: &mut bool) -> io::Result<i32> {
         println!("{}", state.pid);
         return Ok(0);
     }
+    if matches!(op.as_str(), "ls" | "ls-registered") {
+        if args.len() != 10 {
+            return Err(bad("ls arguments"));
+        }
+        let dir = &args[8];
+        let file = &args[9];
+        if !safe(dir)
+            || !safe(file)
+            || file.is_empty()
+            || file.contains(['/', '\\', '?', '*', ':'])
+            || dir.contains(['?', '*', ':'])
+        {
+            return Err(bad("ls paths"));
+        }
+        let target = smb_join_path(dir, file);
+        if target.contains("\\..\\") || target.contains("\\.\\") {
+            return Err(bad("ls traversal"));
+        }
+        return match command_frame(&d, &mut state, &format!("ls \"{target}\""), &owner) {
+            Ok((rc, output)) => {
+                io::stdout().write_all(&output)?;
+                Ok(if rc == 0 { 0 } else { 1 })
+            }
+            Err(_) => {
+                kill(&state);
+                Ok(78)
+            }
+        };
+    }
+    if matches!(op.as_str(), "del-owned" | "del-owned-registered") {
+        if args.len() != 10 {
+            return Err(bad("del-owned arguments"));
+        }
+        let dir = &args[8];
+        let part = &args[9];
+        if !safe(dir)
+            || !safe(part)
+            || !valid_owned_part(part)
+            || dir.contains(['?', '*', ':'])
+        {
+            return Err(bad("del-owned paths"));
+        }
+        let full = smb_join_path(dir, part);
+        if full.contains("\\..\\") || full.contains("\\.\\") {
+            return Err(bad("del-owned traversal"));
+        }
+        *mutation_possible = true;
+        let _ = match command_frame(&d, &mut state, &format!("del \"{full}\""), &owner) {
+            Ok(res) => res,
+            Err(e) => {
+                kill(&state);
+                return Err(e);
+            }
+        };
+        let (_, info_out) =
+            match command_frame(&d, &mut state, &format!("allinfo \"{full}\""), &owner) {
+                Ok(res) => res,
+                Err(e) => {
+                    kill(&state);
+                    return Err(e);
+                }
+            };
+        let info_text = String::from_utf8_lossy(&info_out);
+        let absent_suffix = format!(" getting alt name for {full}");
+        if info_text.contains(&format!("NT_STATUS_OBJECT_NAME_NOT_FOUND{absent_suffix}"))
+            || info_text.contains(&format!("NT_STATUS_NO_SUCH_FILE{absent_suffix}"))
+        {
+            return Ok(0);
+        }
+        return Ok(1);
+    }
     if args.len() != 11 || !matches!(op.as_str(), "commit" | "commit-registered") {
         return Err(bad("operation"));
     }
@@ -526,24 +616,13 @@ fn execute(args: &[String], mutation_possible: &mut bool) -> io::Result<i32> {
     let part = &args[9];
     let final_name = &args[10];
     if ![dir, part, final_name].iter().all(|x| safe(x))
-        || !part.starts_with(".speedbackup_")
-        || !part.ends_with(".part")
-        || !part
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        || !valid_owned_part(part)
         || final_name.is_empty()
     {
         return Err(bad("publish paths"));
     }
-    let dir = dir.replace('/', "\\");
-    let dir = dir.trim_matches('\\');
-    let prefix = if dir.is_empty() {
-        "\\".into()
-    } else {
-        format!("\\{dir}\\")
-    };
-    let source = format!("{prefix}{part}");
-    let target = format!("{prefix}{final_name}");
+    let source = smb_join_path(dir, part);
+    let target = smb_join_path(dir, final_name);
     // A failed read-only probe permits a fresh one-shot attempt. Once the
     // rename frame is sent, no error can return the compatibility status 78.
     let listing = match command_frame(&d, &mut state, &format!("ls \"{source}\""), &owner) {
@@ -579,5 +658,27 @@ pub fn run(args: &[String]) -> i32 {
                 1
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smb_publisher_helpers_validate_paths_and_probes() {
+        assert!(is_probe_cmd("ls \"\\Backup\\QQ\\user.tar.zst\""));
+        assert!(is_probe_cmd("allinfo \"\\Backup\\.speedbackup_1.part\""));
+        assert!(is_probe_cmd("pwd"));
+        assert!(!is_probe_cmd("del \"\\Backup\\.speedbackup_1.part\""));
+        assert!(!is_probe_cmd("rename \"a\" \"b\" -f"));
+
+        assert!(valid_owned_part(".speedbackup_abc123.part"));
+        assert!(!valid_owned_part("user.tar.zst"));
+        assert!(!valid_owned_part(".speedbackup_../x.part"));
+
+        assert_eq!(smb_join_path("", "user.tar.zst"), "\\user.tar.zst");
+        assert_eq!(smb_join_path("Backup/QQ/", "user.tar.zst"), "\\Backup\\QQ\\user.tar.zst");
+        assert_eq!(smb_join_path("\\Backup\\QQ\\", ".speedbackup_1.part"), "\\Backup\\QQ\\.speedbackup_1.part");
     }
 }

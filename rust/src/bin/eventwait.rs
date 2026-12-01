@@ -51,6 +51,8 @@ fn usage(argv0: &str) {
     eprintln!("  {} file-contains PATH PATTERN TIMEOUT_MS [TAG]", argv0);
     eprintln!("  {} socket-ready PATH TIMEOUT_MS [TAG]", argv0);
     eprintln!("  {} pid-exit PID TIMEOUT_MS [TAG]", argv0);
+    eprintln!("  {} pid-exit-event PID TIMEOUT_MS [boottime]", argv0);
+    eprintln!("  {} path-pid PATH exists|missing|socket PID START|- TIMEOUT_MS", argv0);
     eprintln!("  {} pid-or-file PID FATAL_FILE TIMEOUT_MS [TAG]", argv0);
     eprintln!("  {} pipeline-watch PID_LIST_FILE FATAL_FILE|- PROGRESS_FILE|- IDLE_MS TIMEOUT_MS [TAG] [--json|--tsv]", argv0);
     eprintln!("  {} pipeline-rate-watch PID_LIST_FILE FATAL_FILE|- PROGRESS_FILE|- IDLE_MS TIMEOUT_MS MIN_BPS WINDOW_MS [TAG] [--json|--tsv]", argv0);
@@ -1193,11 +1195,11 @@ fn pipeline_rate_watch(args: PipelineRateWatchArgs<'_>) -> i32 {
 }
 
 fn cleanup_owned(run_id: &str, tmpdir: &str) -> i32 {
-    let prefix = "/data/.speedbackup/tmp/.speedbackup_run_";
+    let prefix = speedbackup_native_rs::host_path!("/.r/t/.run_");
     if run_id.is_empty() || tmpdir.is_empty() {
         return 2;
     }
-    if !tmpdir.starts_with(prefix) && !tmpdir.starts_with("/data/.speedbackup_tmp/.speedbackup_run_") {
+    if !tmpdir.starts_with(prefix) && !tmpdir.starts_with(speedbackup_native_rs::host_path!("/.speedbackup_tmp/.run_")) {
         println!("skip\t0\tcleanup-owned\tunsafe-path\tpath={}", tmpdir);
         return 0;
     }
@@ -1209,7 +1211,7 @@ fn cleanup_owned(run_id: &str, tmpdir: &str) -> i32 {
     // both ancestors before reading owner.pid; a prefix alone permits symlinks
     // and descendants outside the intended run root.
     let run = Path::new(tmpdir);
-    let base = Path::new(if tmpdir.starts_with("/data/.speedbackup_tmp/") {"/data/.speedbackup_tmp"} else {"/data/.speedbackup/tmp"});
+    let base = Path::new(if tmpdir.starts_with(speedbackup_native_rs::host_path!("/.speedbackup_tmp/")) {speedbackup_native_rs::host_path!("/.speedbackup_tmp")} else {speedbackup_native_rs::host_path!("/.r/t")});
     let private_root_dir = |p: &Path| {
         fs::canonicalize(p).map(|v| v == p).unwrap_or(false)
             && fs::symlink_metadata(p)
@@ -1275,6 +1277,42 @@ fn cleanup_owned(run_id: &str, tmpdir: &str) -> i32 {
     }
 }
 
+// Run just the SMB metadata reader. The child stays owned until wait(), so a
+// cancellation cannot signal a recycled PID or a different backup operation.
+fn selection_smb_read(marker: &Path, program: &Path, args: &[String]) -> i32 {
+    use std::os::unix::process::CommandExt;
+    if marker.file_name().and_then(|v| v.to_str()) != Some("cancel-read") ||
+        program.file_name().and_then(|v| v.to_str()) != Some("smbclient") {
+        return 2;
+    }
+    if marker.exists() { return 130; }
+    let parent = std::process::id() as i32;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    unsafe {
+        cmd.pre_exec(move || {
+            extern "C" { fn prctl(option: i32, a: std::os::raw::c_ulong, b: std::os::raw::c_ulong, c: std::os::raw::c_ulong, d: std::os::raw::c_ulong) -> i32; fn getppid() -> i32; }
+            if prctl(1, 9, 0, 0, 0) != 0 { return Err(std::io::Error::last_os_error()); }
+            if getppid() != parent { return Err(std::io::Error::from_raw_os_error(4)); }
+            Ok(())
+        });
+    }
+    let Ok(mut child) = cmd.spawn() else { return 125; };
+    let pid = child.id() as i32;
+    let outcome = match fifo_process_snapshot(pid) {
+        Some((start, _)) => speedbackup_native_rs::event_condition::path_pid(
+            marker, "exists", pid, &start.to_string(), Duration::from_secs(10)),
+        None => 125,
+    };
+    if outcome != 3 { let _ = child.kill(); }
+    let status = child.wait();
+    match outcome {
+        0 => 130,
+        3 => status.ok().and_then(|s| s.code()).unwrap_or(125),
+        other => other,
+    }
+}
+
 pub(crate) fn run() {
     let os_args: Vec<_> = crate::multicall::args_os().collect();
     if os_args.get(1).map(|s| s == "tar-progress").unwrap_or(false) {
@@ -1336,6 +1374,19 @@ pub(crate) fn run() {
             usage(argv0);
             0
         }
+        Some("pid-exit-event") if args.len() == 4 || args.len()==5&&args[4]=="boottime" => {
+            match (args[2].parse::<i32>(),args[3].parse::<u64>()) {
+                (Ok(pid),Ok(ms)) if ms<=86_400_000=>event_condition::pid_exit_event(pid,Duration::from_millis(ms),args.len()==5),
+                _=>2,
+            }
+        }
+        Some("selection-smb-read") if args.len() >= 5 => selection_smb_read(Path::new(&args[2]), Path::new(&args[3]), &args[4..]),
+        Some("path-pid") if args.len() == 7 => {
+            match (args[4].parse::<i32>(),args[6].parse::<u64>()) {
+                (Ok(pid),Ok(ms)) if ms<=86_400_000=>speedbackup_native_rs::event_condition::path_pid(Path::new(&args[2]),&args[3],pid,&args[5],Duration::from_millis(ms)),
+                _=>2,
+            }
+        },
         Some("file-created") if args.len() >= 4 => wait_file_condition(
             "file-created",
             Path::new(&args[2]),

@@ -2129,6 +2129,30 @@
       "enabled": false,
       "required": false,
       "detail": "removed"
+    },
+    {
+      "id": "speedscan.restore_summary.v1",
+      "enabled": true,
+      "required": false,
+      "detail": "selected-apps;existing-inventory;unknown-not-zero;no-payload-read"
+    },
+    {
+      "id": "dex.install_verification.binder.v1",
+      "enabled": true,
+      "required": false,
+      "detail": "batch-scoped root SettingsProvider; API37 package developer experiment; no per-session UID API; no transport replay"
+    },
+    {
+      "id": "dex.install_verification.conditional_policy.v1",
+      "enabled": true,
+      "required": false,
+      "detail": "per-batch developer policy probe; no added bypass for NONE/unsupported/unknown; root ADB exemption"
+    },
+    {
+      "id": "dex.install_verification.conditional_package.v1",
+      "enabled": true,
+      "required": false,
+      "detail": "required-non-adb-only;commit-scoped;durable-cleanup;legacy-policy-recovery-only"
     }
   ],
   "contracts": {
@@ -2467,7 +2491,6 @@
       "dex.ssaid.state_cache_shutdown_bounded.v1",
       "dex.daemon_supervisor.pid_starttime.v1",
       "dex.daemon_supervisor.pid_starttime_cmdline.v1",
-      "dex.cchelper.table_hardening.v1",
       "dex.device_model_db.entry_count_runtime.v1",
       "dex.device_model_db.entry_count_selfcheck.v1",
       "appstate.foreground_state.batch.v1",

@@ -680,6 +680,10 @@ public final class AppStateEngine {
         addCapability(capabilities, "notification.daemon.af_unix.v1", true, true, "notifyBatch");
         addCapability(capabilities, "notification.hot_cli_removed.v1", true, true, "notifyBatch is daemon-only");
         addCapability(capabilities, "notification.app_settings_backup_restore", false, false, "removed");
+        addCapability(capabilities, "speedscan.restore_summary.v1", true, false, "selected-apps;existing-inventory;unknown-not-zero;no-payload-read");
+        addCapability(capabilities, "dex.install_verification.binder.v1", true, false, "batch-scoped root SettingsProvider; API37 package developer experiment; no per-session UID API; no transport replay");
+        addCapability(capabilities, "dex.install_verification.conditional_policy.v1", true, false, "per-batch developer policy probe; no added bypass for NONE/unsupported/unknown; root ADB exemption");
+        addCapability(capabilities, "dex.install_verification.conditional_package.v1", true, false, "required-non-adb-only;commit-scoped;durable-cleanup;legacy-policy-recovery-only");
         root.add("capabilities", capabilities);
 
         JsonArray specialKeys = new JsonArray();
@@ -983,9 +987,9 @@ public final class AppStateEngine {
         String path = dir.getPath();
         if (!dir.isDirectory()) throw new IllegalArgumentException("output dir not directory");
         File parent = dir.getParentFile() == null ? null : dir.getParentFile().getCanonicalFile();
-        if (parent == null || !("/data/.speedbackup/tmp".equals(parent.getPath()) || "/data/.speedbackup_tmp".equals(parent.getPath())
+        if (parent == null || !(GuardLifecycle.hostFiles("/.r/t").equals(parent.getPath()) || GuardLifecycle.hostFiles("/.speedbackup_tmp").equals(parent.getPath())
                 || "/data/local/tmp".equals(parent.getPath()))
-                || !dir.getName().startsWith(".speedbackup_run_")) {
+                || !dir.getName().startsWith(".run_")) {
             throw new SecurityException("output dir outside SpeedBackup run tmpdir");
         }
         if (path.indexOf('\n') >= 0 || path.indexOf('\r') >= 0 || path.indexOf('\t') >= 0) {
@@ -1447,7 +1451,20 @@ public final class AppStateEngine {
             RuntimeServices runtime = runtimeServices();
             PackageManager pm = runtime.packageManager;
             PackageManagerHidden pmHidden = runtime.packageManagerHidden;
-            DefaultImeReadResult read = readDefaultImeViaSettingsCli(userId);
+            DefaultImeReadResult read;
+            long imeStart = System.nanoTime();
+            try {
+                String binderIme = DisplayTimeoutSettings.binderSettingCall(userId, false, "secure", "default_input_method", "");
+                long imeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - imeStart);
+                String trimmed = binderIme == null ? "" : binderIme.trim();
+                if (!trimmed.isEmpty() && !"null".equalsIgnoreCase(trimmed)) {
+                    read = new DefaultImeReadResult(trimmed, "binder_settings_secure", "binder GET_secure default_input_method", 0, imeMs);
+                } else {
+                    read = new DefaultImeReadResult("", "binder_settings_secure_empty", "empty", 0, imeMs);
+                }
+            } catch (Throwable ignoredBinder) {
+                read = readDefaultImeViaSettingsCli(userId);
+            }
             String raw = safe(read.raw);
             String source = safe(read.source);
             String pkg = "";
@@ -1522,6 +1539,22 @@ public final class AppStateEngine {
             String namespace = safeSettingsNamespace(tokens.get(0));
             String key = safeSettingsKey(tokens.get(1));
             String value = put ? String.join(" ", tokens.subList(2, tokens.size())) : "";
+            long started = System.currentTimeMillis();
+            try {
+                String binderVal = DisplayTimeoutSettings.binderSettingCall(userId, put, namespace, key, value);
+                JsonObject root = baseRecord(put ? "settingsPut" : "settingsGet", userId, "");
+                root.addProperty("namespace", namespace);
+                root.addProperty("key", key);
+                if (put) root.addProperty("writtenValue", value);
+                else root.addProperty("value", "null".equals(binderVal) ? "" : binderVal);
+                root.addProperty("exitCode", 0);
+                root.addProperty("source", "binder_settings");
+                root.addProperty("elapsedMs", System.currentTimeMillis() - started);
+                setResult(root, ResultCode.OK, null);
+                return new EngineResponse(ResultCode.OK, GSON.toJson(root) + "\n");
+            } catch (Throwable ignoredBinder) {
+                // Fall back to /system/bin/settings when Binder direct call is unavailable.
+            }
             List<String> cmd = new ArrayList<>();
             cmd.add("/system/bin/settings");
             cmd.add("--user");
@@ -1530,7 +1563,6 @@ public final class AppStateEngine {
             cmd.add(namespace);
             cmd.add(key);
             if (put) cmd.add(value);
-            long started = System.currentTimeMillis();
             Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             boolean done = process.waitFor(4000, TimeUnit.MILLISECONDS);
             if (!done) {
@@ -2465,6 +2497,12 @@ public final class AppStateEngine {
             items.add(item);
         }
 
+        void skippedUnsupported(String category, String key) {
+            JsonObject item = operationItem(category, key, ResultCode.OK, "skipped: not defined on destination");
+            item.addProperty("action", "skipped_unsupported");
+            items.add(item);
+        }
+
         void vendorConstrainedSuccess(String category, String key, String message) {
             JsonObject item = operationItem(category, key, ResultCode.OK, message);
             item.addProperty("vendorConstrained", true);
@@ -2560,7 +2598,18 @@ public final class AppStateEngine {
             boolean development = booleanMember(permission, "development", false);
             int op = savedOp(permission, "appOp");
             boolean specialAccessOp = isSpecialAccessOp(op);
-            boolean changeableGrant = isChangeablePermissionGrant(realPm, name, runtime, development);
+            int[] protection;
+            try {
+                protection = permissionProtection(realPm, name);
+            } catch (PackageManager.NameNotFoundException absent) {
+                report.skippedUnsupported("permission", name);
+                continue;
+            } catch (Exception failure) {
+                report.failure("permission", name, failure);
+                continue;
+            }
+            boolean changeableGrant = protection[0] == PermissionInfo.PROTECTION_DANGEROUS
+                    || (protection[1] & PermissionInfo.PROTECTION_FLAG_DEVELOPMENT) != 0;
             if (!requestedPermissions.contains(name)) {
                 if (runtime || development) {
                     report.success("permission", name,
@@ -2671,10 +2720,28 @@ public final class AppStateEngine {
         for (JsonElement element : otherOps) {
             if (!element.isJsonObject()) continue;
             JsonObject state = element.getAsJsonObject();
-            int op = savedOp(state, "op");
+            int op = savedOtherOp(state);
             if (op == AppOpsManagerHidden.OP_NONE) {
-                report.note("otherAppOp", stringMember(state, "publicName"),
-                        ResultCode.UNSUPPORTED, "Saved AppOp has no supported public name on this device");
+                String name = stringMember(state, "publicName");
+                if (name.isEmpty()) name = stringMember(state, "appOpPublicName");
+                if (isCanonicalMiuiOp(state, name)) {
+                    report.skippedUnsupported("otherAppOp", name);
+                    continue;
+                }
+                if (name.matches("android:[a-z][a-z0-9_]*")) {
+                    // Distinguish a platform-rejected name from a resolver/transport failure.
+                    try {
+                        AppOpsManagerHidden.strOpToOp(name);
+                    } catch (IllegalArgumentException absent) {
+                        report.skippedUnsupported("otherAppOp", name);
+                        continue;
+                    } catch (Exception | LinkageError failure) {
+                        report.failure("otherAppOp", name, failure);
+                        continue;
+                    }
+                }
+                report.note("otherAppOp", name, ResultCode.UNSUPPORTED,
+                        "Saved AppOp could not be resolved on this device");
                 continue;
             }
             String opName = publicOpName(op);
@@ -2713,8 +2780,7 @@ public final class AppStateEngine {
                     }
                     JsonObject item = report.items.get(report.items.size() - 1).getAsJsonObject();
                     item.addProperty("action", !result.readbackMatched() ? "failed"
-                            : result.metadataRestore.attempted || !result.beforeMeta.ownerModeSame(result.afterWriteMeta)
-                            ? "restored" : "already-matches".equals(result.metadataRestore.reason) ? "same" : "checked");
+                            : result.changed ? "restored" : "same");
                     item.addProperty("expected", result.expected);
                     item.addProperty("actual", result.readBack);
                 } catch (IllegalArgumentException e) {
@@ -2870,6 +2936,14 @@ public final class AppStateEngine {
                 if (reportRestoredLocationConstraint(appOps, uid, packageName, state, op, category, key,
                         expectedEffective, actualEffective, report)) return;
             }
+            if ("android.permission.WRITE_EXTERNAL_STORAGE".equals(key) && op == 60
+                    && expectedEffective == AppOpsManagerHidden.MODE_IGNORED
+                    && actualEffective == AppOpsManagerHidden.MODE_ALLOWED
+                    && exclusiveAppUid(uid, packageName)) {
+                // A matching stored UID entry can coexist with an effective allow.
+                AppOpsCompat.setUidMode(appOps, op, uid, expectedEffective, AppStateEngine::publicOpName);
+                actualEffective = readEffectiveModeWithRetry(appOps, op, uid, packageName, expectedEffective);
+            }
             if (modeEquivalent(expectedEffective, actualEffective)) {
                 report.success(category, key, "op=" + op + " uidMode=" + expectedEffective
                         + " effective=" + actualEffective);
@@ -2929,6 +3003,14 @@ public final class AppStateEngine {
                 && intMember(state, "mode", AppOpsManagerHidden.MODE_DEFAULT) == AppOpsManagerHidden.MODE_ALLOWED;
     }
 
+    private static boolean isPackageRestrictedSettingsDeny(JsonObject state, int op) {
+        return "android:access_restricted_settings".equals(publicOpName(op))
+                && "package".equals(stringMember(state, "scope"))
+                && Integer.valueOf(AppOpsManagerHidden.MODE_ERRORED).equals(nullableIntMember(state, "mode"))
+                && Integer.valueOf(AppOpsManagerHidden.MODE_ERRORED).equals(nullableIntMember(state, "packageMode"))
+                && Integer.valueOf(AppOpsManagerHidden.MODE_DEFAULT).equals(nullableIntMember(state, "uidMode"));
+    }
+
     private static void restoreScopedAppOp(AppOpsManagerHidden appOps, int uid, String packageName,
                                            JsonObject state, int op, String effectiveField,
                                            String category, String key, boolean mirrorUidWhenUnknown,
@@ -2956,6 +3038,27 @@ public final class AppStateEngine {
             Integer actualPackage = AppOpsCompat.tryGetPackageModeRaw(appOps, op, uid, packageName);
             Integer actualUid = AppOpsCompat.tryGetUidModeRaw(appOps, op, uid, AppStateEngine::publicOpName);
             int actualEffective = readEffectiveModeWithRetry(appOps, op, uid, packageName, expectedEffective);
+            // A source UID default (3) can become an explicit overriding row on a
+            // destination whose framework default is allow (0). Let package deny win.
+            if ("otherAppOp".equals(category) && isPackageRestrictedSettingsDeny(state, op)
+                    && actualEffective == AppOpsManagerHidden.MODE_DEFAULT
+                    && packageMode.equals(actualPackage) && uidMode.equals(actualUid)
+                    && exclusiveAppUid(uid, packageName)
+                    && Integer.valueOf(AppOpsManagerHidden.MODE_ALLOWED).equals(AppOpsCompat.tryGetDefaultMode(op))) {
+                try {
+                    AppOpsCompat.setUidMode(appOps, op, uid, AppOpsManagerHidden.MODE_ALLOWED, AppStateEngine::publicOpName);
+                    actualEffective = readEffectiveModeWithRetry(appOps, op, uid, packageName, expectedEffective);
+                    actualUid = AppOpsCompat.tryGetUidModeRaw(appOps, op, uid, AppStateEngine::publicOpName);
+                    actualPackage = AppOpsCompat.tryGetPackageModeRaw(appOps, op, uid, packageName);
+                } finally {
+                    if (actualEffective != expectedEffective || !packageMode.equals(actualPackage)
+                            || !Integer.valueOf(AppOpsManagerHidden.MODE_ALLOWED).equals(actualUid)) {
+                        AppOpsCompat.setUidMode(appOps, op, uid, uidMode, AppStateEngine::publicOpName);
+                        actualEffective = readEffectiveModeWithRetry(appOps, op, uid, packageName, expectedEffective);
+                        actualUid = AppOpsCompat.tryGetUidModeRaw(appOps, op, uid, AppStateEngine::publicOpName);
+                    }
+                }
+            }
             boolean packageFallback = false;
             if (isLegacySpecialAccessPackageFallback(category, key, state, op)
                     && !modeEquivalent(expectedEffective, actualEffective)) {
@@ -3087,9 +3190,11 @@ public final class AppStateEngine {
         JsonArray effectiveConstraints = new JsonArray();
 
         compareInstallState(desired, current, mismatches);
-        comparePermissionState(desired, current, mismatches, effectiveConstraints);
+        JsonArray unsupported = new JsonArray();
+        comparePermissionState(desired, current, mismatches, effectiveConstraints, unsupported, realPm);
         compareSpecialAccessState(desired, current, mismatches, effectiveConstraints);
-        compareOtherAppOpsState(desired, current, mismatches, effectiveConstraints);
+        compareOtherAppOpsState(desired, current, mismatches, effectiveConstraints, unsupported, appOps, packageInfo.applicationInfo.uid, packageName);
+        if (unsupported.size() > 0) root.add("skippedUnsupported", unsupported);
         compareBatteryState(desired, current, mismatches, effectiveConstraints);
         compareSsaidState(desired, current, mismatches);
         if (desired.has("ssaid") && !desired.get("ssaid").isJsonNull()) {
@@ -3268,7 +3373,7 @@ public final class AppStateEngine {
         compareScalar(mismatches, "installDiagnostics.splitCount", expected, actual, "splitCount", false);
     }
 
-    private static void comparePermissionState(JsonObject desired, JsonObject current, JsonArray mismatches, JsonArray notes) {
+    private static void comparePermissionState(JsonObject desired, JsonObject current, JsonArray mismatches, JsonArray notes, JsonArray unsupported, PackageManager pm) {
         Map<String, JsonObject> expected = indexArrayByString(desired.getAsJsonArray("permissions"), "name");
         Map<String, JsonObject> actual = indexArrayByString(current.getAsJsonArray("permissions"), "name");
         int mask = permissionFlagRestoreMask();
@@ -3283,6 +3388,15 @@ public final class AppStateEngine {
                     || (runtime && !isSnapshotPermissionName(name));
             JsonObject a = actual.get(name);
             if (a == null) {
+                try {
+                    pm.getPermissionInfo(name, 0);
+                } catch (PackageManager.NameNotFoundException absent) {
+                    unsupported.add(name);
+                    continue;
+                } catch (RuntimeException failure) {
+                    addMismatch(mismatches, "permissions." + name, e, null, "target permission lookup failed");
+                    continue;
+                }
                 if (legacySpecialOrNonSnapshot) {
                     // Old app_details can carry special-access/install-time permissions in
                     // the permissions array. New schema intentionally emits those through
@@ -3370,13 +3484,55 @@ public final class AppStateEngine {
         }
     }
 
-    private static void compareOtherAppOpsState(JsonObject desired, JsonObject current, JsonArray mismatches, JsonArray notes) {
+    private static void compareOtherAppOpsState(JsonObject desired, JsonObject current, JsonArray mismatches, JsonArray notes, JsonArray unsupported,
+                                                AppOpsManagerHidden appOps, int uid, String packageName) {
         Map<Integer, JsonObject> expected = indexArrayByInt(desired.getAsJsonArray("otherAppOps"), "op");
         Map<Integer, JsonObject> actual = indexArrayByInt(current.getAsJsonArray("otherAppOps"), "op");
         for (Map.Entry<Integer, JsonObject> entry : expected.entrySet()) {
-            if (isNonRestorableOtherAppOp(entry.getKey(), publicOpName(entry.getKey()))) continue;
             JsonObject e = entry.getValue();
-            JsonObject a = actual.get(entry.getKey());
+            String savedName = stringMember(e, "publicName");
+            if (savedName.isEmpty()) savedName = stringMember(e, "appOpPublicName");
+            if (savedName.startsWith("MIUI:")) {
+                if (!isCanonicalMiuiOp(e, savedName)) {
+                    addMismatch(mismatches, "otherAppOps." + entry.getKey(), e, null, "invalid vendor AppOp identity");
+                    continue;
+                }
+                if (savedOtherOp(e) == AppOpsManagerHidden.OP_NONE) {
+                    unsupported.add(savedName);
+                    continue;
+                }
+            }
+            int targetOp = entry.getKey();
+            if (savedName.matches("android:[a-z][a-z0-9_]*")) {
+                targetOp = savedOtherOp(e);
+                if (targetOp == AppOpsManagerHidden.OP_NONE) {
+                    try {
+                        targetOp = AppOpsManagerHidden.strOpToOp(savedName);
+                    } catch (IllegalArgumentException absent) {
+                        unsupported.add(savedName);
+                        continue;
+                    } catch (Exception | LinkageError failure) {
+                        addMismatch(mismatches, "otherAppOps." + entry.getKey(), e, null, "target AppOp lookup failed");
+                        continue;
+                    }
+                }
+            }
+            if (isNonRestorableOtherAppOp(targetOp, publicOpName(targetOp))) continue;
+            JsonObject a = actual.get(targetOp);
+            if (savedName.startsWith("MIUI:")) {
+                int op = entry.getKey();
+                Integer pkgMode = AppOpsCompat.tryGetPackageModeRaw(appOps, op, uid, packageName);
+                Integer uidMode = AppOpsCompat.tryGetUidModeRaw(appOps, op, uid, AppStateEngine::publicOpName);
+                String path = "otherAppOps." + op;
+                if (nullableIntMember(e, "packageMode") != null && !nullableIntMember(e, "packageMode").equals(pkgMode))
+                    addMismatch(mismatches, path + ".packageMode", e.get("packageMode"), pkgMode, "package mode mismatch");
+                if (nullableIntMember(e, "uidMode") != null && !nullableIntMember(e, "uidMode").equals(uidMode))
+                    addMismatch(mismatches, path + ".uidMode", e.get("uidMode"), uidMode, "uid mode mismatch");
+                int effective = appOps.unsafeCheckOpRawNoThrow(op, uid, packageName);
+                if (effective != intMember(e, "mode", AppOpsManagerHidden.MODE_DEFAULT))
+                    addMismatch(mismatches, path + ".mode", e.get("mode"), effective, "effective mode mismatch");
+                continue;
+            }
             if (a == null) {
                 // getOpsForPackage() only returns AppOps that have an explicit non-default
                 // package record on many Android builds.  If the canonical backup expected
@@ -3386,7 +3542,7 @@ public final class AppStateEngine {
                 // android:access_restricted_settings after restore: setting it to default
                 // removed the row, which is the correct platform representation.
                 if (isDefaultAppOpRecord(e, "mode")) continue;
-                if (isDerivedEffectiveOtherAppOp(entry.getKey())) continue;
+                if (isDerivedEffectiveOtherAppOp(targetOp)) continue;
                 addMismatch(mismatches, "otherAppOps." + entry.getKey(), e, null, "missing AppOp record");
                 continue;
             }
@@ -3476,6 +3632,13 @@ public final class AppStateEngine {
             Integer e = nullableIntMember(expected, "uidMode");
             Integer a = nullableIntMember(actual, "uidMode");
             uidOk = nullableModeEquivalent(e, a);
+            if (!uidOk && path.startsWith("otherAppOps.") && isPackageRestrictedSettingsDeny(expected, op)
+                    && packageOk && Integer.valueOf(AppOpsManagerHidden.MODE_ALLOWED).equals(a)
+                    && a.equals(AppOpsCompat.tryGetDefaultMode(op))
+                    && intMember(actual, effectiveField, -1) == AppOpsManagerHidden.MODE_ERRORED) {
+                uidOk = true;
+                addEffectiveConstraint(notes, path + ".uidMode", e, a, "package_deny_target_uid_default");
+            }
             if (!uidOk) {
                 addMismatch(mismatches, path + ".uidMode", e, a, "uid mode mismatch");
             }
@@ -3614,7 +3777,7 @@ public final class AppStateEngine {
         if (other != null) {
             for (JsonElement element : other) {
                 if (!element.isJsonObject()) continue;
-                int op = savedOp(element.getAsJsonObject(), "op");
+                int op = savedOtherOp(element.getAsJsonObject());
                 if (!isNonRestorableOtherAppOp(op, publicOpName(op))) addExpectedOp(out, op);
             }
         }
@@ -3992,19 +4155,6 @@ public final class AppStateEngine {
         }
     }
 
-    private static boolean isChangeablePermissionGrant(PackageManager pm, String permissionName,
-                                                       boolean declaredRuntime, boolean declaredDevelopment) {
-        try {
-            int[] protection = permissionProtection(pm, permissionName);
-            int base = protection[0];
-            int flags = protection[1];
-            return base == PermissionInfo.PROTECTION_DANGEROUS
-                    || (flags & PermissionInfo.PROTECTION_FLAG_DEVELOPMENT) != 0;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     private static JsonObject collectSpecialAccess(AppOpsManagerHidden appOps, PackageInfo packageInfo) {
         JsonObject out = new JsonObject();
         for (SpecialAccessDescriptor descriptor : SPECIAL_ACCESS) {
@@ -4341,6 +4491,24 @@ public final class AppStateEngine {
         // unsafeCheckOpRawNoThrow/checkOpNoThrow are suitable for the effective result only.
         // Stored package and uid scopes are captured separately by AppOpsCompat.
         return getOpMode(appOps, op, uid, packageName);
+    }
+
+    private static boolean isCanonicalMiuiOp(JsonObject state, String name) {
+        Integer op = nullableIntMember(state, "op");
+        return op != null && op >= 0 && ("MIUI:" + op).equals(name);
+    }
+
+    private static int savedOtherOp(JsonObject state) {
+        String name = stringMember(state, "publicName");
+        if (name.isEmpty()) name = stringMember(state, "appOpPublicName");
+        if (!name.startsWith("MIUI:")) return savedOp(state, "op");
+        if (!isCanonicalMiuiOp(state, name)) return AppOpsManagerHidden.OP_NONE;
+        int op = state.get("op").getAsInt();
+        try {
+            return name.equals(AppOpsManagerHidden.opToPublicName(op)) ? op : AppOpsManagerHidden.OP_NONE;
+        } catch (IllegalArgumentException | IndexOutOfBoundsException absent) {
+            return AppOpsManagerHidden.OP_NONE;
+        }
     }
 
     private static int savedOp(JsonObject state, String numericKey) {

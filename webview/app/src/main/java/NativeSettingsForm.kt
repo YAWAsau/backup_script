@@ -3,6 +3,38 @@ package io.github.yawasau.speedbackup.webview
 import android.content.Context
 import org.json.JSONObject
 
+// Values are the literal configuration bits consumed by the backup and restore scripts.
+private val binarySettingDefaults = mapOf(
+    "Backup_Mode" to "1",
+    "blacklist_mode" to "0",
+    "Background_apps_ignore" to "0",
+    "remote_keep_local" to "0",
+    "recovery_mode" to "0",
+    "pc_auto_shutdown" to "0",
+    "notification_enable" to "1",
+    "setDisplayPowerMode" to "0",
+    "backup_media" to "0",
+    "backup_messages" to "1",
+    "backup_calllogs" to "1",
+    "Zstd_size_hint" to "1",
+    "remote_stream" to "0",
+    "remote_upload_per_app" to "0",
+    "media_recovery" to "0",
+    "restore_messages" to "0",
+    "restore_calllogs" to "0",
+    "restore_allow_low_target_sdk" to "0",
+)
+
+internal fun binarySettingValue(key:String, value:String):String? {
+    val fallback = binarySettingDefaults[key] ?: return null
+    return when(value.lowercase()) {
+        "" -> fallback
+        "1", "true" -> "1"
+        "0", "false" -> "0"
+        else -> null
+    }
+}
+
 internal class NativeSettingsForm(context:Context,private val catalog:NativeCatalog) {
     private val choices=context.assets.open("settings-options.json").bufferedReader().use{JSONObject(it.readText())}
     private val paths=setOf("Custom_path","Output_path","list_location")
@@ -35,7 +67,7 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
             else->existing
         }
         field.put("value",value)
-        davMessage="已套用範本，請儲存後測試連線。Synology／WD 的連接埠與共用資料夾請以 NAS 設定為準。"
+        davMessage="已套用範本，可測試連線。Synology／WD 的連接埠與共用資料夾請以 NAS 設定為準。"
     }
     fun rows(mode:String,fields:List<JSONObject>,c:NativeControls,change:()->Unit,browse:(JSONObject)->Unit,editList:(JSONObject)->Unit,discover:()->Unit,lanAvailable:Boolean,networkMessage:String,remoteChanged:()->Unit):List<JSONObject> {
         val groups=linkedMapOf<String,MutableList<JSONObject>>()
@@ -43,19 +75,16 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
         val compact=connectionSetup&&protocol in setOf("smb","webdav")
         val visible=if(compact)fields.filter{it.optString("key") in (if(authSetup)setOf("${protocol}_remote_user","${protocol}_remote_pass")else setOf("${protocol}_url","${protocol}_remote_user","${protocol}_remote_pass"))}else fields
         for(f in visible){
-            val key=f.getString("key");if(key in setOf("remote_smb_identity","remote_webdav_identity"))continue;val value=f.getString("value");val label=catalog.label(key)
+            val key=f.getString("key");if(key in setOf("Shell_LANG","remote_smb_identity","remote_webdav_identity"))continue;val value=f.getString("value");val label=catalog.label(key)
             val category=when{
                 key.startsWith("smb_")->"SMB 連線"
                 key.startsWith("webdav_")->"WebDAV 連線"
                 key in setOf("remote_type","remote_address_mode")->"遠端連線"
                 key.startsWith("remote_")->"遠端傳輸"
-                key in setOf("low_battery_mode","background_execution","pc_auto_shutdown")->"執行設定"
+                key in setOf("low_battery_mode","pc_auto_shutdown")->"執行設定"
                 key in setOf("notification_enable","setDisplayPowerMode")->"通知與螢幕"
-                key=="Shell_LANG"->"語言"
                 key=="user"->"使用者"
                 key in setOf("rgb_a","rgb_b","rgb_c")->"終端配色"
-                key=="log_max_size_mb"->"日誌"
-                key in setOf("update","cdn")->"自動更新"
                 Regex("^(Zstd_|Compression_method|Backup_suffix)").containsMatchIn(key)->"壓縮與封裝"
                 Regex("^(restore_|recovery_mode|media_recovery)").containsMatchIn(key)->"恢復設定"
                 key in paths||key in lists||key=="mount_point"->"路徑與清單"
@@ -78,7 +107,11 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
             val options=if(key=="backup_location")listOf("" to "依備份方式設定","local" to "本地備份","remote" to "遠端備份") else if(key=="user"&&users?.isNotEmpty()!=false)listOf("" to "留空（啟動時選擇）")+users.orEmpty().map{it to "使用者 $it"}
                 else choices.optJSONArray(key)?.let{a->(0 until a.length()).map{a.getJSONArray(it).let{v->v.getString(0) to v.getString(1)}}}?.filter{!connectionSetup||key!="remote_type"||it.first.isNotEmpty()}
             val range=ranges[key]
+            val bit=binarySettingValue(key,value)
             val child=when{
+                bit!=null->c.group("$id:switch","toggle",listOf(c.node(id,"toggle",label){kind,_,_->
+                    if(kind=="click")set(if(bit=="1")"0" else "1")
+                }.put("checked",bit=="1")))
                 key=="remote_address_mode"->c.group("$id:switch","toggle",listOf(c.node(id,"toggle",label){kind,_,_->if(kind=="click"&&(lanAvailable||value=="auto"))set(if(value=="auto")"manual" else "auto")}.put("checked",value=="auto").put("disabled",!lanAvailable&&value!="auto")))
                 key in paths->c.button("$id:browse",if(key=="Custom_path")"瀏覽／多選資料夾" else "瀏覽選擇"){browse(f)}.put("standard",true).put("navigation",true)
                 key in lists->c.button("$id:rows",if(value.isEmpty())"空清單" else "編輯清單"){editList(f)}.put("standard",true).put("navigation",true)
@@ -93,17 +126,24 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
                 }
                 else->c.input(id,label,value,{next->if(key !in setOf("rgb_a","rgb_b","rgb_c") || next.toIntOrNull() in 0..255)set(next)}).put("terminalPalette",key in setOf("rgb_a","rgb_b","rgb_c")).put("inGroup",true).put("standard",true).put("multi",key=="mount_point"||value.contains('\n')).put("password",key.endsWith("_pass"))
             }
+            when(key) {
+                "smb_remote_user","webdav_remote_user" -> child.put("credentialType","username")
+                "smb_remote_pass","webdav_remote_pass" -> child.put("credentialType","password")
+            }
             if(key=="remote_type") rows.add(c.group("$id:discovery","setting",listOf(c.button("$id:discover","自動發現電腦／NAS",!lanAvailable,action=discover).put("standard",true).put("navigation",true)),"區域網路服務").put("iconKey","discovery").put("detail",if(lanAvailable)"搜尋 WebDAV／SMB 服務並選擇地址；也可繼續手動填寫下方欄位。" else networkMessage).put("translateDetail",true))
             if(key=="webdav_url"&&!compact) {
                 val preset=c.select("$id:preset","WebDAV／NAS 範本",davPreset,davPresets){davPreset=it;davMessage="";change()}.put("standard",true)
                 val apply=c.button("$id:apply","套用所選範本"){applyDavPreset(fields,f);change()}.put("standard",true).put("materialPrimary",true)
                 rows.add(c.group("$id:preset-row","setting",listOf(preset,apply),"WebDAV／NAS 範本").put("iconKey","preset").put("detail",davMessage.ifEmpty{"先填入伺服器位址與帳號，再套用範本；不會修改密碼。Nextcloud／ownCloud／Koofr 建議使用專用應用程式密碼。"}).put("translateDetail",true))
             }
-            rows.add(c.group("$id:row","setting",listOf(child),label).put("iconKey",key).put("detail",(if(compact)if(key.endsWith("_url"))if(protocol=="smb")"填入伺服器地址與共用資料夾路徑。" else "確認伺服器地址與 WebDAV 路徑。" else "" else catalog.help(key,mode))).put("translateDetail",true).put("literalDetailSuffix",if(key in paths&&value.isNotEmpty())"\n$value" else "").put("first",true).put("last",true))
+            rows.add(c.group("$id:row","setting",listOf(child),label).put("iconKey",key).put("detail",(if(compact)if(key.endsWith("_url"))if(protocol=="smb")"填入伺服器地址與共用資料夾路徑。" else "確認伺服器地址與 WebDAV 路徑。" else "" else catalog.help(key))).put("translateDetail",true).put("literalDetailSuffix",if(key in paths&&value.isNotEmpty())"\n$value" else "").put("first",true).put("last",true))
         }
-        return groups.map{(category,rows)->
+        return groups.flatMap{(category,rows)->
             rows.forEachIndexed{i,row->row.put("first",i==0).put("last",i==rows.lastIndex)}
-            c.group("settings:$mode:section:$category","settings-section",rows)
+            val section = "settings:$mode:section:$category"
+            val group = c.group(section,"settings-section",rows)
+            if (connectionSetup) listOf(group)
+            else listOf(c.node("$section:heading","heading",category).put("settingCategory",true), group)
         }
     }
 }

@@ -1,10 +1,16 @@
 package io.github.yawasau.speedbackup.webview
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
@@ -110,7 +116,6 @@ private val materialRamIcon by lazy {
 internal val LocalNativeSettingIcon = staticCompositionLocalOf { "" }
 internal val nativeSettingIconLabels=mapOf(
     "低電量提示" to "low_battery_mode",
-    "後台執行" to "background_execution",
     "遠程關機" to "pc_auto_shutdown",
     "顯示通知" to "notification_enable",
     "語言" to "Shell_LANG",
@@ -122,7 +127,6 @@ internal val nativeSettingIconLabels=mapOf(
     "終端主題色" to "rgb_a",
     "終端輔色" to "rgb_b",
     "終端輔色2" to "rgb_c",
-    "日誌大小上限" to "log_max_size_mb",
     "本地備份目錄位置" to "Output_path",
     "應用列表位置" to "list_location",
     "屏蔽掛載干擾" to "mount_point",
@@ -183,7 +187,17 @@ internal val nativeSettingIconLabels=mapOf(
     "日誌" to "logs",
     "建立桌面捷徑" to "shortcut",
     "自動發現電腦／NAS" to "discovery",
-    "WebDAV／NAS 範本" to "preset")
+    "WebDAV／NAS 範本" to "preset",
+    "自訂網段／埠／路徑掃描" to "discovery",
+    "遠端串流測速" to "remote_stream",
+    "速度測試" to "remote_stream",
+    "多選刪除備份" to "blacklist",
+    "更新 icon" to "action-app",
+    "本地 JSON" to "Output_path",
+    "遠端 JSON" to "remote_type",
+    "單一項目" to "action-app",
+    "按清單上傳" to "list_location",
+    "整個備份目錄" to "remote_upload_per_app")
 private fun materialSettingIcon(key:String):ImageVector?=when(key){
     "selection-camera" -> Icons.Filled.CameraAlt
     "selection-image" -> Icons.Filled.Image
@@ -211,15 +225,15 @@ private fun materialSettingIcon(key:String):ImageVector?=when(key){
     "material-spec" -> Icons.Filled.DesignServices
     "appearance" -> Icons.Filled.Contrast
     "preset" -> Icons.Filled.DashboardCustomize
-    "log_max_size_mb","logs" -> Icons.Filled.Description
-    "cdn" -> Icons.Filled.Download
+    "logs" -> Icons.Filled.Description
+    "cdn","download-restore" -> Icons.Filled.Download
     "Backup_suffix" -> Icons.Filled.DriveFileRenameOutline
     "Output_path","Custom_path","backup_media","media_recovery" -> Icons.Filled.Folder
     "Compression_method","Zstd_threads","Zstd_level","Zstd_small_max_bytes","Zstd_small_threads","Zstd_size_hint" -> Icons.Filled.FolderZip
     "scale" -> Icons.Filled.FormatSize
     "about" -> Icons.Filled.Info
     "restore_allow_low_target_sdk" -> Icons.Filled.InstallMobile
-    "background_execution","Background_apps_ignore","glass-content" -> Icons.Filled.Layers
+    "Background_apps_ignore","glass-content" -> Icons.Filled.Layers
     "glass-light" -> Icons.Filled.LightMode
     "smb_url","webdav_url" -> Icons.Filled.Link
     "list_location" -> Icons.AutoMirrored.Filled.List
@@ -247,8 +261,17 @@ private fun materialSettingIcon(key:String):ImageVector?=when(key){
     "model" -> Icons.Filled.Smartphone
     "processor" -> Icons.Filled.Memory
     "memory" -> materialRamIcon
-    "storage" -> Icons.Filled.Storage
+    "storage","storage-namespace" -> Icons.Filled.Storage
     "android" -> Icons.Filled.Android
+    "backup" -> Icons.Filled.Backup
+    "restore" -> Icons.Filled.Restore
+    "tools" -> Icons.Filled.Tune
+    "action-app" -> Icons.Filled.Apps
+    "action-media" -> Icons.Filled.Image
+    "action-comms" -> Icons.Filled.Sms
+    "action-wifi" -> Icons.Filled.Wifi
+    "action-check" -> Icons.Filled.Checklist
+    "action-zip" -> Icons.Filled.FolderZip
     "kernel" -> Icons.Filled.DeveloperBoard
     "selinux" -> Icons.Filled.Security
     "runtime" -> Icons.Filled.Schedule
@@ -278,18 +301,16 @@ private fun miuixSettingIcon(key:String):ImageVector?=when(key){
     "log-export" -> MiuixIcons.UploadCloud
     "daemon" -> supplementalMiuixIcon("Memory")
     "low_battery_mode" -> supplementalMiuixIcon("BatteryAlert")
-    "background_execution" -> MiuixIcons.Layers
     "pc_auto_shutdown" -> supplementalMiuixIcon("PowerSettingsNew")
     "notification_enable" -> supplementalMiuixIcon("Notifications")
     "Shell_LANG" -> MiuixIcons.Translate
     "setDisplayPowerMode" -> supplementalMiuixIcon("ScreenLockPortrait")
     "update" -> MiuixIcons.Update
-    "cdn" -> MiuixIcons.Download
+    "cdn","download-restore" -> MiuixIcons.Download
     "user" -> MiuixIcons.Contacts
     "rgb_a" -> MiuixIcons.Theme
     "rgb_b" -> MiuixIcons.Theme
     "rgb_c" -> MiuixIcons.Theme
-    "log_max_size_mb" -> MiuixIcons.Notes
     "Output_path" -> MiuixIcons.Folder
     "list_location" -> MiuixIcons.ListView
     "mount_point" -> supplementalMiuixIcon("Storage")
@@ -354,7 +375,7 @@ private fun miuixSettingIcon(key:String):ImageVector?=when(key){
     "model" -> supplementalMiuixIcon("Smartphone")
     "processor" -> supplementalMiuixIcon("Memory")
     "memory" -> supplementalMiuixIcon("Ram")
-    "storage" -> supplementalMiuixIcon("Storage")
+    "storage","storage-namespace" -> supplementalMiuixIcon("Storage")
     "android" -> supplementalMiuixIcon("Android")
     "kernel" -> supplementalMiuixIcon("DeveloperBoard")
     "selinux" -> supplementalMiuixIcon("Security")
@@ -368,6 +389,15 @@ private fun miuixSettingIcon(key:String):ImageVector?=when(key){
     "script-path" -> MiuixIcons.Folder
     "author" -> MiuixIcons.Contacts
     "support" -> MiuixIcons.Help
+    "backup" -> MiuixIcons.Backup
+    "restore" -> supplementalMiuixIcon("Restore")
+    "tools" -> supplementalMiuixIcon("Tune")
+    "action-app" -> MiuixIcons.GridView
+    "action-media" -> supplementalMiuixIcon("Image")
+    "action-comms" -> MiuixIcons.Messages
+    "action-wifi" -> supplementalMiuixIcon("Wifi")
+    "action-check" -> supplementalMiuixIcon("Checklist")
+    "action-zip" -> supplementalMiuixIcon("FolderZip")
     "unknown" -> MiuixIcons.Info
     else->null
 }
@@ -414,16 +444,72 @@ private fun supplementalMiuixIcon(name:String):ImageVector = supplementalIcons.g
             strokeLineWidth=if(name=="BlurOn")3f else 1.8f,strokeLineCap=StrokeCap.Round,strokeLineJoin=StrokeJoin.Round)
     }.build()
 }
-@Composable internal fun NativeSettingIcon(tint:Color?=null,enabled:Boolean=true){
+@Composable private fun settingIconPalette(key:String,material:Boolean):Pair<Color,Color>{
+    val category=when(key){
+        "backup","Backup_Mode","backup_location","backup-settings","action-app",
+        "remote_type","smb_url","webdav_url","cdn","Shell_LANG","language","style","brand","model","manager",
+        "shortcut","list_location","storage","log-export","user","smb_remote_user","webdav_remote_user","credits","author","support","about","unknown" -> 0
+        "restore","recovery_mode","restore-settings","restore_allow_low_target_sdk","download-restore","update",
+        "android","system","daemon","action-comms","action-check",
+        "backup_messages","restore_messages","backup_calllogs","restore_calllogs","community",
+        "whitelist","smb_remote_pass","webdav_remote_pass","remote_keep_local" -> 1
+        "tools","Output_path","Custom_path","backup_media","media_recovery","selection-camera","selection-image",
+        "action-media","action-zip","storage-namespace","mount_point",
+        "Compression_method","Zstd_threads","Zstd_level","Zstd_small_max_bytes","Zstd_small_threads","Zstd_size_hint",
+        "Backup_suffix","busybox-path","script-path","runtime","uptime","low_battery_mode","notification_enable" -> 2
+        "processor","kernel","theme","appearance","wallpaper","monet","material-palette","material-spec",
+        "preset","rgb_a","rgb_b","rgb_c","glass-blur","glass-blur-strength","glass-adaptive",
+        "remote_upload_per_app","selinux","reset","scale","font-adaptive","busybox-version","source","licenses" -> 3
+        "memory","glass-transparency","glass-refraction","glass-light","glass-content","monitor-transparency",
+        "action-wifi","backup_wifi","discovery","remote_stream","script-version",
+        "setDisplayPowerMode","Background_apps_ignore","sleep","log-source","log-session","log-level" -> 4
+        "pc_auto_shutdown","blacklist","blacklist_mode","logs" -> 5
+        else -> 0
+    }
+    if(material){
+        val dark=androidx.compose.material3.MaterialTheme.colorScheme.surface.luminance()<.5f
+        return if(dark) when(category){
+            0 -> Color(0xFF0842A0) to Color(0xFFD3E3FD) // Blue
+            1 -> Color(0xFF0F5223) to Color(0xFFC4EED0) // Emerald
+            2 -> Color(0xFF6B3E00) to Color(0xFFFFDF9E) // Amber
+            3 -> Color(0xFF4F378B) to Color(0xFFE8DEF8) // Violet
+            4 -> Color(0xFF004A77) to Color(0xFFC2E7FF) // Cyan
+            else -> Color(0xFF8C1D18) to Color(0xFFF9DEDC) // Coral/Rose
+        } else when(category){
+            0 -> Color(0xFFD3E3FD) to Color(0xFF0842A0) // Blue
+            1 -> Color(0xFFC4EED0) to Color(0xFF0F5223) // Emerald
+            2 -> Color(0xFFFFEFC3) to Color(0xFF7B4A00) // Amber
+            3 -> Color(0xFFE8DEF8) to Color(0xFF4F378B) // Violet
+            4 -> Color(0xFFC2E7FF) to Color(0xFF004A77) // Cyan
+            else -> Color(0xFFF9DEDC) to Color(0xFF8C1D18) // Coral/Rose
+        }
+    }
+    val accent=when(category){
+        0 -> Color(0xFF2563EB) // Blue: backup, network, language, general
+        1 -> Color(0xFF10B981) // Emerald: restore, security, android, daemon, comms
+        2 -> Color(0xFFF59E0B) // Amber: tools, storage, path, archive, media, alerts
+        3 -> Color(0xFF6366F1) // Indigo: processor, kernel, theme, glass, code/versions
+        4 -> Color(0xFF06B6D4) // Cyan: memory, transparency, display, monitor, logs meta
+        else -> Color(0xFFF43F5E) // Rose: shutdown, blocklist, logs
+    }
+    return accent.copy(alpha=.14f) to accent
+}
+@Composable internal fun NativeSettingIcon(tint:Color?=null,enabled:Boolean=true,badgeSize:Dp=36.dp,iconSize:Dp=20.dp){
     val material=LocalNativeMaterial.current
     val key=LocalNativeSettingIcon.current
     val vector=if(material)materialSettingIcon(key) else miuixSettingIcon(key)
     if(vector==null)return
-    val ink=tint?:if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface
-    val color=ink.copy(alpha=ink.alpha*if(enabled)1f else .4f)
+    val (bg,fg)=settingIconPalette(key,material)
+    val alpha=if(enabled)1f else .4f
+    val effectiveAlpha=(if(tint!=null&&tint!=Color.Unspecified&&tint.alpha<.99f)tint.alpha else 1f)*alpha
+    val iconColor=fg.copy(alpha=fg.alpha*effectiveAlpha)
+    val containerColor=bg.copy(alpha=bg.alpha*effectiveAlpha)
+    val badgeShape=if(material)androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(badgeSize*.3f)
     // Decorative: the row's accessible label already names the setting.
-    if(material)androidx.compose.material3.Icon(vector,null,Modifier.size(24.dp),tint=color)
-    else top.yukonga.miuix.kmp.basic.Icon(vector,null,Modifier.size(24.dp),tint=color)
+    Box(Modifier.size(badgeSize).clip(badgeShape).background(containerColor),contentAlignment=Alignment.Center){
+        if(material)androidx.compose.material3.Icon(vector,null,Modifier.size(iconSize),tint=iconColor)
+        else top.yukonga.miuix.kmp.basic.Icon(vector,null,Modifier.size(iconSize),tint=iconColor)
+    }
 }
 @Composable internal fun nativeSettingIconSlot(enabled:Boolean=true):(@Composable ()->Unit)? =
     if(LocalNativeSettingIcon.current.isEmpty())null else {{NativeSettingIcon(enabled=enabled)}}

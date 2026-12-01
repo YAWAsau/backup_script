@@ -39,17 +39,17 @@ object AppRootAuthorization {
         state = "checking" // Never present a previous grant as current on return.
         Thread({
             var result = "unavailable"
+            var failure: String? = null
             var shell: Shell? = null
             try {
                 // A fresh, uncached libsu shell validates current manager policy. It cannot
                 // close or disrupt the cached shell used by a running shortcut job.
                 shell = Shell.Builder.create().setFlags(Shell.FLAG_MOUNT_MASTER).setTimeout(30).build()
-                result = if (!shell.isRoot) "denied" else "unavailable"
                 validateShortcutRootShell(shell)
                 result = "granted"
-            } catch (_: Exception) {
-                // Missing su / timeouts / malformed capability output are unavailable,
-                // distinct from an explicitly non-root shell.
+            } catch (e: Exception) {
+                result = if (e is RootAccessFailure && e.denied) "denied" else "unavailable"
+                failure = if (shell == null) rootAccessFailure(cause = e).message else e.message
             } finally {
                 runCatching { shell?.close() }
             }
@@ -60,10 +60,7 @@ object AppRootAuthorization {
                 val target = owner.get()
                 if (checked != "granted" && (!prompted || explicitRetry) && target != null && !target.isFinishing && !target.isDestroyed) {
                     prompted = true
-                    Toast.makeText(target, localized(
-                        "請在 Root 管理器授權 SpeedBackup，再返回或重試。",
-                        "请在 Root 管理器授权 SpeedBackup，再返回或重试。"
-                    ), Toast.LENGTH_LONG).show()
+                    Toast.makeText(target, NativeLanguage.text(target, failure ?: value()), Toast.LENGTH_LONG).show()
                 }
                 explicitRetry = false
             }

@@ -1,0 +1,426 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.materialkolor",
+    "module": "material-color-utilities",
+    "version": "6.1.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "metadataApiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "dev.drewhamilton.poko",
+          "module": "poko-annotations",
+          "version": {
+            "requires": "0.23.2"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "material-color-utilities-metadata.jar",
+          "url": "material-color-utilities-6.1.0.jar",
+          "size": 42851,
+          "sha512": "7e00743db30c7b7a73b2c94deb0705b4f000265e871b391573d0cc6985596186d4694d9d60c63b5d1da2e3d65d31eb89393dfa9b13c8e17ac1758b25e5b1b15a",
+          "sha256": "0f16cab55400323477d98a4b48050e891046961f8155b727c73bc029f5a2d4a2",
+          "sha1": "950def7d0a00c19e63eb134c555344f79f72c02c",
+          "md5": "7c1fb690f5daef21969d07f3e61e9630"
+        }
+      ]
+    },
+    {
+      "name": "metadataSourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "files": [
+        {
+          "name": "material-color-utilities-kotlin-sources.jar",
+          "url": "material-color-utilities-6.1.0-sources.jar",
+          "size": 99317,
+          "sha512": "990c5a963f783158f7e723cc276f9dc6038bf08dd13d93459e5ce72593809776ae23b3436ce9b5902b8796da73affac9a5e168e6db1a34d301bf31a84060c746",
+          "sha256": "ab1118cf96022aa0f4d4b8be5a3708df04712a1e9a01b15f824ddb9ae753b180",
+          "sha1": "1460cd5f816d00e549c132630809d564adc3dccc",
+          "md5": "606741e66422e936c0d486828b94d2b0"
+        }
+      ]
+    },
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-android/6.1.0/material-color-utilities-android-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-android",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-android/6.1.0/material-color-utilities-android-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-android",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-android/6.1.0/material-color-utilities-android-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-android",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iosarm64/6.1.0/material-color-utilities-iosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iosarm64/6.1.0/material-color-utilities-iosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iosarm64/6.1.0/material-color-utilities-iosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iossimulatorarm64/6.1.0/material-color-utilities-iossimulatorarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iossimulatorarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iossimulatorarm64/6.1.0/material-color-utilities-iossimulatorarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iossimulatorarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "iosSimulatorArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-iossimulatorarm64/6.1.0/material-color-utilities-iossimulatorarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-iossimulatorarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jsApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-js/6.1.0/material-color-utilities-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-js",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jsRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-js/6.1.0/material-color-utilities-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-js",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jsSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-js/6.1.0/material-color-utilities-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-js",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jvmApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-jvm/6.1.0/material-color-utilities-jvm-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-jvm",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jvmRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-jvm/6.1.0/material-color-utilities-jvm-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-jvm",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "jvmSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-jvm/6.1.0/material-color-utilities-jvm-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-jvm",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "macosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-macosarm64/6.1.0/material-color-utilities-macosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-macosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "macosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-macosarm64/6.1.0/material-color-utilities-macosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-macosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "macosArm64MetadataElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-macosarm64/6.1.0/material-color-utilities-macosarm64-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-macosarm64",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "wasmJsApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-wasm-js/6.1.0/material-color-utilities-wasm-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-wasm-js",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "wasmJsRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-wasm-js/6.1.0/material-color-utilities-wasm-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-wasm-js",
+        "version": "6.1.0"
+      }
+    },
+    {
+      "name": "wasmJsSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "available-at": {
+        "url": "../../material-color-utilities-wasm-js/6.1.0/material-color-utilities-wasm-js-6.1.0.module",
+        "group": "com.materialkolor",
+        "module": "material-color-utilities-wasm-js",
+        "version": "6.1.0"
+      }
+    }
+  ]
+}

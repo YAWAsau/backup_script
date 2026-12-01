@@ -1,16 +1,15 @@
 package com.kyant.backdrop.catalog.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -49,13 +49,16 @@ import com.kyant.backdrop.catalog.utils.DampedDragAnimation
 import com.kyant.backdrop.catalog.utils.InteractiveHighlight
 import com.kyant.backdrop.drawBackdrop
 import io.github.yawasau.speedbackup.webview.safeLens as lens
-import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+
+internal val LiquidBottomTabsHeight = 64.dp
+private val tabPadding = 4.dp
+private val indicatorHeight = LiquidBottomTabsHeight - tabPadding * 2
 
 @Composable
 fun LiquidBottomTabs(
@@ -75,18 +78,19 @@ fun LiquidBottomTabs(
     val blurEnabled=GlassMaterial.LocalBlurEnabled.current
     val adaptive=rememberAdaptiveGlass(isLightTheme,"navigation")
     val sharedMaterial=remember(adaptive){NavigationGlassMaterial(adaptive)}
-    val samplingActive=GlassMaterial.LocalActive.current
+        val samplingActive=!com.kyant.backdrop.isRuntimeShaderSupported()&&GlassMaterial.LocalActive.current
     val containerColor = GlassMaterial.surface(isLightTheme).copy(alpha=glassControls.opacity)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
-    BoxWithConstraints(
-        modifier,
+    Box(
+        modifier.width(IntrinsicSize.Min),
         contentAlignment = Alignment.CenterStart
     ) {
         val density = LocalDensity.current
+        var barWidthPx by remember { mutableIntStateOf(0) }
         val tabWidth = with(density) {
-            (constraints.maxWidth.toFloat() - 8f.dp.toPx()) / tabsCount
+            ((barWidthPx - 2 * tabPadding.toPx()) / tabsCount).coerceAtLeast(0f)
         }
 
         val panelOffset = 0f
@@ -119,10 +123,12 @@ fun LiquidBottomTabs(
                     animateToValue(latestExternal.toFloat())
                 },
                 onDrag = { _, dragAmount ->
-                    updateValue(
-                        (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (selectableTabs - 1).toFloat())
-                    )
+                    if (tabWidth > 0f) {
+                        updateValue(
+                            (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
+                                .fastCoerceIn(0f, (selectableTabs - 1).toFloat())
+                        )
+                    }
                 }
             )
         }
@@ -147,7 +153,7 @@ fun LiquidBottomTabs(
             }
         }
 
-        val interactiveHighlight = remember(animationScope) {
+        val interactiveHighlight = remember(animationScope, tabWidth, isLtr, displayedPosition) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, offset ->
@@ -161,7 +167,7 @@ fun LiquidBottomTabs(
         }
 
         Row(
-            Modifier.then(if(capsuleActive)Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier)
+            Modifier.onSizeChanged { barWidthPx = it.width }.then(if(capsuleActive)Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier)
                 .graphicsLayer {
                     translationX = panelOffset
                 }
@@ -184,9 +190,9 @@ fun LiquidBottomTabs(
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
-                .height(64f.dp)
+                .height(LiquidBottomTabsHeight)
                 .fillMaxWidth()
-                .padding(4f.dp),
+                .padding(tabPadding),
             verticalAlignment = Alignment.CenterVertically,
             content = {content()}
         )
@@ -194,7 +200,8 @@ fun LiquidBottomTabs(
         CompositionLocalProvider(
             LocalLiquidBottomTabScale provides {
                 lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-            }
+            },
+            LocalLiquidBottomTabSelectedLayer provides true
         ) {
             Row(
                 Modifier
@@ -223,18 +230,18 @@ fun LiquidBottomTabs(
                         onDrawSurface = { drawRect(containerColor) }
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(56f.dp)
+                    .height(indicatorHeight)
                     .fillMaxWidth()
-                    .padding(horizontal = 4f.dp)
+                    .padding(horizontal = tabPadding)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
                 verticalAlignment = Alignment.CenterVertically,
                 content = {content()}
             )
         }
 
-        Box(
+        if (tabWidth > 0f) Box(
             Modifier
-                .padding(horizontal = 4f.dp)
+                .padding(horizontal = tabPadding)
                 .graphicsLayer {
                     translationX =
                         if (isLtr) displayedPosition() * tabWidth + panelOffset
@@ -273,7 +280,7 @@ fun LiquidBottomTabs(
                         capsuleSurface(isLightTheme,progress)
                     }
                 )
-                .height(56f.dp)
+                .height(indicatorHeight)
                 .fillMaxWidth(1f / tabsCount)
         )
     }

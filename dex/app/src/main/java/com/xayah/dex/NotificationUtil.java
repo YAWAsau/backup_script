@@ -99,8 +99,8 @@ public class NotificationUtil extends BaseUtil {
         DaemonOutput.current().println("  THROTTLE_MS|500                      # skip non-urgent repeat updates inside window");
         DaemonOutput.current().println("  INBOX|1                              # recent event list");
         DaemonOutput.current().println("  ERROR_AGGREGATE|1                    # aggregate ERROR/WARN notifications");
-        DaemonOutput.current().println("  LOG_PATH|/data/.speedbackup/debug/run_x/main.log     # metadata only, no notification action");
-        DaemonOutput.current().println("  DIR_PATH|/data/.speedbackup/debug/run_x              # metadata only, no notification action");
+        DaemonOutput.current().println("  LOG_PATH|/data/user/0/io.github.yawasau.speedbackup.webview/files/.speedbackup/debug/run_x/main.log     # metadata only, no notification action");
+        DaemonOutput.current().println("  DIR_PATH|/data/user/0/io.github.yawasau.speedbackup.webview/files/.speedbackup/debug/run_x              # metadata only, no notification action");
         DaemonOutput.current().println("  ONGOING|1");
         DaemonOutput.current().println("  AUTO_CANCEL|0");
         DaemonOutput.current().println("  ONLY_ALERT_ONCE|1");
@@ -587,25 +587,44 @@ public class NotificationUtil extends BaseUtil {
         }
     }
 
-    // Root-owned fallback, independent of the host APK and its foreground service.
-    static void hostFallback(Context ctx, String tag, int user, boolean show) throws Exception {
+    private static Context notificationUser(Context ctx,int user) throws Exception {
         android.os.UserHandle handle = (android.os.UserHandle) android.os.UserHandle.class
                 .getMethod("of", int.class).invoke(null, user);
-        Context userContext = (Context) Context.class.getMethod("createContextAsUser",
+        return (Context) Context.class.getMethod("createContextAsUser",
                 android.os.UserHandle.class, int.class).invoke(ctx, handle, 0);
-        NotificationManager manager = (NotificationManager) userContext.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (!show) { manager.cancel(tag, 2024); return; }
-        String channel = "speedbackup_host_fallback";
-        ArrayList<NotificationChannel> channels = new ArrayList<>();
-        channels.add(makeChannel(channel, NotificationManager.IMPORTANCE_DEFAULT));
-        getService().createNotificationChannelsForPackage(userContext.getPackageName(),
-                userContext.getPackageManager().getPackageUid(userContext.getPackageName(), 0), new ParceledListSlice<>(channels));
+    }
+
+    static android.app.PendingIntent workResumeTap(Context ctx,int user) throws Exception {
+        return workResumeTap(notificationUser(ctx,user));
+    }
+
+    private static android.app.PendingIntent workResumeTap(Context userContext) {
         android.content.Intent intent = new android.content.Intent().setComponent(new android.content.ComponentName(
                 "io.github.yawasau.speedbackup.webview", "io.github.yawasau.speedbackup.webview.MainActivity"))
                 .setAction("io.github.yawasau.speedbackup.RESUME").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                         | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        android.app.PendingIntent click = android.app.PendingIntent.getActivity(userContext, 2024, intent,
+        return android.app.PendingIntent.getActivity(userContext, 2024, intent,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    // Root-owned fallback, independent of the host APK and its foreground service.
+    static void hostFallback(Context ctx, String tag, int user, boolean show) throws Exception {
+        Context userContext = notificationUser(ctx,user);
+        NotificationManager manager = (NotificationManager) userContext.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (!show) { manager.cancel(tag, 2024); return; }
+        // A new ID avoids inheriting the old channel's persisted audible default.
+        // Refreshes and reposts after timeout must remain silent, not merely
+        // rely on onlyAlertOnce while a previous notification still exists.
+        String channel = "speedbackup_host_fallback_silent";
+        ArrayList<NotificationChannel> channels = new ArrayList<>();
+        NotificationChannel fallbackChannel = new NotificationChannel(channel,
+                notificationText("SpeedBackup 工作接回"), NotificationManager.IMPORTANCE_LOW);
+        fallbackChannel.setSound(null, null);
+        fallbackChannel.enableVibration(false);
+        channels.add(fallbackChannel);
+        getService().createNotificationChannelsForPackage(userContext.getPackageName(),
+                userContext.getPackageManager().getPackageUid(userContext.getPackageName(), 0), new ParceledListSlice<>(channels));
+        android.app.PendingIntent click = workResumeTap(userContext);
         String liveLanguage=hostNotificationLanguage();
         Notification.Builder builder = new Notification.Builder(userContext, channel)
                 .setContentTitle(notificationText("SpeedBackup 工作仍在進行",liveLanguage))
@@ -696,9 +715,14 @@ public class NotificationUtil extends BaseUtil {
         return notificationText(value,System.getenv("SPEEDBACKUP_UI_LANGUAGE"));
     }
     private static String notificationText(String value,String language) {
-        boolean simplified=language!=null ? "zh-Hans".equals(language) : "CN".equalsIgnoreCase(System.getenv("SCRIPT_LANG"));
         if(value==null)return null;
-        return simplified ? NotificationLanguage.CONVERTER.t2s(value) : NotificationLanguage.CONVERTER.s2t(value);
+        boolean simplified=language!=null ? ("zh-Hans".equals(language) || "CN".equalsIgnoreCase(language)) : "CN".equalsIgnoreCase(System.getenv("SCRIPT_LANG"));
+        if(!simplified)return value;
+        return value
+                .replace("SpeedBackup 工作仍在進行", "SpeedBackup 工作仍在进行")
+                .replace("我的進程鼠掉了，點此接回目前工作", "我的进程鼠掉了，点此接回当前工作")
+                .replace("SpeedBackup 結束提示", "SpeedBackup 结束提示")
+                .replace("SpeedBackup 執行中", "SpeedBackup 执行中");
     }
 
     private static NotificationChannel makeChannel(String id, int importance) {
@@ -777,7 +801,7 @@ public class NotificationUtil extends BaseUtil {
             String run = System.getenv("SPEEDBACKUP_RUN_TMPDIR");
             if (run == null || run.length() == 0) {
                 String tmp = System.getenv("TMPDIR");
-                if (tmp != null && tmp.contains(".speedbackup_run_")) run = tmp;
+                if (tmp != null && tmp.contains(".run_")) run = tmp;
             }
             if (run == null || run.length() == 0) {
                 if (fallbackStateClosing) throw new IOException("notification state closing");
@@ -1000,8 +1024,6 @@ public class NotificationUtil extends BaseUtil {
         return String.format(Locale.ROOT, "%.0f B/s", bytesPerSec);
     }
 
-    private static final class NotificationLanguage { static final CCHelper CONVERTER = new CCHelper(); }
-
     private static class NotifyEvent {
         String language = "";
         String operationId = "";
@@ -1040,9 +1062,7 @@ public class NotificationUtil extends BaseUtil {
 
         String display(String value) {
             if (value == null) return null;
-            if ("zh-Hans".equals(language) || "CN".equalsIgnoreCase(language)) return NotificationLanguage.CONVERTER.t2s(value);
-            if ("zh-Hant".equals(language) || "TW".equalsIgnoreCase(language)) return NotificationLanguage.CONVERTER.s2t(value);
-            return notificationText(value);
+            return notificationText(value, language != null && !language.isEmpty() ? language : System.getenv("SPEEDBACKUP_UI_LANGUAGE"));
         }
 
         boolean hasContent() {

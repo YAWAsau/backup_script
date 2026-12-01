@@ -506,6 +506,8 @@ object HttpCore {
             user: String = "",
             pass: String = "",
             followRedirects: Boolean = true,
+            isCancelled: () -> Boolean = { false },
+            onSocket: (Socket) -> Unit = {},
             onResponseHead: (code: Int, bodyLength: Long) -> OutputStream
         ): Int {
             // Do not expose a 2xx response head to the daemon until the first payload byte is
@@ -524,7 +526,8 @@ object HttpCore {
                 headers = linkedMapOf("Accept-Encoding" to "identity"),
                 followRedirects = followRedirects,
                 canReplayBody = true,
-                retryOnConnectionFailure = { !successHeadSent },
+                onConnection = { onSocket(it.socket) },
+                retryOnConnectionFailure = { !successHeadSent && !isCancelled() },
                 closeConnectionOnNon2xx = true
             ) { status, responseHeaders, input ->
                 if (status in 200..299) {
