@@ -152,7 +152,10 @@ pub(crate) fn target_key_from_text(raw: &str) -> String {
 }
 
 fn connection(conf: &Path) -> io::Result<(String, String, bool)> {
-    let fields = super::web_settings::parse_runtime(&super::runtime_conf::read(conf)?)?;
+    connection_from_text(&super::runtime_conf::read(conf)?)
+}
+fn connection_from_text(text: &str) -> io::Result<(String, String, bool)> {
+    let fields = super::web_settings::parse_runtime(text)?;
     let map: BTreeMap<_, _> = fields.into_iter().map(|f| (f.key, f.value)).collect();
     let protocol = if map.get("backup_location").is_some_and(|v|v=="local") {String::new()} else {map.get("remote_type").cloned().unwrap_or_default()};
     let keys = [
@@ -383,7 +386,7 @@ pub fn snapshot(conf: &Path, dir: &Path) -> Value {
     let reason=display_reason(reason,&wifi);
     let network=network_display(&wifi,state["route"].as_str(),status=="ready");
     let tkey=target_key(conf);
-    json!({"smbDialect":if status=="ready"&&protocol=="smb"{state["smbDialect"].as_str().unwrap_or("")}else{""},"autoDiscovery":auto_discovery,"lanAvailable":alive&&lan,"protocol":protocol,"status":status,"reason":reason,"targetKey":tkey,"network":network,"wifi":wifi,"daemons":super::daemon_health::snapshot(dir,alive),"generation":state["generation"].as_u64().unwrap_or(0)})
+    json!({"addressChange":if status=="ready" {&state["addressChange"]} else {&Value::Null},"smbDialect":if status=="ready"&&protocol=="smb"{state["smbDialect"].as_str().unwrap_or("")}else{""},"autoDiscovery":auto_discovery,"lanAvailable":alive&&lan,"protocol":protocol,"status":status,"reason":reason,"targetKey":tkey,"network":network,"wifi":wifi,"daemons":super::daemon_health::snapshot(dir,alive),"generation":state["generation"].as_u64().unwrap_or(0)})
 }
 pub fn event(dir: &Path, message: &str) -> io::Result<()> {
     private(dir)?;
@@ -417,14 +420,35 @@ fn original_peer_matches(conf: &Path, dir: &Path) -> bool {
         .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     neighbour()
 }
+struct AddressChange {
+    key: String,
+    event: Value,
+}
+impl AddressChange {
+    fn committed(text: &str, protocol: &str, old: &str, new: &str, id: &str) -> Option<Self> {
+        let ip = |url| super::remote_control::endpoint(protocol,url).ok()?.0.parse::<std::net::IpAddr>().ok();
+        let (old_ip,new_ip) = (ip(old)?,ip(new)?);
+        if old_ip == new_ip {return None;}
+        let (key,_,_) = connection_from_text(text).ok()?;
+        Some(Self {key,event:json!({"id":id,"protocol":protocol,"oldIp":old_ip,"newIp":new_ip})})
+    }
+    fn visible(&self,key:&str,status:&str)->Option<&Value> {
+        (status=="ready" && self.key==key).then_some(&self.event)
+    }
+}
 struct ProbeWorker(std::sync::Arc<super::command_lifecycle::CancelEvent>);
 impl Drop for ProbeWorker {fn drop(&mut self){self.0.store(true,std::sync::atomic::Ordering::Release);}}
-fn begin_probe(conf:&Path,dir:&Path,generation:u64,recovering:bool)->io::Result<ProbeWorker>{
+fn begin_probe(conf:&Path,dir:&Path,generation:u64,recovering:bool, changes:std::sync::mpsc::Sender<AddressChange>,start:&str)->io::Result<ProbeWorker>{
     let cancel=std::sync::Arc::new(super::command_lifecycle::CancelEvent::new()?);
     let flag=cancel.clone();let conf=conf.to_owned();let dir=dir.to_owned();
+    let event_id=format!("{}-{start}-{generation}",std::process::id());
     std::thread::Builder::new().name("remote-probe".into()).spawn(move||{
         let result = if original_peer_matches(&conf, &dir) {
-            super::remote_probe::probe_for_health(&conf,Some(&flag),recovering)
+            super::remote_probe::probe_for_health(&conf,Some(&flag),recovering,&mut |text,protocol,old,new| {
+                if let Some(change)=AddressChange::committed(text,protocol,old,new,&event_id) {
+                    let _=changes.send(change);
+                }
+            })
         } else {
             Err("wrong_lan".into())
         };
@@ -483,8 +507,10 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
     let (initial_status, initial_reason, initial_probe)=connection_check(&protocol,conf,lan);
     let mut reason = initial_reason.to_string();
     let mut status = initial_status;
+    let (change_sender,change_receiver)=std::sync::mpsc::channel::<AddressChange>();
+    let mut address_change:Option<AddressChange>=None;
     let mut loss_announced = false;
-    let mut publish = |key: &str, protocol: &str, status: &str, generation: u64, reason: &str, route: Option<&str>| {
+    let mut publish = |key: &str, protocol: &str, status: &str, generation: u64, reason: &str, route: Option<&str>, change:Option<&AddressChange>| {
         let active = dir.join("transfer-active").is_file();
         let offline = status == "offline" && matches!(reason, "no_lan" | "no_lan_cellular" | "wrong_lan");
         let notice = if active && !loss_announced && offline {
@@ -504,12 +530,12 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
         }
         atomic(
             dir,
-            &json!({"key":key,"protocol":protocol,"status":status,"smbDialect":if status=="ready"&&protocol=="smb"{super::remote_probe::dialect_name(reason)}else{""},"reason":if status=="offline"{safe_reason(reason)}else{""},"generation":generation,"pid":pid,"start":start,"route":route}),
+            &json!({"addressChange":change.and_then(|c|c.visible(key,status)),"key":key,"protocol":protocol,"status":status,"smbDialect":if status=="ready"&&protocol=="smb"{super::remote_probe::dialect_name(reason)}else{""},"reason":if status=="offline"{safe_reason(reason)}else{""},"generation":generation,"pid":pid,"start":start,"route":route}),
         )
     };
-    publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
+    publish(&key, &protocol, status, generation, &reason,route.as_deref(),address_change.as_ref())?;
     if initial_probe {
-        worker=Some(begin_probe(conf,dir,generation,recovering)?);
+        worker=Some(begin_probe(conf,dir,generation,recovering,change_sender.clone(),&start)?);
         active_generation=Some(generation);
         busy = true;
         probe_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
@@ -568,7 +594,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
         if rc == 0 {
             // A probe started before a LAN/config change must not overwrite its cause.
             let (s,r)=if protocol=="local" {("local","")} else if target_requires_lan(conf)&&!available_network(dir) {("offline","no_lan")} else {("offline","timeout")};
-            publish(&key, &protocol, s, generation + 1, r,route.as_deref())?;
+            publish(&key, &protocol, s, generation + 1, r,route.as_deref(),address_change.as_ref())?;
             return Err(error("health probe deadline"));
         }
         if rc < 0 {
@@ -595,6 +621,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
             let current_lan=available_network(dir);
             if current_lan!=lan {lan=current_lan;invalidate=true;}
             if k != key || p != protocol {
+                if address_change.as_ref().is_some_and(|c|c.key!=k) { address_change=None; }
                 key = k;
                 protocol = p;
                 route = route_key(conf);
@@ -630,7 +657,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
             if let Some(worker)=&worker{worker.0.store(true,std::sync::atomic::Ordering::Release);}
             generation += 1;
             let (s,r,p)=connection_check(&protocol,conf,lan);status=s;reason=r.into();pending=p;
-            publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
+            publish(&key, &protocol, status, generation, &reason,route.as_deref(),address_change.as_ref())?;
         }
         if fds[0].revents != 0 {
             let mut b = [0u8; 256];
@@ -693,6 +720,11 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
                     }
                     ["result", g, s, details @ ..] if details.len()<=1 => {
                         if g.parse::<u64>().ok()!=active_generation {continue;}
+                        // A saved move invalidates its own probe generation. Carry the
+                        // receipt to the next probe, which verifies the new endpoint.
+                        if let Ok(change)=change_receiver.try_recv() {
+                            address_change=Some(change);
+                        }
                         busy = false;
                         active_generation=None;
                         worker=None;
@@ -710,7 +742,7 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
                                 "offline"
                             };
                             if status == "ready" { recovering = false; }
-                            publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
+                            publish(&key, &protocol, status, generation, &reason,route.as_deref(),address_change.as_ref())?;
                         }
                     }
                     _ => {}
@@ -721,10 +753,10 @@ fn watch(conf: &Path, dir: &Path, owner: u32) -> io::Result<()> {
             pending = false;
             busy = true;
             probe_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-            worker=Some(begin_probe(conf,dir,generation,recovering)?);
+            worker=Some(begin_probe(conf,dir,generation,recovering,change_sender.clone(),&start)?);
             active_generation=Some(generation);
         }
-        publish(&key, &protocol, status, generation, &reason,route.as_deref())?;
+        publish(&key, &protocol, status, generation, &reason,route.as_deref(),address_change.as_ref())?;
         if fds[3].revents != 0 {
             clients.retain(|c| {
                 let mut p = PollFd { fd: c.as_raw_fd(), events: POLLIN, revents: 0 };
@@ -774,6 +806,7 @@ pub(super) fn stream_with(mut tcp: UnixStream, conf: PathBuf, dir: PathBuf, proj
         if n == 0 {
             let mut last=snapshot(&conf,&dir);
             last["lanAvailable"]=json!(false);
+            last["addressChange"]=Value::Null;
             if last["status"]!="local" {
                 last["status"]=json!("offline");
                 if last["reason"].as_str().unwrap_or("").is_empty(){last["reason"]=json!("monitor_stopped");}
@@ -938,6 +971,36 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 #[cfg(test)] mod reason_tests {
+    #[test]
+    fn address_change_requires_committed_new_ip_and_verified_target() {
+        let dir=std::env::temp_dir().join(format!("health-move-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let conf=dir.join("settings");
+        for (protocol,scheme) in [("webdav","http"),("smb","smb")] {
+            let old=format!("{scheme}://192.168.1.2/private");
+            let new=format!("{scheme}://192.168.1.3/private");
+            let config=format!("remote_type={protocol}\nremote_address_mode=auto\nremote_{protocol}_identity=id\n{protocol}_url={old}\n");
+            std::fs::write(&conf,config).unwrap();
+            let track=super::super::applist_web::lan_discovery::track_health_address;
+            let mut event=None;
+            for candidate in [None,Some(old.clone()),Some(new.clone())] {
+                let moved=candidate.as_ref()==Some(&new);
+                let found=candidate.is_some();
+                assert_eq!(track(&conf,protocol,"id",&old,||Ok(candidate),&mut |text,p,a,b|{
+                    event=super::AddressChange::committed(text,p,a,b,"test-event")
+                }).unwrap(),found);
+                assert_eq!(event.is_some(),moved);
+            }
+            let (key,_,_)=super::connection(&conf).unwrap();
+            let event=event.unwrap();
+            for status in ["checking","offline"] {assert!(event.visible(&key,status).is_none());}
+            assert!(event.visible("other","ready").is_none());
+            assert_eq!(event.visible(&key,"ready").unwrap(),&serde_json::json!({
+                "id":"test-event","protocol":protocol,"oldIp":"192.168.1.2","newIp":"192.168.1.3"
+            }));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test] fn state_publish_rejects_symlink_and_preserves_target(){
         use std::{fs,os::unix::fs::symlink};
         let dir=std::env::temp_dir().join(format!("sb-review-state-{}",std::process::id()));

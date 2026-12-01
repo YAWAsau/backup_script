@@ -1,7 +1,12 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package io.github.yawasau.speedbackup.webview
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +66,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.GridView
@@ -80,6 +87,7 @@ internal fun validateNativeMenu(menu:JSONObject?) {
     if(menu==null)return
     fun text(o:JSONObject,k:String)=require(o.getString(k).length<=8192)
     for(k in listOf("title","eyebrow","subtitle","status","cancel"))text(menu,k)
+    menu.optJSONObject("addressChangeNotice")?.let{n->text(n,"id");text(n,"protocol");text(n,"oldIp");text(n,"newIp")}
     menu.optJSONObject("connection")?.takeIf{it.length()>0}?.let{c->
         text(c,"label");require(c.getString("id").matches(Regex("control-[0-9]{1,12}")))
         require(c.getString("state") in setOf("local","ready","checking","offline","discovering","setup"))
@@ -1072,6 +1080,93 @@ internal fun validateNativeMenu(menu:JSONObject?) {
         if(tabs.size==4&&throughContent&&!hasWallpaper){
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navigationInset+28.dp)
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent,background.copy(alpha=.94f),background))))
+        }
+        val addressNotice = menu.optJSONObject("addressChangeNotice")
+        val noticeId = addressNotice?.optString("id").orEmpty()
+        val noticeProtocol = addressNotice?.optString("protocol").orEmpty()
+        val noticeOldIp = addressNotice?.optString("oldIp").orEmpty()
+        val noticeNewIp = addressNotice?.optString("newIp").orEmpty()
+        val showAddressNotice = noticeId.isNotEmpty() && noticeProtocol.isNotEmpty() && noticeOldIp.isNotEmpty() && noticeNewIp.isNotEmpty() && !themePage
+        val currentAddressNoticeEpoch by rememberUpdatedState(epoch)
+        LaunchedEffect(noticeId, showAddressNotice) {
+            if (showAddressNotice) {
+                kotlinx.coroutines.delay(6000)
+                dispatch.invoke("address-change:dismiss:$noticeId", currentAddressNoticeEpoch)
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showAddressNotice,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = with(density) { navigationHeight.toDp() }.coerceAtLeast(88.dp) + 8.dp
+                )
+        ) {
+            val bannerBg = if (material) androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
+                else Color(data.optLong("cardColor", 0xff1e232dL).toInt())
+            val bannerDark = bannerBg.luminance() < 0.5f
+            val okColor = if (bannerDark) Color(0xFF34D399) else Color(0xFF059669)
+            val okBg = okColor.copy(alpha = if (bannerDark) 0.16f else 0.12f)
+            val bannerBorder = okColor.copy(alpha = if (bannerDark) 0.36f else 0.30f)
+            val bannerShape = RoundedCornerShape(16.dp)
+            val noticeText = String.format(
+                java.util.Locale.ROOT,
+                NativeLanguage.text(feedbackContext, "已找回原 %1\$s 裝置，IP 已從 %2\$s 更新為 %3\$s"),
+                noticeProtocol, noticeOldIp, noticeNewIp
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(bannerShape)
+                    .background(bannerBg)
+                    .border(1.dp, bannerBorder, bannerShape)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(okBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = okColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                BasicText(
+                    text = noticeText,
+                    modifier = Modifier.weight(1f),
+                    style = nativeTextStyle(color = controlInk, fontSize = 13.sp, scale = scale),
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) {
+                            dispatch.invoke("address-change:dismiss:$noticeId", epoch)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = NativeLanguage.text(feedbackContext, "關閉"),
+                        tint = controlInk.copy(alpha = 0.62f),
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
         }
         if(tabs.size==4) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged{navigationHeight=it.height}.padding(start=28.dp,end=28.dp,bottom=navigationBottom,top=navigationTopSpace), contentAlignment=Alignment.BottomCenter) {
             // The floating bar can cross an opaque list card or exposed wallpaper.

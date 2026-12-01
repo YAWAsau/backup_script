@@ -112,11 +112,11 @@ pub fn webdav_reason(code:i64,user:&str,pass:&str)->&'static str {
 }
 fn settings(conf:&Path)->io::Result<std::collections::BTreeMap<String,String>> {Ok(super::web_settings::parse_runtime(&super::runtime_conf::read(conf)?)?.into_iter().map(|f|(f.key,f.value)).collect())}
 pub fn probe(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_with_dialect(conf,cancel).map(|_|())}
-pub(crate) fn probe_with_dialect(conf:&Path,cancel:Option<&CancelEvent>)->Result<String,String>{probe_for_health(conf,cancel,false)}
-pub(crate) fn probe_for_health(conf:&Path,cancel:Option<&CancelEvent>,recovering:bool)->Result<String,String>{probe_impl(conf,cancel,true,recovering)}
-pub(crate) fn probe_saved(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_impl(conf,cancel,false,false).map(|_|())}
-fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool,recovering:bool)->Result<String,String>{
-    let run=||->io::Result<Result<String,String>>{
+pub(crate) fn probe_with_dialect(conf:&Path,cancel:Option<&CancelEvent>)->Result<String,String>{probe_for_health(conf,cancel,false,&mut |_,_,_,_| {})}
+pub(crate) fn probe_for_health(conf:&Path,cancel:Option<&CancelEvent>,recovering:bool, committed:&mut dyn FnMut(&str,&str,&str,&str))->Result<String,String>{probe_impl(conf,cancel,true,recovering,committed)}
+pub(crate) fn probe_saved(conf:&Path,cancel:Option<&CancelEvent>)->Result<(),String>{probe_impl(conf,cancel,false,false,&mut |_,_,_,_| {}).map(|_|())}
+fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool,recovering:bool,committed:&mut dyn FnMut(&str,&str,&str,&str))->Result<String,String>{
+    let mut run=||->io::Result<Result<String,String>>{
         let begin=Instant::now();
         let mut map=match settings(conf){Ok(v)=>v,Err(_)=>return Ok(Err("invalid_config".into()))};
         let protocol=map.get("remote_type").cloned().unwrap_or_default();
@@ -133,8 +133,15 @@ fn probe_impl(conf:&Path,cancel:Option<&CancelEvent>,track:bool,recovering:bool)
             }}
             // Run identity tracking in an owned helper so cancellation also bounds discovery.
             let scratch=Scratch::new()?;let mut cmd=Command::new(std::env::current_exe()?);
-            cmd.args(["speedscan","remote-resolve",&identity,&url]).arg(conf).arg(&protocol).arg("--search");
-            if !execute_for(cmd,&scratch,None,cancel,Duration::from_secs(18))?.0{return Ok(Err("discovery_failed".into()));}
+            cmd.args(["speedscan","remote-resolve",&identity,&url]);
+            let found=super::applist_web::lan_discovery::track_health_address(conf,&protocol,&identity,&url,|| {
+                let (ok,text)=execute_for(cmd,&scratch,None,cancel,Duration::from_secs(18))?;
+                if !ok {return Ok(None);}
+                let next=text.lines().last().unwrap_or("").trim();
+                super::remote_control::endpoint(&protocol,next)?;
+                Ok(Some(next.to_owned()))
+            },committed)?;
+            if !found{return Ok(Err("discovery_failed".into()));}
             map=settings(conf)?;url=map.get(&format!("{protocol}_url")).cloned().unwrap_or_default();
         }
         let(host,port)=match super::remote_control::endpoint(&protocol,&url){Ok(v)=>v,Err(_)=>return Ok(Err("invalid_address".into()))};

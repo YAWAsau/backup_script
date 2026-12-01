@@ -492,6 +492,7 @@ fn display_health(value:&mut serde_json::Value,leaf:&str,restore:Option<&Path>){
         value["status"]=serde_json::json!("local");
         value["reason"]=serde_json::json!("");
         value["autoDiscovery"]=serde_json::json!(false);
+        value["addressChange"]=serde_json::Value::Null;
     }
 }
 #[derive(Debug, PartialEq, Eq)]

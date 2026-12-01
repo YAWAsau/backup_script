@@ -352,6 +352,21 @@ fn tracked_url(original:&str,candidate:&str)->io::Result<String>{
     if same_authority(scheme,old,at){return Ok(original.into());}
     Ok(format!("{scheme}://{at}/{path}"))
 }
+// Keep the configuration revision pinned across the cancellable search. Commit in
+// the health worker so its own inotify invalidation cannot kill the receipt.
+pub(crate) fn track_health_address(
+    conf: &std::path::Path, protocol: &str, identity: &str, original: &str,
+    search: impl FnOnce() -> io::Result<Option<String>>,
+    committed: &mut dyn FnMut(&str, &str, &str, &str),
+) -> io::Result<bool> {
+    let state = super::Session::new(conf, false)?;
+    let Some(next) = search()? else { return Ok(false); };
+    let output = super::super::web_settings::tracked_address(&state.original, protocol, identity, original, &next)?;
+    state.save_text(&output)?;
+    if original != next { committed(&output, protocol, original, &next); }
+    Ok(true)
+}
+
 pub fn resolve_command(args:&[String])->i32{
     if !(matches!(args.len(),2|4)||(args.len()==5&&args[4]=="--search")) {eprintln!("remote-resolve requires identity, URL and optional conf/protocol");return 2;}
     let operation=||->io::Result<String>{

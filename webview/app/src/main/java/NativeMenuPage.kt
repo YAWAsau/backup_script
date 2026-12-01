@@ -3,6 +3,32 @@ package io.github.yawasau.speedbackup.webview
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Deduplicates committed remote LAN IP changes across page switches, resume and stream reconnects. */
+internal object RemoteAddressChangeTracker {
+    private const val MAX_SEEN = 64
+    private val seen = LinkedHashSet<String>()
+
+    @Synchronized fun consume(health: JSONObject?): JSONObject? {
+        if (health == null || health.optString("status") != "ready") return null
+        val change = health.optJSONObject("addressChange") ?: return null
+        val id = change.optString("id").trim().takeIf { it.isNotEmpty() } ?: return null
+        val protocol = when (change.optString("protocol").trim().lowercase(java.util.Locale.ROOT)) {
+            "webdav" -> "WebDAV"
+            "smb" -> "SMB"
+            else -> return null
+        }
+        val oldIp = change.optString("oldIp").trim().takeIf { it.isNotEmpty() } ?: return null
+        val newIp = change.optString("newIp").trim().takeIf { it.isNotEmpty() } ?: return null
+        if (oldIp == newIp) return null
+        if (!seen.add(id)) return null
+        while (seen.size > MAX_SEEN) {
+            val iter = seen.iterator()
+            if (iter.hasNext()) { iter.next(); iter.remove() }
+        }
+        return obj("id" to id, "protocol" to protocol, "oldIp" to oldIp, "newIp" to newIp)
+    }
+}
+
 /**
  * End-exclusive record ranges. Records remain intact and in original order.
  * String.length is UTF-16 length, matching the native document validator.
@@ -247,6 +273,10 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
     private var healthTransport:NativeApi?=null
     private var healthEpoch=0L
     private var healthConfirmedForOffer=false
+    @Volatile private var addressChangeNotice:JSONObject?=null
+    private fun trackAddressChange(update:JSONObject){
+        RemoteAddressChangeTracker.consume(update)?.let { addressChangeNotice=it }
+    }
     private val connectionPrompt=NativeConnectionPrompt(session,
         eligible={visible&&locationChoice==null&&panel==1&&legal.isEmpty()&&!wallpaper&&!session.finished&&menu.optBoolean("healthEnabled")&&!localMode()&&health.optString("protocol") in setOf("smb","webdav")&&health.optBoolean("lanAvailable")&&health.optString("status")=="offline"},
         automatic={health.optBoolean("autoDiscovery")&&healthConfirmedForOffer&&health.optString("reason") in setOf("account_missing","password_missing","discovery_unconfigured","auth_failed","share_required")})
@@ -392,6 +422,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
         Thread({try{api.observeRemoteHealth{line->val update=JSONObject(line);session.execute{if(epoch==healthEpoch&&visible&&!session.finished){
             val prevKey="${health.optString("protocol")}:${health.optString("status")}"
             health=update
+            trackAddressChange(health)
             val nextKey="${health.optString("protocol")}:${health.optString("status")}"
             val nextTarget=backupStatsState.resolveTargetKey(health,localMode())
             val targetChanged=backupStatsState.syncTarget(nextTarget)
@@ -646,6 +677,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
     override fun load(){
         menu=JSONObject(session.api.get("menu"))
         health=menu.optJSONObject("health")?:JSONObject()
+        trackAddressChange(health)
         require(menu.getJSONArray("info").length()<=256)
         choices=menu.getJSONArray("choices").modelObjects()
         for(choice in choices){
@@ -1074,6 +1106,8 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
             if(group.isEmpty() && localRestoreParent())model.getJSONObject("menu").put("actionGroup",obj("label" to "恢復"))
             if(theme){
                 model.getJSONObject("menu").put("title","主題").put("subtitle","").put("connection",JSONObject())
+            } else {
+                addressChangeNotice?.let { model.getJSONObject("menu").put("addressChangeNotice",it) }
             }
             model.put("navigationRoot",group.isEmpty()&&!theme&&!localRestoreParent()).put("backPanel",backPanel()?:-1)
             model.put("tabs",!theme).put("selected",panel).put("buttons",arr((if(theme)emptyList() else listOf("nav-home" to "首頁","nav-actions" to "功能","nav-style" to "設定","cancel" to "離開")).map{obj("id" to it.first,"label" to it.second,"disabled" to session.finished)}))
@@ -1122,6 +1156,11 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
         model.put("screen",controls.screen("menu:$legal",when(legal){"about"->"關於";"daemons"->"Daemon 狀態";"thanks"->"鳴謝";else->"開源許可"},if(legal=="about")listOf(controls.node("about:brand","brand","SpeedBackup").put("literalLabel",true).put("detail",menu.optJSONArray("info")?.modelObjects()?.firstOrNull{it.optString("id")=="script-version"||session.catalog.homeIconKey(it.optString("key"))=="script-version"}?.optString("value").orEmpty()))+actionRows(nodes,"about") else nodes,listOf(controls.button("legal:return","返回"){back()}),session.status))
     }
     override fun action(value:String){
+        if(value.startsWith("address-change:dismiss:")){
+            val id=value.substringAfter("address-change:dismiss:")
+            if(addressChangeNotice?.optString("id")==id){addressChangeNotice=null;session.emit()}
+            return
+        }
         if(value.startsWith("picker:")){destinationPicker?.action(JSONObject(value.substringAfter(':')));return}
         if(value.startsWith("license:")){
             val id=value.substringAfter(':')
@@ -1130,8 +1169,13 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
         }
         if(value.startsWith("menu:")){
             val event=JSONObject(value.substringAfter(':'))
-            if(event.optString("kind")=="page"&&event.optLong("revision")>=revision){panel=event.getInt("index").coerceIn(0,2);revision=event.optLong("revision");connectionPrompt.start();if(panel==1)loadBackupStats();session.emit()}
-        }else when(value){"nav-home"->{panel=0;session.emit()};"nav-actions"->{panel=1;connectionPrompt.start();loadBackupStats();session.emit()};"nav-style"->{panel=2;session.emit()};"cancel"->{if(menu.getJSONArray("info").length()>0)session.confirm("確定要離開 SpeedBackup？"){cancel()}else cancel()};"close"->cancel();"back"->back()}
+            if(event.optString("kind")=="page"&&event.optLong("revision")>=revision){
+                val prevPanel=panel
+                panel=event.getInt("index").coerceIn(0,2);revision=event.optLong("revision")
+                if(prevPanel!=panel)addressChangeNotice=null
+                connectionPrompt.start();if(panel==1)loadBackupStats();session.emit()
+            }
+        }else when(value){"nav-home"->{if(panel!=0)addressChangeNotice=null;panel=0;session.emit()};"nav-actions"->{if(panel!=1)addressChangeNotice=null;panel=1;connectionPrompt.start();loadBackupStats();session.emit()};"nav-style"->{if(panel!=2)addressChangeNotice=null;panel=2;session.emit()};"cancel"->{if(menu.getJSONArray("info").length()>0)session.confirm("確定要離開 SpeedBackup？"){cancel()}else cancel()};"close"->cancel();"back"->back()}
     }
     private fun localRestoreParent() = menu.optBoolean("healthLocal") && choices.any(::nativeMenuBackChoice)
 
@@ -1179,7 +1223,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
             startHealth();connectionPrompt.start()
             if(!wasVisible&&menu.optBoolean("powerCountdown")&&!session.finished&&!submissionBlocked)
                 remaining=JSONObject(session.api.post("countdown","")).getLong("remainingMs")
-        }else{connectionPrompt.pause();stopHealth()}
+        }else{if(wasVisible)addressChangeNotice=null;connectionPrompt.pause();stopHealth()}
         remember()
         // Backgrounding only suspends UI refresh; the root deadline continues.
     }
