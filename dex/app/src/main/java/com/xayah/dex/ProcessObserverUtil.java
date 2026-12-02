@@ -1713,10 +1713,6 @@ final class ProcessObserverUtil {
         }
     }
 
-    private static void dispatchProcessEvent(String callback, int pid, int uid, String extraKey, String extraValue) {
-        dispatchProcessEvent(callback, pid, uid, extraKey, extraValue, -1);
-    }
-
     private static void dispatchProcessEvent(String callback, int pid, int uid, String extraKey, String extraValue, int rawCode) {
         GLOBAL_PROCESS_EVENTS.incrementAndGet();
         WatchSession[] sessions = sessionsSnapshot();
@@ -1823,7 +1819,6 @@ final class ProcessObserverUtil {
         final CountDownLatch done = new CountDownLatch(1);
         volatile int targetUid = -1;
         volatile Object observer;
-        volatile Object taskStackListener;
         volatile PrintWriter log;
         volatile long lastFinalOkMs = 0L;
         volatile long lastPrimaryCgroupRefreshMs = 0L;

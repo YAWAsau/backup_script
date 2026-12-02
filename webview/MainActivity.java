@@ -16,7 +16,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
     private IBinder.DeathRecipient death;
     private volatile boolean closing;
     private boolean linked,sessionReady,modelReady,activityResumed,presentationFailed;
-    private String origin,navigationId,navigationTarget;
+    private String navigationId;
     private android.widget.FrameLayout frame;
     private android.widget.TextView transition;
     private NativeChrome nativeChrome;
@@ -92,11 +92,11 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         documentAddress=address;
         if(controller!=null)controller.close();
         pendingModel.set(null);lastModel=null;
-        if(!nativeChrome.hasContent()){transition.setText(NativeLanguage.text(this,"正在開啟…"));transition.setVisibility(View.VISIBLE);}
+        if(!nativeChrome.hasContent()){transition.setText(NativeLanguage.openingText());transition.setVisibility(View.VISIBLE);}
         final NativeSession next=new NativeSession(this,address,new NativeSession.Listener(){
             public void model(JSONObject value){main.post(()->{if(!closing&&generation==documentGeneration){lastModel=value;prepareModel(value,generation);}});}
             public void link(String url){main.post(()->{if(!closing&&generation==documentGeneration)try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){showError("無法開啟連結");}});}
-            public void terminal(String message){main.post(()->{if(!closing&&generation==documentGeneration){showError(message);if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;navigationTarget=null;}}});}
+            public void terminal(String message){main.post(()->{if(!closing&&generation==documentGeneration){showError(message);if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;}}});}
             public void diagnostic(String event){main.post(()->{if(!closing&&generation==documentGeneration)notifyDiagnostic(event);});}
             public void background(){main.post(()->{if(!closing && generation==documentGeneration)moveTaskToBack(true);});}
             public void openMainMenu(){main.post(()->{
@@ -130,8 +130,8 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
                 NativeChrome.Prepared prepared=NativeChrome.prepare(value,width,metrics.density,14f*(float)value.optDouble("scale",1)*metrics.scaledDensity,logCache);
                 final NativeChrome.Prepared parent=history.parent(address,prepared);
                 final long preparedAt=android.os.SystemClock.uptimeMillis();
-                main.post(()->{if(!closing&&generation==documentGeneration&&ticket>appliedModelTicket&&layoutKey.equals(modelLayoutKey)){appliedModelTicket=ticket;nativeChrome.applyPrepared(prepared,parent);long now=android.os.SystemClock.uptimeMillis();if(now-requestedAt>250&&now-lastSlowModelDiagnostic>10000&&controller!=null){lastSlowModelDiagnostic=now;controller.diagnostic("native-model-slow:queue:"+(prepareAt-requestedAt)+":prepare:"+(preparedAt-prepareAt)+":apply:"+(now-preparedAt));}applyBars(prepared.getData().optBoolean("fontAdaptive") ? (((int)prepared.getData().optLong("foreground",0xffffffffL)&0xffffff)==0?Color.WHITE:Color.BLACK) : (int)prepared.getData().optLong("background",0xff000000L));presentationFailed=false;transition.setVisibility(View.GONE);notifySession(7);renderedDesktopWindow(generation);if(navigationId!=null){notifyNavigation(navigationId,1);navigationId=null;navigationTarget=null;}}});
-            }catch(Exception e){main.post(()->{if(!closing&&generation==documentGeneration){showError("介面資料驗證失敗："+e.getClass().getSimpleName());if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;navigationTarget=null;}}});}
+                main.post(()->{if(!closing&&generation==documentGeneration&&ticket>appliedModelTicket&&layoutKey.equals(modelLayoutKey)){appliedModelTicket=ticket;nativeChrome.applyPrepared(prepared,parent);long now=android.os.SystemClock.uptimeMillis();if(now-requestedAt>250&&now-lastSlowModelDiagnostic>10000&&controller!=null){lastSlowModelDiagnostic=now;controller.diagnostic("native-model-slow:queue:"+(prepareAt-requestedAt)+":prepare:"+(preparedAt-prepareAt)+":apply:"+(now-preparedAt));}applyBars(prepared.getData().optBoolean("fontAdaptive") ? (((int)prepared.getData().optLong("foreground",0xffffffffL)&0xffffff)==0?Color.WHITE:Color.BLACK) : (int)prepared.getData().optLong("background",0xff000000L));presentationFailed=false;transition.setVisibility(View.GONE);notifySession(7);renderedDesktopWindow(generation);if(navigationId!=null){notifyNavigation(navigationId,1);navigationId=null;}}});
+            }catch(Exception e){main.post(()->{if(!closing&&generation==documentGeneration){showError("介面資料驗證失敗："+e.getClass().getSimpleName());if(navigationId!=null){notifyNavigation(navigationId,3);navigationId=null;}}});}
         });
         drainModels();
     }
@@ -192,7 +192,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
 
         backHistory=new NativeBackHistory(this);
         if(nativeChrome!=null)nativeChrome.resetNavigationHistory();
-        if(navigationId!=null){notifyNavigation(navigationId,2);navigationId=null;navigationTarget=null;}
+        if(navigationId!=null){notifyNavigation(navigationId,2);navigationId=null;}
         IBinder.DeathRecipient nextDeath=()->main.post(()->{if(session==next)close("session-binder-died");});
         next.linkToDeath(nextDeath,0);
         // Tell the old controller it was replaced before releasing its death link.
@@ -215,7 +215,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
 
         }
         desktopOrigin=WorkGuardService.valid(consoleUrl)&&intent.getBooleanExtra("desktopOrigin",false);
-        session=next;death=nextDeath;linked=true;sessionReady=false;modelReady=false;navigationTarget=null;navigationId=null;origin="unix://"+uri.getHost();
+        session=next;death=nextDeath;linked=true;sessionReady=false;modelReady=false;navigationId=null;
         endpoint=new Binder(){
             @Override protected boolean onTransact(int code,Parcel data,Parcel reply,int flags)throws RemoteException {
                 if(Binder.getCallingUid()!=0)return false;
@@ -238,7 +238,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
                         if(session!=next)return;
                         if(closing||isFinishing()||isDestroyed()){notifyNavigation(id,2);return;}
                         if(navigationId!=null){notifyNavigation(id,3);return;}
-                        navigationId=id;navigationTarget=target;origin="unix://"+targetUri.getHost();
+                        navigationId=id;
                         showTransition(()->loadDocument(target));
                     });return true;
                 }
@@ -342,7 +342,7 @@ public final class MainActivity extends androidx.activity.ComponentActivity {
         frame=new android.widget.FrameLayout(this);
         nativeChrome=new NativeChrome(this,(id,epoch)->{if("native:refresh".equals(id)){if(controller!=null)controller.refresh();return;}if(controller!=null)controller.dispatch(id,epoch);});
         frame.addView(nativeChrome.getView(),new android.widget.FrameLayout.LayoutParams(-1,-1));
-        transition=new android.widget.TextView(this);transition.setText(NativeLanguage.text(this,"正在開啟…"));transition.setGravity(Gravity.CENTER);transition.setTextSize(18);transition.setPadding(24,24,24,24);transition.setClickable(true);
+        transition=new android.widget.TextView(this);transition.setText(NativeLanguage.openingText());transition.setGravity(Gravity.CENTER);transition.setTextSize(18);transition.setPadding(24,24,24,24);transition.setClickable(true);
         boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         transition.setTextColor(dark?Color.WHITE:Color.BLACK);transition.setBackgroundColor(dark?Color.BLACK:Color.rgb(247,247,247));
         frame.addView(transition,new android.widget.FrameLayout.LayoutParams(-1,-1));setContentView(frame);applyBars(dark?Color.BLACK:Color.WHITE);

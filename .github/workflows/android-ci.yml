@@ -50,6 +50,8 @@ jobs:
         run: python ci/test_timeline_paths.py
       - name: Check release signing continuity
         run: python ci/test_release_signing.py
+      - name: Check shell menu mode dispatch
+        run: python tests/web_menu_mode_test.py
 
   android-build:
     name: Android arm64 Dex and Rust
@@ -84,7 +86,7 @@ jobs:
           New-Item -ItemType Directory -Path ci-output -Force | Out-Null
           & pwsh -NoProfile -File ./ci/build_android.ps1 *>&1 | Tee-Object -FilePath ci-output/build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload matching runtime and source snapshot
+      - name: Upload verified Android APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: speedbackup-android-${{ github.sha }}

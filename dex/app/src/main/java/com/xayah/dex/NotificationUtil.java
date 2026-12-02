@@ -59,13 +59,9 @@ public class NotificationUtil extends BaseUtil {
     public static final String CHANNEL_ERROR_ID = "speedbackup_error";
     public static final String CHANNEL_DEBUG_ID = "speedbackup_debug";
 
-    private static final int DEFAULT_PROGRESS_ID = 2020;
     private static final int DEFAULT_RESULT_ID = 2020;
-    private static final int DEFAULT_ERROR_ID = 2021;
-    private static final int DEFAULT_DEBUG_ID = 2023;
     private static final int MAX_INBOX_LINES = 6;
     private static final int SPEEDBACKUP_NOTIFICATION_COLOR = 0xFF2F6FED;
-    private static final int SPEEDBACKUP_SMALL_ICON_SIZE_PX = 96;
 
     private static INotificationManager sService;
     private static volatile Icon sSpeedBackupSmallIcon;

@@ -139,7 +139,6 @@ public final class AppStateEngine {
             new SpecialAccessDescriptor("ACCESS_NOTIFICATION_POLICY", "android:access_notification_policy", "android.permission.ACCESS_NOTIFICATION_POLICY", false)
     ));
 
-    private static final Map<String, SpecialAccessDescriptor> SPECIAL_ACCESS_BY_KEY = buildSpecialAccessMap();
     private static final Map<String, Integer> OP_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, int[]> PERMISSION_PROTECTION_CACHE = new ConcurrentHashMap<>();
     private static final Object RUNTIME_LOCK = new Object();
@@ -1094,7 +1093,6 @@ public final class AppStateEngine {
         StringBuilder out = new StringBuilder();
         int ok = 0;
         int partial = 0;
-        int vendorPartial = 0;
         int failed = 0;
         try {
             RuntimeServices runtime = runtimeServices();
@@ -4867,12 +4865,6 @@ public final class AppStateEngine {
         }
         if (value.isEmpty() || ".".equals(value) || "..".equals(value)) value = "app";
         return value;
-    }
-
-    private static Map<String, SpecialAccessDescriptor> buildSpecialAccessMap() {
-        Map<String, SpecialAccessDescriptor> out = new LinkedHashMap<>();
-        for (SpecialAccessDescriptor descriptor : SPECIAL_ACCESS) out.put(descriptor.key, descriptor);
-        return Collections.unmodifiableMap(out);
     }
 
     private static void addCapability(JsonArray array, String name, boolean enabled, boolean critical, String protocol) {

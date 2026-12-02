@@ -14,12 +14,9 @@ import zipfile
 from pathlib import Path
 from check_copy_routes import check as check_copy_routes
 from check_dex_apk import verify_dex_signer
+from runtime_hashes import MANIFEST, REQUIRED_TOOLS, parse_manifest, verify_apk, verify_files
 
 ROOT = Path(__file__).resolve().parent.parent
-REQUIRED_TOOLS = {
-    'busybox', 'classes.dex', 'cmd', 'dex_check.sh', 'find',
-    'keycheck', 'smbclient', 'speednative', 'tar', 'zstd',
-}
 TEXT_SUFFIXES = {'.sh', '.rs', '.java', '.kt', '.kts', '.ps1', '.toml', '.yml', '.yaml'}
 # Imported source/test fixtures retain upstream encodings and shell dialects.
 UPSTREAM_PREFIXES = ('rust/vendor/', 'tar/upstream/', 'zstd/upstream/', 'smb/baseline-overlay/')
@@ -38,30 +35,12 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT)
 
 
-def runtime_table(script):
-    blocks = list(re.finditer(r"(?m)^\s*done <<'SB_TOOL_SHA_TABLE'\n(.*?)^SB_TOOL_SHA_TABLE$", script, re.S))
-    require(len(blocks) == 1, 'Expected exactly one runtime SHA table')
-    entries = {}
-    for line in blocks[0].group(1).splitlines():
-        match = re.fullmatch(r'([A-Za-z0-9_.-]+) ([0-9a-f]{64})', line)
-        require(match is not None, f'Malformed runtime SHA row: {line!r}')
-        name, digest = match.groups()
-        require(name not in entries, f'Duplicate runtime SHA row: {name}')
-        entries[name] = digest
-    require(REQUIRED_TOOLS <= entries.keys(), 'Missing required runtime SHA rows')
-    return entries
-
-
 def verify_runtime(directory):
     require(not (directory / 'jq').exists(), 'Retired runtime tool must be removed: tools/jq')
     script = (directory / 'tools.sh').read_bytes().decode('utf-8')
     require('\r' not in script, 'tools.sh must use LF')
-    entries = runtime_table(script)
-    for name, expected in entries.items():
-        path = directory / name
-        require(path.is_file() and not path.is_symlink(), f'Missing regular runtime file: {name}')
-        actual = sha256(path.read_bytes())
-        require(actual == expected, f'{name}: runtime SHA mismatch; expected {expected}, got {actual}')
+    entries = parse_manifest(MANIFEST.read_bytes())
+    verify_files(directory, entries)
     host = json.loads((ROOT / 'webview/embedded/metadata.json').read_text(encoding='utf-8'))
     verify_dex_signer(directory / 'classes.dex', host['certificate_sha256'])
     import runpy
@@ -252,6 +231,7 @@ def check(shells=False):
     require(re.search(r'(?m)^distributionSha256Sum=[0-9a-f]{64}$', wrapper_props),
             'Gradle distribution SHA256 must be pinned')
     verify_runtime(ROOT / 'tools')
+    subprocess.run([sys.executable, str(ROOT / 'ci/test_runtime_hashes.py')], check=True)
     check_versions()
     if shells:
         for shell in ('bash', 'mksh'):
@@ -290,6 +270,7 @@ def package():
     expected = {'tools/' + n for n in REQUIRED_TOOLS | {'tools.sh', 'soc.json'}}
     expected.update({'start.sh', 'backup_settings.json'})
     with zipfile.ZipFile(apk) as archive:
+        verify_apk(archive, parse_manifest(MANIFEST.read_bytes()))
         require(archive.testzip() is None, 'APK CRC failure')
         native_entries = [n for n in archive.namelist() if n.startswith('lib/') and not n.endswith('/')]
         require({n.split('/')[1] for n in native_entries} == {'arm64-v8a'},

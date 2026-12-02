@@ -221,14 +221,14 @@ fn query(a:&[String],state:&mut QueryState)->io::Result<(i32,String)>{
 }
 pub fn run(args:&[String])->i32{
     let result=(||->io::Result<()>{
-        if args.len()!=4{return Err(io::Error::other("query arguments"));}
+        // Older callers supply a fourth argument and fall back if the worker declines.
+        if args.len()!=3{return Err(io::Error::other("query arguments"));}
         // FD3 is a duplicate of the caller's stderr, sharing its open-file
         // description. Formatting diagnostics must preserve offset and flags.
         let stderr_fd=unsafe{dup(3)};
         if stderr_fd<0{return Err(io::Error::last_os_error());}
         let stderr=Some(unsafe{File::from_raw_fd(stderr_fd)});
         let awk_identity=identity(&args[2])?;
-        if super::sha256_file_hex(std::path::Path::new(&args[2]))?!=args[3] || identity(&args[2])?!=awk_identity{return Err(io::Error::other("query executable integrity"));}
         let owner=args[0].parse::<u32>().map_err(|_|io::Error::other("query owner"))?;
         if owner<=1{return Err(io::Error::other("query owner"));}
         let fd=unsafe{syscall(434,owner,0u32)} as i32;

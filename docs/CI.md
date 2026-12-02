@@ -16,26 +16,18 @@
 
 ## 檢查內容
 
-1. **Ubuntu 24.04**：UTF-8／LF、必要檔案、JSON／Cargo.lock、Gradle wrapper JAR、Bash 與 mksh 語法、所有已提交工具與 `tools.sh` SHA 表的一致性。
-2. **Windows 2022**：安裝 JDK 21、Android SDK 37.0、Build Tools 37.0.0、NDK r30 `30.0.16248370`、Rust `1.100.0`，從來源依序編譯 APK、Dex 與 Android arm64 `speednative`。
+1. **Ubuntu 24.04**：UTF-8／LF、必要檔案、JSON／Cargo.lock、Gradle wrapper JAR、Bash 與 mksh 語法、比對已提交的工具與建置清單 `ci/runtime-sha256.txt` 的 SHA-256。
+2. **Windows 2022**：安裝 JDK 21、Android SDK 37.0、Build Tools 37.0.0、NDK r30 `30.0.16248370`、Rust `1.100.0`，從來源編譯 Dex 與 Android arm64 `speednative` 後打包 APK。
 3. Dex 沿用建置腳本的單一 Dex／必要 capability 檢查；Rust 沿用 ELF 架構、PIE、16 KiB segment、Android API 28／NDK r30 note 檢查。
-4. 在獨立目錄組裝 CI 執行包，替換新 Dex／Rust，更新包內工具 SHA，重新核對 ZIP 實際位元組。
+4. 檢查 APK 的 CRC、arm64 架構與內嵌檔案清單，逐檔比對 APK 內的後端與本次建置產物，再輸出 APK 的 SHA-256。
 
 `ci/toolchain.json` 集中記錄 Rust／NDK／SDK 版本。Java major 與 Python minor 固定於工作流程；官方 Actions 固定到 commit SHA。
 
-`versions.properties` 集中維護各組件版本；檢查器會核對腳本、Dex、Cargo 與自檢腳本，建置前亦執行 `sync_version.ps1 -Check`。更新來源時，應一起提交根目錄的 `build.ps1`、`VERSION`、`versions.properties`、`read_versions.ps1`、`sync_version.ps1`、`sync_artifacts.ps1`，以及完整 `dex/`、`rust/` 來源與相符的 `tools/` 產物。Rust 的 `src/` 與 `build.rs` 都是必要來源。同步腳本同時支援 GitHub 的 `tools/` 與 FULL_SOURCE 根目錄佈局；根目錄 `build.ps1` 建置成功後會自動同步產物並核對雜湊，無需再手動複製至 `tools/`。CI 在獨立打包目錄組裝執行包。
+`versions.properties` 集中維護各組件版本；檢查器會核對腳本、Dex、Cargo 與自檢腳本，建置前亦執行 `sync_version.ps1 -Check`。更新來源時，應一起提交根目錄的 `build.ps1`、`VERSION`、`versions.properties`、`read_versions.ps1`、`sync_version.ps1`、`sync_artifacts.ps1`，以及完整 `dex/`、`rust/` 來源與相符的 `tools/` 產物。Rust 的 `src/` 與 `build.rs` 都是必要來源。同步腳本同時支援 GitHub 的 `tools/` 與 FULL_SOURCE 根目錄佈局；根目錄 `build.ps1` 建置成功後會自動同步產物並核對雜湊，無需再手動複製至 `tools/`。
 
 ## 下載產物
 
-成功後，在該次 Actions 的 **Artifacts** 下載 `speedbackup-android-<commit>`，保留14天，包含：
-
-- `SpeedBackup_<commit>_CI_RUNTIME.zip`：`start.sh`、完整 `tools/`、說明與授權；Dex／Rust 是本次新編譯，其他工具沿用該 commit 已提交且 SHA 驗證成功的版本。
-- `SpeedBackup_<commit>_SOURCE_SNAPSHOT.zip`：由 `git archive` 生成的同一 commit 原始快照。
-- `SHA256SUMS.txt`、`BUILD_INFO.json`：外層校驗碼、來源 commit、工具鏈與包內工具雜湊。
-
-另有獨立的 `android-build-log-<commit>`，失敗時也盡量保存建置日誌。
-
-這是 CI 產物，尚未設定自動發布 GitHub Release。`SOURCE_SNAPSHOT` 如實保存倉庫內容；tar／zstd 的來源與建置腳本位於對應目錄，smbclient 等預編譯工具仍未全部具備建置來源，因此不將它標為涵蓋所有工具的 `FULL_SOURCE`。原有完整源碼交付包仍獨立提供。
+在該次 Actions 的 **Artifacts** 下載 `speedbackup-android-<commit>`，內含本次建置的 `SpeedBackup-v<版本號>.apk`，保留 14 天。獨立的 `android-build-log-<commit>` 保存建置日誌和打包成功時輸出的 APK 雜湊。
 
 ## 驗證範圍
 

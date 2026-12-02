@@ -762,9 +762,12 @@ impl AsyncSizeScanner {
         }
         Some(Self{done,cancel,revision,entries})
     }
-    pub(super) fn snapshot_json(&self)->String {
+    pub(super) fn snapshot_json(&self, known_revision: Option<u64>)->String {
         let done=self.done.load(std::sync::atomic::Ordering::Acquire);
         let rev=self.revision.load(std::sync::atomic::Ordering::Acquire);
+        if known_revision == Some(rev) {
+            return format!("{{\"done\":{done},\"revision\":{rev}}}");
+        }
         let mut out=format!("{{\"done\":{done},\"revision\":{rev},\"sizes\":{{");
         if let Ok(g)=self.entries.lock(){
             for (i,(pkg,(apk,data))) in g.iter().enumerate(){
@@ -834,6 +837,26 @@ pub(super) fn list_data(session:Option<&Session>,kind:Option<&str>)->io::Result<
 }
 
 #[cfg(test)] mod tests {
+    #[test]
+    fn sizes_conditional_snapshot() {
+        let scanner=super::AsyncSizeScanner { done:Default::default(), cancel:Default::default(),
+            revision:Default::default(), entries:Default::default() };
+        for i in 0..180 {
+            scanner.entries.lock().unwrap().insert(format!("com.example.app{i}"),(Some(i),Some(i*2)));
+        }
+        scanner.revision.store(180,std::sync::atomic::Ordering::Release);
+        let full=scanner.snapshot_json(None);
+        let brief=scanner.snapshot_json(Some(180));
+        assert_eq!(scanner.snapshot_json(Some(179)),full);
+        let parsed:serde_json::Value=serde_json::from_str(&full).unwrap();
+        assert_eq!(parsed["sizes"].as_object().unwrap().len(),180);
+        assert_eq!(parsed["sizes"]["com.example.app179"]["dataBytes"],358);
+        assert_eq!(brief,r#"{"done":false,"revision":180}"#);
+        scanner.done.store(true,std::sync::atomic::Ordering::Release);
+        assert_eq!(scanner.snapshot_json(Some(180)),r#"{"done":true,"revision":180}"#);
+        println!("sizes response: full={} conditional={} bytes",full.len(),brief.len());
+    }
+
     use super::*;
     #[test]
     fn picker_choices_are_complete_and_scoped_to_the_offered_rows() {

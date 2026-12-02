@@ -10,27 +10,12 @@ $runtimePrefix = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'tools/tool
 $artifacts = [ordered]@{ 'dex_check.sh' = ($runtimePrefix + 'dex_check.sh') }
 if ($Component -in @('All', 'Dex')) { $artifacts['classes.dex'] = 'dex/classes.dex' }
 if ($Component -in @('All', 'Rust')) { $artifacts['speednative'] = 'rust/out/speednative' }
-$scriptPath = Join-Path $PSScriptRoot ($runtimePrefix + 'tools.sh')
-$body = [IO.File]::ReadAllText($scriptPath)
+$mode = if ($Check) { 'check' } else { 'sync' }
+$arguments = @($mode)
+if ($Component -eq 'All') { $arguments += '--all' }
 foreach ($entry in $artifacts.GetEnumerator()) {
-    $path = Join-Path $PSScriptRoot $entry.Value
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Build artifact missing: $path" }
-    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-    $runtimePath = Join-Path $PSScriptRoot ($runtimePrefix + $entry.Key)
-    if ([IO.Path]::GetFullPath($path) -ne [IO.Path]::GetFullPath($runtimePath)) {
-        if (-not $Check) { Copy-Item -LiteralPath $path -Destination $runtimePath -Force }
-        if (-not (Test-Path -LiteralPath $runtimePath -PathType Leaf) -or
-            (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) {
-            throw "Stale runtime artifact: $runtimePath"
-        }
-    }
-    $pattern = '(?m)^' + [regex]::Escape($entry.Key) + ' [0-9a-f]{64}$'
-    if ([regex]::Matches($body, $pattern).Count -ne 1) { throw "Missing or duplicate SHA row: $($entry.Key)" }
-    $wanted = $entry.Key + ' ' + $hash
-    if ($Check -and [regex]::Match($body, $pattern).Value -ne $wanted) { throw "Stale runtime SHA row: $($entry.Key)" }
-    $body = [regex]::Replace($body, $pattern, $wanted)
+    $arguments += @('--artifact', $entry.Key, (Join-Path $PSScriptRoot $entry.Value))
 }
-if (-not $Check) {
-    [IO.File]::WriteAllText($scriptPath, $body, [Text.UTF8Encoding]::new($false))
-}
-Write-Host "Runtime SHA table synchronized: $($artifacts.Keys -join ', ')"
+& python -X utf8 (Join-Path $PSScriptRoot 'ci/runtime_hashes.py') @arguments
+if ($LASTEXITCODE -ne 0) { throw 'Runtime artifact synchronization failed' }
+Write-Host "Runtime SHA manifest: $($artifacts.Keys -join ', ')"

@@ -28,8 +28,8 @@ import javax.net.ssl.SSLSocketFactory
  * Shared low-level HTTP/HTTPS client for SpeedBackup dex utilities.
  *
  * This is intentionally dependency-free and uses only Java/Android platform APIs.
- * WebDavUtil uses it for WebDAV methods/daemon keep-alive; HttpUtil uses it for
- * normal HTTP downloads/update checks with redirect + gzip handling.
+ * WebDavUtil uses it for WebDAV requests and daemon connection reuse. HttpUtil
+ * uses it for HTTP downloads with redirects and compressed responses.
  */
 object HttpCore {
     const val CONNECT_TIMEOUT_MS: Int = 30_000

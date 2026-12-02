@@ -1769,7 +1769,6 @@ final class CgroupFreezeUtil {
     static NativeRun runNativeDaemonCommand(String command, int timeoutMs) throws Exception {
         LocalSocket socket = new LocalSocket();
         ByteArrayOutputStream out = new ByteArrayOutputStream(4096);
-        long start = System.currentTimeMillis();
         try {
             socket.connect(new LocalSocketAddress(DAEMON_SOCKET, LocalSocketAddress.Namespace.FILESYSTEM));
             try { socket.setSoTimeout(Math.max(100, timeoutMs)); } catch (Throwable ignored) {}
@@ -2582,12 +2581,6 @@ final class CgroupFreezeUtil {
             out.append(p.pid).append(':').append(p.uid).append(':').append(p.cmdline);
         }
         return out.toString();
-    }
-
-    private static String firstLine(String raw) {
-        if (raw == null) return "";
-        int idx = raw.indexOf('\n');
-        return idx >= 0 ? raw.substring(0, idx) : raw;
     }
 
     private static String safePackage(String packageName) {

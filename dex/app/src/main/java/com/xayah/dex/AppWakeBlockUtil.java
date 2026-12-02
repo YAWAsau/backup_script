@@ -1025,10 +1025,6 @@ final class AppWakeBlockUtil {
         return new File(stateDir(), owner + "wb" + s.token + "_u" + s.userId + "_" + safeFilePart(s.packageName) + ".properties");
     }
 
-    private static File findStateByWakeToken(int token) {
-        return findStateByWakeToken(token, -1, "");
-    }
-
     private static File findStateByWakeToken(int token, int expectedUserId, String expectedPackageName) {
         File[] files = stateDir().listFiles();
         if (files == null) return null;

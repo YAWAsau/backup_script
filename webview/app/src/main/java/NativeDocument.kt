@@ -424,7 +424,6 @@ internal fun consolePrefetchEdge(direction:Int,before:Long,after:Long,viewport:I
     val brandBackground=if(brandPage) nativeBrandBackground(style) else Modifier
     if(!screen.optBoolean("dialogOnly"))NativeDocumentViewport(underlay&&!LocalNativeMaterial.current,Modifier.fillMaxSize().then(brandBackground).windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))),content={ bottomInset ->
         if(console){
-            val uiStyle=nativeUiStyle()
             val surfaceStyle=style.surfaceStyle()
             val context=androidx.compose.ui.platform.LocalContext.current
             Column(Modifier.fillMaxSize().padding(start=nativeListSideMargin,top=8.dp,end=nativeListSideMargin,bottom=12.dp+bottomInset),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -921,7 +920,6 @@ private val transferPercentage=Regex("^(.*?)([0-9]+(?:\\.[0-9]+)?%)$")
     if(consoleFixed && rows.size>=2) {
         val context=androidx.compose.ui.platform.LocalContext.current
         val dark=surface.text.luminance()>.5f
-        val overallRow=rows[0]
         val phaseRow=rows[1]
         val rawPhase=phaseRow.getString("label").trim()
         val match=transferProgress.matchEntire(rawPhase)
@@ -1038,8 +1036,6 @@ private val transferPercentage=Regex("^(.*?)([0-9]+(?:\\.[0-9]+)?%)$")
         val phaseColor by androidx.compose.animation.animateColorAsState(targetColor,tween(320),label="consolePhaseColor")
         val wash=Brush.linearGradient(listOf(phaseColor.copy(alpha=if(dark).21f else .13f),phaseColor.copy(alpha=if(dark).04f else .02f),Color.Transparent))
         val tileBg=if(LocalNativeMaterial.current)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha=.55f) else surface.text.copy(alpha=if(dark).06f else .045f)
-        val numeric=surface.text(14,true).copy(fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,fontFeatureSettings="tnum")
-        val liveTransfer=match!=null
 
         val itemKind=n.optString("itemKind","app")
         val pkgName=n.optString("packageName")

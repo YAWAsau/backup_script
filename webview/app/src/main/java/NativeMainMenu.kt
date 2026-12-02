@@ -23,7 +23,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +73,10 @@ import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Close2
 
-internal data class NativeUiStyle(val titleSize:Int,val titleWeight:FontWeight,val buttonRadius:Int,val buttonWeight:FontWeight,val dialogRadius:Int)
+internal data class NativeUiStyle(val titleSize:Int,val titleWeight:FontWeight,val buttonRadius:Int)
 internal val nativeListSideMargin=12.dp
 internal fun nativeHeaderInset(material:Boolean)=if(material)16.dp else top.yukonga.miuix.kmp.basic.TopAppBarDefaults.TitlePadding-nativeListSideMargin
-internal fun nativeUiStyle()=NativeUiStyle(32,FontWeight.Normal,24,FontWeight.Medium,28)
+internal fun nativeUiStyle()=NativeUiStyle(32,FontWeight.Normal,24)
 
 private val nativePageRevision=java.util.concurrent.atomic.AtomicLong()
 private fun JSONArray.objects()=(0 until length()).map { getJSONObject(it) }
@@ -579,17 +578,12 @@ internal fun validateNativeMenu(menu:JSONObject?) {
                 if(!themePage && page==0)item("header"){
                     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         val wifiRows=remember(menu){menu.optJSONObject("connection")?.optJSONArray("rows")?.objects().orEmpty()}
-                        val measure=rememberTextMeasurer()
-                        val density=androidx.compose.ui.platform.LocalDensity.current
                         val titleStyle=style(uiStyle.titleSize).copy(fontWeight=uiStyle.titleWeight)
-                        val infoStyle=style(12)
-
-
                         val titleInset=nativeHeaderInset(material)
                         @Composable fun heading(){Column(Modifier.padding(horizontal=titleInset),verticalArrangement=Arrangement.spacedBy(0.dp)){
                             Row(verticalAlignment=Alignment.CenterVertically) {
                                 BasicText(menu.getString("title"),Modifier.weight(1f),style=titleStyle)
-                                ApkReleaseNotice(apkRelease,data.optString("uiStyle"),background,controlInk,tint)
+                                ApkReleaseNotice(apkRelease,data.optString("uiLanguage",NativeLanguage.get()),data.optString("uiStyle"),background)
                             }
                             menu.getString("subtitle").takeIf{it.isNotBlank()}?.let{BasicText(it,style=style(16))}
                             if(menu.getString("status").isNotBlank()){
@@ -602,37 +596,8 @@ internal fun validateNativeMenu(menu:JSONObject?) {
                                 else BasicText(message,style=style())
                             }
                         }}
-                        val cardColor=Color(data.optLong("cardColor",0xff242424L).toInt())
-                        val materialContainer=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color.Unspecified
                         if(page==0)heading()
                         val detail=menu.optJSONObject("connection")?.optString("detail").orEmpty()
-                        val context=androidx.compose.ui.platform.LocalContext.current
-                        val metrics=remember(data.optString("uiLanguage")){
-                            setOf("訊號","頻寬","連線速率").map{NativeLanguage.text(context,it)}.toSet()
-                        }
-                        val (quality,network)=remember(wifiRows,metrics){
-                            wifiRows.partition{it.getString("label").removePrefix("Wi-Fi ") in metrics}
-                        }
-                        @Composable fun wifiCard(rows:List<JSONObject>,note:String,modifier:Modifier){
-                            NativeComponentCard(if(material)"material" else "miuix",cardColor,controlInk,modifier,materialContainer=materialContainer,miuixRadius=top.yukonga.miuix.kmp.basic.CardDefaults.CornerRadius){
-                                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                    for(row in rows)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                                        val rowLabel=row.getString("label")
-                                        val rowCaption=row.getString("caption")
-                                        val captionColor=when{
-                                            rowCaption.contains("Wi-Fi",ignoreCase=true)||rowCaption.contains("WiFi",ignoreCase=true) -> if(material)androidx.compose.material3.MaterialTheme.colorScheme.primary else tint
-                                            rowCaption.contains("非常好")||rowCaption.contains("很好")||rowCaption.contains("良好")||rowCaption.contains("極佳")||rowCaption.contains("极佳") -> Color(0xFF10B981)
-                                            rowCaption.contains("一般")||rowCaption.contains("普通") -> Color(0xFFF59E0B)
-                                            rowCaption.contains("弱")||rowCaption.contains("差") -> Color(0xFFEF4444)
-                                            else -> controlInk
-                                        }
-                                        BasicText(rowLabel,style=infoStyle.copy(color=secondaryInk))
-                                        BasicText(rowCaption,Modifier.weight(1f),style=infoStyle.copy(textAlign=TextAlign.End,color=captionColor,fontWeight=if(captionColor!=controlInk)FontWeight.SemiBold else FontWeight.Normal))
-                                    }
-                                    if(note.isNotEmpty())BasicText(note,style=infoStyle.copy(color=secondaryInk))
-                                }
-                            }
-                        }
                         connectionDetailsCard(wifiRows,detail)
                     }
                 }

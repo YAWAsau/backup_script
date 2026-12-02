@@ -6,7 +6,7 @@ pub mod event_condition;
 use std::collections::HashSet;
 use std::ffi::CString;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read};
 use std::os::raw::{c_char, c_int, c_long, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -38,8 +38,6 @@ pub const APPLET_VERSIONS: [(&str, &str); 8] = [
     ("unixsock", versions::UNIXSOCK),
 ];
 pub const PATH_MAX_SAFE: usize = 4096;
-
-pub type CChar = c_char;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -661,8 +659,6 @@ pub struct ScanResult {
     pub errors: u64,
     pub max_mtime: u64,
     pub blocks512: u64,
-    pub rows: u64,
-    pub truncated: u64,
 }
 
 pub fn stat_kind(meta: &fs::Metadata) -> &'static str {
@@ -782,18 +778,6 @@ pub fn rel_path(root: &Path, path: &Path) -> String {
         .trim_start_matches('/')
         .to_string()
 }
-pub fn ensure_parent(path: &Path) -> io::Result<()> {
-    if let Some(p) = path.parent() {
-        fs::create_dir_all(p)?;
-    }
-    Ok(())
-}
-pub fn write_file(path: &Path, body: &str) -> io::Result<()> {
-    ensure_parent(path)?;
-    let mut f = File::create(path)?;
-    f.write_all(body.as_bytes())
-}
-
 pub fn has_prefix_path(path: &Path, prefix: &str) -> bool {
     if prefix.is_empty() || prefix == "-" {
         return false;
@@ -817,53 +801,6 @@ pub fn fnv1a64_file(path: &Path) -> io::Result<u64> {
         }
     }
     Ok(h)
-}
-
-pub fn proc_cmdline(pid: i32) -> String {
-    let p = format!("/proc/{}/cmdline", pid);
-    fs::read(p)
-        .map(|mut b| {
-            for x in &mut b {
-                if *x == 0 {
-                    *x = b' ';
-                }
-            }
-            String::from_utf8_lossy(&b).trim().to_string()
-        })
-        .unwrap_or_default()
-}
-/// Faithful port of what C's read_cmdline() actually returns: only the
-/// bytes up to (not including) the first NUL in /proc/PID/cmdline. This
-/// matters because is_package_process()/signal_kill_target() etc. in C
-/// compare against ONLY argv[0] (which is all a genuine Android app
-/// process's cmdline ever contains - Zygote never appends extra argv), not
-/// the full space-joined argv vector. Using the joined proc_cmdline() for
-/// matching purposes is a real bug: any process with more than one
-/// NUL-separated cmdline segment would never match here even when argv[0]
-/// is an exact match, which is exactly backwards from a "does this look
-/// like our package" check.
-pub fn proc_cmdline_argv0(pid: i32) -> String {
-    let p = format!("/proc/{}/cmdline", pid);
-    match fs::read(p) {
-        Ok(b) => {
-            let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-            String::from_utf8_lossy(&b[..end]).into_owned()
-        }
-        Err(_) => String::new(),
-    }
-}
-pub fn proc_status_value(pid: i32, key: &str) -> Option<String> {
-    let body = fs::read_to_string(format!("/proc/{}/status", pid)).ok()?;
-    for line in body.lines() {
-        if let Some(rest) = line.strip_prefix(key) {
-            return Some(rest.trim_start_matches(':').trim().to_string());
-        }
-    }
-    None
-}
-pub fn proc_uid(pid: i32) -> Option<u32> {
-    let v = proc_status_value(pid, "Uid")?;
-    v.split_whitespace().next()?.parse().ok()
 }
 
 pub fn list_pids() -> io::Result<Vec<i32>> {
@@ -894,40 +831,6 @@ pub fn is_valid_pkg_name(pkg: &str) -> bool {
     }
     dot
 }
-pub fn pid_matches_pkg(pid: i32, pkg: &str, user: i32) -> bool {
-    // Faithful port of is_package_process(): exact match, or a
-    // "pkg:remainder" multi-process match (e.g. com.app:remote). The
-    // previous implementation used cmd.contains(pkg), a substring match
-    // that would false-positive on ANY process whose cmdline happens to
-    // contain the package name anywhere - including totally unrelated
-    // processes (log viewers, grep, shell scripts echoing the package
-    // name, or a different package that happens to have this one as a
-    // prefix/substring). For a tool whose job is "which PIDs get frozen
-    // or killed", this is a real safety bug, not a cosmetic one.
-    let cmd = proc_cmdline_argv0(pid);
-    if cmd.is_empty() || pkg.is_empty() {
-        return false;
-    }
-    let matches =
-        cmd == pkg || (cmd.starts_with(pkg) && cmd.as_bytes().get(pkg.len()) == Some(&b':'));
-    if !matches {
-        return false;
-    }
-    if user >= 0 {
-        if let Some(uid) = proc_uid(pid) {
-            let appid = uid % 100000;
-            let u = uid / 100000;
-            if uid >= 10000 && (u as i32) != user {
-                return false;
-            }
-            if appid < 10000 && uid >= 10000 {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 pub fn parse_app_line(line: &str) -> Option<(String, String, bool)> {
     // Faithful port of parse_app_line() in speedscan.c: format is
     // "name pkg" (first space separates name from pkg; the '!' or fullwidth

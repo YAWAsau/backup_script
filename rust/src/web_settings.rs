@@ -7,10 +7,6 @@ pub const SETTINGS_SCHEMA: &str = "speedbackup.settings.v1";
 pub struct Field {
     pub key: String,
     pub value: String,
-    #[allow(dead_code)]
-    pub(super) start: usize,
-    #[allow(dead_code)]
-    pub(super) end: usize,
 }
 
 fn internal_setting(key: &str) -> bool {
@@ -115,8 +111,6 @@ fn parse_json(text: &str) -> io::Result<Vec<Field>> {
         out.push(Field {
             key: k.clone(),
             value: s,
-            start: 0,
-            end: 0,
         });
     }
     Ok(out)
@@ -206,8 +200,6 @@ fn parse_mode(text: &str, runtime: bool) -> io::Result<Vec<Field>> {
         out.push(Field {
             key: key.to_string(),
             value,
-            start,
-            end,
         });
         if out.len() > 256 {
             return Err(err("設定欄位過多"));
@@ -373,8 +365,6 @@ pub fn set_backup_location(text: &str, value: &str) -> io::Result<String> {
         fields.push(Field {
             key: "backup_location".into(),
             value: value.into(),
-            start: 0,
-            end: 0,
         });
     }
     serialize_fields(&fields)
@@ -405,8 +395,6 @@ pub fn set_user(text: &str, uid: &str) -> io::Result<String> {
         fields.push(Field {
             key: "user".into(),
             value: uid.into(),
-            start: 0,
-            end: 0,
         });
     }
     serialize_fields(&fields)

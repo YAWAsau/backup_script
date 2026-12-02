@@ -9,7 +9,6 @@ mod multicall;
 mod applist;
 mod file_rpc;
 mod smb_publisher;
-mod tool_sha_cache;
 mod runtime_cache;
 mod runtime_layout;
 mod tool_diagnostics;

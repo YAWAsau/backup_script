@@ -4,7 +4,7 @@ import java.io.FileOutputStream
 import kotlin.system.exitProcess
 
 /**
- * Plain HTTP/HTTPS downloader for non-WebDAV tasks such as update checks.
+ * HTTP/HTTPS CLI used by the Device_List brand-list downloader.
  * Uses the same dependency-free HttpCore as WebDavUtil.
  */
 object HttpUtil {

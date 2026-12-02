@@ -1,12 +1,11 @@
 package com.xayah.dex;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.zip.InflaterInputStream;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 /** Immutable longest-match phrase lookup, shared by all converters in one process. */
 final class OpenCcPhrases {
@@ -82,18 +81,22 @@ final class OpenCcPhrases {
         StringBuilder encoded = new StringBuilder();
         for (String chunk : OpenCcPhraseData.CHUNKS) encoded.append(chunk);
         byte[] compressed = Base64.getDecoder().decode(encoded.toString());
-        try (InflaterInputStream input = new InflaterInputStream(new ByteArrayInputStream(compressed));
-             ByteArrayOutputStream output = new ByteArrayOutputStream(OpenCcPhraseData.UNCOMPRESSED_BYTES)) {
-            byte[] buffer = new byte[65536];
-            int bytesRead;
-            while ((bytesRead = input.read(buffer)) != -1) {
-                if (output.size() + bytesRead > OpenCcPhraseData.UNCOMPRESSED_BYTES) throw new IOException("Oversized phrase data");
-                output.write(buffer, 0, bytesRead);
+        Inflater inflater = new Inflater();
+        try {
+            inflater.setInput(compressed);
+            byte[] data = new byte[OpenCcPhraseData.UNCOMPRESSED_BYTES];
+            int offset = 0;
+            while (offset < data.length) {
+                int n = inflater.inflate(data, offset, data.length - offset);
+                if (n == 0) throw new IOException("Truncated phrase data");
+                offset += n;
             }
-            byte[] data = output.toByteArray();
+            if (!inflater.finished()) {
+                if (inflater.inflate(new byte[1]) != 0) throw new IOException("Oversized phrase data");
+                if (!inflater.finished()) throw new IOException("Truncated phrase data");
+            }
             ByteBuffer header = ByteBuffer.wrap(data);
-            if (data.length < 8 || data.length != OpenCcPhraseData.UNCOMPRESSED_BYTES
-                    || header.getInt(0) != 0x53424332) throw new IOException("Invalid phrase data");
+            if (data.length < 8 || header.getInt(0) != 0x53424332) throw new IOException("Invalid phrase data");
             int count = header.getInt(4);
             long total = 8L + count * 4L;
             if (count <= 0 || total > data.length) throw new IOException("Invalid dictionary count");
@@ -104,8 +107,10 @@ final class OpenCcPhrases {
             }
             if (total != data.length) throw new IOException("Invalid dictionary bounds");
             return data;
-        } catch (IOException failure) {
+        } catch (IOException | DataFormatException failure) {
             throw new IllegalStateException("Unable to load embedded OpenCC phrases", failure);
+        } finally {
+            inflater.end();
         }
     }
 

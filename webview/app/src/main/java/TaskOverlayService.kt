@@ -16,6 +16,13 @@ import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class TaskOverlaySnapshot(
     val active: Boolean = false,
@@ -155,6 +162,10 @@ class TaskOverlayService : Service() {
     private var expanded = false
     private var destroyed = false
     private var lastSnapshot = TaskOverlaySnapshot()
+    private val iconScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var iconJob: Job? = null
+    private var appBitmap: Bitmap? = null
+    private var retryIconAt = 0L
     private val iconCache = LruCache<String, Bitmap>(48)
 
     // Compact pill views
@@ -238,6 +249,7 @@ class TaskOverlayService : Service() {
 
     private fun ensureWindow() {
         if (destroyed || rootFrame != null) return
+        expanded = false
         val frame = FrameLayout(this)
         val pill = buildCompactPill()
         val card = buildExpandedCard()
@@ -511,14 +523,15 @@ class TaskOverlayService : Service() {
     }
 
     private fun resolveAppBitmap(s: TaskOverlaySnapshot): Bitmap? {
-        if (s.itemKind !in setOf("app", "restore_app")) return null
+        if (s.itemKind != "app" && s.itemKind != "restore_app") return null
         val sizePx = dp(36f).coerceAtLeast(48)
         // 1. Restore JSON icon_png_base64 takes precedence for restore_app
         if (s.itemKind == "restore_app" && s.iconBase64.isNotEmpty()) {
-            val key = "json:${s.packageName}:${s.iconBase64.hashCode()}"
-            iconCache.get(key)?.let { return it }
             try {
                 val raw = Base64.decode(s.iconBase64, Base64.DEFAULT)
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw)
+                val key = "json:$sizePx:${Base64.encodeToString(digest, Base64.NO_WRAP)}"
+                iconCache.get(key)?.let { return it }
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
                 if (opts.outWidth in 1..512 && opts.outHeight in 1..512) {
@@ -532,7 +545,7 @@ class TaskOverlayService : Service() {
         }
         // 2. Installed system app icon via PackageManager (exact same source as app picker)
         if (s.packageName.isNotEmpty()) {
-            val key = "pm:${s.packageName}"
+            val key = "pm:$sizePx:${s.packageName}"
             iconCache.get(key)?.let { return it }
             try {
                 val d = packageManager.getApplicationIcon(s.packageName)
@@ -585,6 +598,7 @@ class TaskOverlayService : Service() {
 
     private fun setExpanded(next: Boolean) {
         expanded = next
+        if (rootFrame != null) render(lastSnapshot)
         compactView?.visibility = if (next) View.GONE else View.VISIBLE
         expandedView?.visibility = if (next) View.VISIBLE else View.GONE
         if (rootFrame != null) {
@@ -606,22 +620,43 @@ class TaskOverlayService : Service() {
         if (destroyed) return
         ensureWindow()
         if (rootFrame == null) return
+        val previous = lastSnapshot
         lastSnapshot = s
+        val iconChanged = previous.packageName != s.packageName || previous.itemKind != s.itemKind ||
+            previous.iconBase64 != s.iconBase64
+        if (iconChanged) {
+            iconJob?.cancel()
+            appBitmap = null
+            retryIconAt = 0L
+        }
+        if (appBitmap == null && iconJob?.isActive != true &&
+            (s.itemKind == "app" || s.itemKind == "restore_app") && (s.packageName.isNotEmpty() || s.iconBase64.isNotEmpty()) &&
+            SystemClock.elapsedRealtime() >= retryIconAt) {
+            iconJob = iconScope.launch {
+                appBitmap = withContext(Dispatchers.IO) { resolveAppBitmap(s) }
+                retryIconAt = SystemClock.elapsedRealtime() + 1000
+                if (!destroyed && rootFrame != null) {
+                    val current = lastSnapshot
+                    (if (expanded) cardIcon else pillIcon).setContent(appBitmap,current.itemKind,current.appGlyph,!expanded)
+                }
+            }
+        }
         val pct = s.percent.coerceIn(0, 100)
         val accent = when {
             s.isError -> 0xFFFB7185.toInt()
             s.isDone -> 0xFF34D399.toInt()
             else -> 0xFF38BDF8.toInt()
         }
-        val appBmp = resolveAppBitmap(s)
 
-        // Compact pill
-        pillRing.setProgress(pct / 100f, accent)
-        pillIcon.setContent(appBmp, s.itemKind, s.appGlyph, compact = true)
-        pillApp.text = s.appName
-        pillCount.text = s.countText.ifEmpty { "$pct%" }
-        pillSpeed.text = s.speedText
-        pillSpeed.setTextColor(accent)
+        if (!expanded) {
+            pillRing.setProgress(pct / 100f, accent)
+            pillIcon.setContent(appBitmap, s.itemKind, s.appGlyph, compact = true)
+            pillApp.text = s.appName
+            pillCount.text = s.countText.ifEmpty { "$pct%" }
+            pillSpeed.text = s.speedText
+            pillSpeed.setTextColor(accent)
+            return
+        }
 
         // Expanded card
         cardMode.text = t(s.modeLabel)
@@ -636,7 +671,7 @@ class TaskOverlayService : Service() {
             setColor(modeBg)
         }
         cardPct.text = "$pct%"
-        cardIcon.setContent(appBmp, s.itemKind, s.appGlyph, compact = false)
+        cardIcon.setContent(appBitmap, s.itemKind, s.appGlyph, compact = false)
         cardApp.text = s.appName
         cardStep.text = s.stepText
         cardBar.setProgress(pct / 100f, s.isError)
@@ -661,6 +696,7 @@ class TaskOverlayService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        iconScope.cancel()
         TaskOverlayState.detach(this)
         cleanupWindow()
         super.onDestroy()

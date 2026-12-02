@@ -59,8 +59,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
     }
     override fun lifecycle(visible:Boolean){
         this.visible=visible
-        TaskOverlayState.setForeground(session.appContext,visible)
-        if(!visible)pushOverlaySnapshot()
+        if (visible) TaskOverlayState.setForeground(session.appContext, true) else pushOverlaySnapshot()
     }
     private var overlayKind="app"
     private var overlayPkg=""
@@ -430,7 +429,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
             else -> ""
         }
         val displayTitle=outcomeTitle.ifEmpty { if(pendingComplete)"等待返回主選單" else title }
-        val animate=!ended&&!pendingComplete&&!session.appearance.apply(JSONObject()).getBoolean("reducedMotion")
+        val animate=!ended&&!pendingComplete&&!model.getBoolean("reducedMotion")
         val jobState=OverlayJobState.resolve(operationOutcome,stop,ended,exitCode,pending.isNotEmpty())
         val isSuccess=jobState==OverlayJobState.SUCCESS
         val isError=jobState==OverlayJobState.FAILED || jobState==OverlayJobState.PARTIAL

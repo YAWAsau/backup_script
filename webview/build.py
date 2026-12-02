@@ -28,6 +28,9 @@ delivery = out / ('SpeedBackup-' + release + '.apk')
 # are absent. Check the version marker in the actual binary to be packaged.
 sys.path.insert(0, str(S.parent/'ci'))
 from check_dex_apk import dex_strings
+from runtime_hashes import MANIFEST, parse_manifest, verify_apk, verify_files
+runtime_hashes = parse_manifest(MANIFEST.read_bytes())
+verify_files(S.parent/'tools', runtime_hashes)
 marker = f"{properties['version']} build={release}"
 if marker not in dex_strings((S.parent/'tools/classes.dex').read_bytes()):
  raise RuntimeError(f'Backend DEX does not match {marker}. Run the root build.ps1 with -JavaHome to rebuild.')
@@ -38,9 +41,7 @@ def apk_version(apk):
  if not match or match.groups() != (properties['versionCode'], release):
   raise RuntimeError(f'APK manifest does not match {release} ({properties["versionCode"]})')
  with zipfile.ZipFile(apk) as archive:
-  payload = archive.read('assets/backend/tools/classes.dex.payload')
- if hashlib.sha256(payload).hexdigest() != source_hashes['../tools/classes.dex']:
-  raise RuntimeError('Packaged backend DEX differs from the verified runtime DEX')
+  verify_apk(archive, runtime_hashes)
  return int(match.group(1))
 
 pinned=re.search(r'CERT="([0-9a-f]{64})"',(S.parent/'dex/app/src/main/java/com/xayah/dex/AppListReturn.java').read_text()).group(1)

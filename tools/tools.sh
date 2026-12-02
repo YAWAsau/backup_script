@@ -249,7 +249,7 @@ esac
 # A run-owned pointer, never an inherited/exported cleanup path.
 unset _MAPS_TIMELINE_DEFERRED_DIR
 _MAPS_TIMELINE_DEFERRED_DIR=""
-# EXIT cleanup also runs during startup/update, before the rest of this file is sourced.
+# Startup can exit before the rest of this file is sourced.
 _operation_result_read() {
 	local _file="$1" _op="$2" _expected="${3:-ok}" _line _rest _v _i _found=0 _tab=$'\t'
 	_OP_RESULT_STATE=""; _OP_RESULT_TOKEN=""; _OP_RESULT_REQUESTED=""
@@ -324,9 +324,8 @@ shell_language="zh-TW"
 MODDIR_NAME="${MODDIR##*/}"
 script="${0##*/}"
 backup_version="202611270810"
-# 固定用 GitHub release tag 作為線上更新比較基準；不要用每日 rebuild 日期，避免本地開發版被誤判舊版。
 # Show readiness immediately, before cache/config checks and the UI relay exist.
-speedbackup_script_version="v1415"
+speedbackup_script_version="v1425"
 # Generated from versions.properties. tools_version.log records actual tool
 # versions; operation logs do not repeat release-version markers.
 # Compatibility input alias, independent of the release version.
@@ -1222,16 +1221,6 @@ _speed_debug_disarm_if_run_gone() {
 	SPEED_DEBUG_DEX_HUMAN_LOG="/dev/null"
 	SPEED_DEBUG_RUN_READY=0
 	return 0
-}
-_speed_debug_stderr_target() {
-	_speed_debug_disarm_if_run_gone
-	local _err="${SPEED_DEBUG_ERR_LOG:-/dev/null}"
-	[[ -n $_err ]] || _err="/dev/null"
-	if [[ $_err != "/dev/null" && -n ${SPEED_DEBUG_RUN_DIR:-} && ! -d "$SPEED_DEBUG_RUN_DIR" ]]; then
-		_err="/dev/null"
-		SPEED_DEBUG_ERR_LOG="/dev/null"
-	fi
-	printf '%s\n' "$_err"
 }
 _speed_debug_ensure_run_dir() {
 	# 單獨入口、遠端預檢、或父 shell 殘留環境時，run_xxx 可能不存在；
@@ -3055,7 +3044,7 @@ _speedbackup_unixsock_caps_ok() {
 
 _webdav_unixsock_relay_ready() {
 	local _caps _rc
-	_speedbackup_tool_verify_once unixsock 1 || { _WEBDAV_UNIXSOCK_READY_CACHE=0; return 1; }
+	_speedbackup_tool_is_regular unixsock || { _WEBDAV_UNIXSOCK_READY_CACHE=0; return 1; }
 	case ${_WEBDAV_UNIXSOCK_READY_CACHE:-} in
 	1) return 0 ;;
 	0) return 1 ;;
@@ -3392,12 +3381,12 @@ _webdav_daemon_stop() {
 	[[ -n $_WEBDAV_DAEMON_STATE_FILE ]] || _WEBDAV_DAEMON_STATE_FILE="$TMPDIR/.webdav_daemon.state"
 	# 優先使用嚴格 state 驗證，避免 stale pid file 遇到 PID reuse 時誤殺其他程序。
 	if _webdav_daemon_load_state; then
-		_pid="$(cat "$_WEBDAV_DAEMON_PID_FILE" 2>/dev/null)"
+		{ _pid="$(< "$_WEBDAV_DAEMON_PID_FILE")"; } 2>/dev/null
 		_can_kill=1
 	else
 		# 若 state 因 shell identity/owner 驗證失敗，但 pid 指向的 cmdline 明確仍是本工具的
 		# WebDavUtil daemon，也允許安全收尾，避免留下只能等 idle timeout 的孤兒 JVM。
-		_pid="$(cat "$_WEBDAV_DAEMON_PID_FILE" 2>/dev/null)"
+		{ _pid="$(< "$_WEBDAV_DAEMON_PID_FILE")"; } 2>/dev/null
 		case $_pid in ''|*[!0-9]*) _pid="" ;; esac
 		if [[ -n $_pid ]] && kill -0 "$_pid" 2>/dev/null; then
 			_cmdline="$(_webdav_proc_cmdline "$_pid")"
@@ -4978,18 +4967,6 @@ _json_parse_quiet_ok() {
 	[[ -s $_file ]] || return 1
 	_json_cmd -e identity "$_file" >/dev/null 2>&1
 }
-_json_string_get() {
-	local _json="$1" _filter="$2"
-	[[ -n $_json && -n $_filter ]] || { printf '\n'; return 1; }
-	# GitHub/API/CDN failures may return HTML/plain text; do not pollute stderr.log with Rust JSON parse errors.
-	printf '%s\n' "$_json" | _json_cmd -r "$_filter" 2>/dev/null || { printf '\n'; return 1; }
-}
-_speedbackup_version_digits() {
-	local _digits="$1"
-	_digits="${_digits//[!0123456789]/}"
-	[[ -z $_digits ]] || printf '%s\n' "${_digits:0:18}"
-	return 0
-}
 _soc_json_read_info() {
 	local _file="$1" _device="$2" _out="$3"
 	[[ -s $_file && -n $_out ]] || return 1
@@ -5574,24 +5551,6 @@ _speedscan_batch_stat() {
 	[[ $_rc = 0 ]] && _completed_output_file_ready "$_out" speedscan_batch_stat_ready 50 1000 >/dev/null 2>&1 || true
 	return $_rc
 }
-_speedscan_batch_exists() {
-	local _list="$1" _out="$2"
-	[[ -s $_list && -n $_out ]] || return 1
-	_speedscan_cmd batch-exists "$_list" > "$_out" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}
-	local _rc=$?
-	[[ $_rc = 0 ]] && _completed_output_file_ready "$_out" speedscan_batch_exists_ready 50 1000 >/dev/null 2>&1 || true
-	return $_rc
-}
-_speedscan_batch_chmod() {
-	local _mode="$1" _list="$2" _out
-	[[ -n $_mode && -s $_list ]] || return 1
-	if [[ -n ${SPEED_DEBUG_RUN_DIR:-} && -d ${SPEED_DEBUG_RUN_DIR:-} ]]; then
-		_out="$SPEED_DEBUG_RUN_DIR/speedscan_batch_chmod_${$}_$RANDOM.tsv"
-	else
-		_out="/dev/null"
-	fi
-	_speedscan_cmd batch-chmod "$_mode" "$_list" > "$_out" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}
-}
 _speedscan_manifest() {
 	local _root="$1" _out="$2" _summary
 	[[ -d $_root && -n $_out ]] || return 1
@@ -5722,18 +5681,6 @@ _speedscan_backup_folder_is_empty() {
 		echoRgb "Media 掃描失敗，保留現有目錄與清單" 0
 	fi
 	[[ $_rc = 1 ]]
-}
-
-_speedscan_chmod_list_or_fallback() {
-	local _mode="$1" _list="$2" _p _rc=0
-	[[ -n $_mode && -s $_list ]] || return 0
-	_speedscan_batch_chmod "$_mode" "$_list" && return 0
-	while IFS= read -r _p; do
-        [[ -n $_p ]] || continue
-        [[ ! -L $_p ]] || { _rc=1; continue; }
-        chmod "$_mode" "$_p" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || _rc=1
-    done < "$_list"
-	return "$_rc"
 }
 
 _speedscan_backup_payload_manifest() {
@@ -6687,7 +6634,6 @@ load_kv_map() {
 		eval "$_vn=\$_val"
 	done < "$1"
 }
-# 通用查詢: _kv_get <變量前綴> <pkg>  → 印出值 (零 fork)
 _kv_lookup_set() {
 	local _pk="$2" _pfx="$1" _vn
 	_KV_RET=""
@@ -6695,10 +6641,6 @@ _kv_lookup_set() {
 	case $_pfx in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
 	_vn="${_pk//_/__}"; _vn="${_pfx}_${_vn//./_d}"
 	eval "_KV_RET=\${$_vn}"
-}
-_kv_get() {
-	_kv_lookup_set "$1" "$2" || return 1
-	printf '%s\n' "$_KV_RET"
 }
 
 # 通用查詢: pkg<TAB>value map 直接查詢；檔案不存在時保底建空檔，避免 awk No such file。
@@ -7085,7 +7027,7 @@ _restore_phase_timing_record() {
 _procwait_pkg_gone() {
 	local _pkg="$1" _timeout_ms="${2:-700}" _stable_ms="${3:-120}" _tag="${4:-pkg_gone}" _user="${5:-${user:-${USER_ID:-0}}}" _out _rc _flat
 	[[ -n $_pkg && -x ${EVENT_PROCWAIT_BIN:-} ]] || return 125
-	_speedbackup_tool_verify_once procwait 0 >/dev/null 2>&1 || true
+	_speedbackup_tool_is_regular procwait >/dev/null 2>&1 || true
 	# procwait emits one bounded ASCII receipt. Keep its status, avoid log-only processes.
 	_out="$("$EVENT_PROCWAIT_BIN" pkg-gone "$_user" "$_pkg" "$_timeout_ms" "$_stable_ms" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null})"
 	_rc=$?
@@ -9300,11 +9242,6 @@ fi
 export PATH="$PATH"
 filepath="${SPEEDBACKUP_FILES}/.speedbackup/tools"
 busybox="$filepath/busybox"
-#排除自身
-exclude="
-update
-soc.json
-classes.dex"
 if [[ ! -d $filepath ]]; then
 	mkdir -p "$filepath"
 	[[ $? = 0 ]] && echoRgb "設置busybox環境中"
@@ -9315,33 +9252,8 @@ fi
 [[ ! -L "$filepath" && $(stat -c '%u' "$filepath") = 0 ]] || exit 1
 chmod 755 "$filepath" || exit 1
 
-_speedbackup_tool_sha_table() {
-	local _want="${1:-}" _file _sha
-	_SPEEDBACKUP_TOOL_EXPECTED_SHA_RET=""
-	while read -r _file _sha; do
-		if [[ -z $_want ]]; then
-			print -r -- "$_file $_sha"
-		elif [[ $_file = "$_want" ]]; then
-			_SPEEDBACKUP_TOOL_EXPECTED_SHA_RET=$_sha
-			return 0
-		fi
-	done <<'SB_TOOL_SHA_TABLE'
-busybox fe6f918463dbd936b8955996ac8761651f4f74f3721e06677ef999165d191409
-classes.dex 09e9bc7d3265f605750b3b05422385fb61420c703b6620ae82101035df0ca339
-cmd 08da8ac23b6e99788fd3ce6c19c7b5a083b2ad48be35963a48d01d6ee7f3bb6d
-dex_check.sh a91799d4c6cd49b4e47f805cfc2dfbe59077357d43a953a32690d6a8b51ce759
-find b54a044b4de266b5e64ca1caa3ed53c7a0fa20788a00ab4f18db0c34f77e3e5a
-keycheck 50645ee0e0d2a7d64fb4a1286446df7a4445f3d11aefd49eeeb88515b314c363
-smbclient 0015c60833578ec5780ebfa6d5832bca0af9f88619a45e10400ef5aa3c317cd1
-speednative f6d8544c50c9d8bfde78aeb8b82a3c7107b8420cbcf7bb02de36976c41f6d771
-tar c8ef62565fb377dea0f6346260abf1ab1c67411ee1024825fd6b0ac8bd92c66c
-zstd 67df122604176cd78df693fdbc91d5a87bad948362f5bc4b92caf451dcb4ceb3
-SB_TOOL_SHA_TABLE
-	[[ -z $_want ]]
-}
-
 # Release contents were authenticated by the Android package manager.
-_speedbackup_tool_verify_once() {
+_speedbackup_tool_is_regular() {
     local _file="$1"
     case $_file in cgfreezer|eventwait|filewatch|netwatch|procwait|speedscan|uidexec|unixsock) _file=speednative ;; esac
     [[ -f "$filepath/$_file" && ! -L "$filepath/$_file" ]]
@@ -9469,7 +9381,7 @@ EVENT_UNIXSOCK_BIN="$(_event_resolve_bin unixsock)"
 EVENT_NETWATCH_BIN="$(_event_resolve_bin netwatch)"
 
 _event_filewatch_once() {
-	_speedbackup_tool_verify_once filewatch 0 >/dev/null 2>&1 || true
+	_speedbackup_tool_is_regular filewatch >/dev/null 2>&1 || true
 	local _path="$1" _timeout="${2:-5}" _tag="${3:-filewatch}" _diag="${4:-}" _rc=125
 	[[ -x ${EVENT_FILEWATCH_BIN:-} && -n $_path ]] || return 125
 	case $_timeout in ''|*[!0-9]*) _timeout=5 ;; esac
@@ -9496,7 +9408,7 @@ _eventwait_ms_from_sec() {
 _eventwait_call() {
 	local _op="$1" _tag _timeout_ms _out _rc
 	shift
-	_speedbackup_tool_verify_once eventwait 0 >/dev/null 2>&1 || true
+	_speedbackup_tool_is_regular eventwait >/dev/null 2>&1 || true
 	[[ -x ${EVENT_EVENTWAIT_BIN:-} ]] || return 125
 	_out="$TMPDIR/.eventwait_${_op}_${$}_$RANDOM.out"
 	"$EVENT_EVENTWAIT_BIN" "$_op" "$@" > "$_out" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}
@@ -9551,7 +9463,7 @@ _eventwait_pidfd_capable() {
 	0) return 1 ;;
 	esac
 	[[ -x ${EVENT_EVENTWAIT_BIN:-} ]] || { _EVENTWAIT_PIDFD_CAPABLE_CACHE=0; return 1; }
-	_speedbackup_tool_verify_once eventwait 0 >/dev/null 2>&1 || true
+	_speedbackup_tool_is_regular eventwait >/dev/null 2>&1 || true
 	_out="$("$EVENT_EVENTWAIT_BIN" capabilities 2>/dev/null | head -n 1)"
 	printf '%s\n' "$_out" | grep -F "eventwait.pidfd_open.v1" >/dev/null 2>&1 || { _EVENTWAIT_PIDFD_CAPABLE_CACHE=0; return 1; }
 	_out="$("$EVENT_EVENTWAIT_BIN" pidfd-probe $$ 2>/dev/null | head -n 1)"
@@ -9717,7 +9629,7 @@ _event_wait_pid_list() {
 }
 
 _event_wait_pid_exit_procwait() {
-	_speedbackup_tool_verify_once procwait 0 >/dev/null 2>&1 || true
+	_speedbackup_tool_is_regular procwait >/dev/null 2>&1 || true
 	local _pid="$1" _timeout="${2:-1}" _tag="${3:-pid_exit}" _rc _state
 	[[ -x ${EVENT_PROCWAIT_BIN:-} ]] || return 125
 	command -v timeout >/dev/null 2>&1 || return 125
@@ -10081,7 +9993,7 @@ _dex_classes_path() {
 }
 
 _dex_export_classpath() {
-	_speedbackup_tool_verify_once classes.dex 1 || return 1
+	_speedbackup_tool_is_regular classes.dex || return 1
 	local _cp
 	_cp="$(_dex_classes_path)"
 	[[ -n $_cp ]] && export CLASSPATH="$_cp"
@@ -10567,7 +10479,7 @@ _smbclient_bin_set() {
 }
 
 smbclient() {
-	_speedbackup_tool_verify_once smbclient 1 || return 126
+	_speedbackup_tool_is_regular smbclient || return 126
 	local _bin _pid _rc _tag
 	_smbclient_bin_set
 	_bin="$_SMBCLIENT_BIN_RET"
@@ -10616,7 +10528,7 @@ _dex_watchdog_stop() {
 	[[ -n $_tag ]] || return 0
 	_speedbackup_health_service_stop "${_tag}_watchdog"
 	_pidfile="$_DEX_WATCHDOG_DIR/${_tag}.pid"
-	_pid="$(cat "$_pidfile" 2>/dev/null)"
+	{ _pid="$(< "$_pidfile")"; } 2>/dev/null
 	case $_pid in ''|*[!0-9]*) _pid="" ;; esac
 	[[ -n $_pid ]] && kill "$_pid" 2>/dev/null || true
 	rm -f "$_pidfile" 2>/dev/null
@@ -11395,8 +11307,6 @@ case " $_tar_progress_caps " in
 esac
 unset _tar_progress_caps
 
-# 工具 SHA 驗證資訊允許短暫顯示；全部完成後只清屏一次。
-# 後續設備資訊、使用者狀態、後台應用提示與主選單照常顯示，不再被主選單前清掉。
 clear 2>/dev/null | _speedbackup_ui_stream
 if [[ -t 1 ]]; then _speedbackup_ui_must_echo " 正在讀取裝置資訊，請稍候…"; fi
 
@@ -11524,18 +11434,6 @@ get_dex_version_line() {
 	echo "$SPEED_DEBUG_LAST_DEX_VERSION"
 }
 
-show_dex_version() {
-	[[ ! -f $tools_path/classes.dex ]] && return 0
-	local _dex_ver
-	_dex_ver="${SPEED_DEBUG_LAST_DEX_VERSION:-}"
-	[[ -z $_dex_ver ]] && _dex_ver="$(get_dex_version_line)"
-	if [[ -n $_dex_ver && $_dex_ver != "無法取得" ]]; then
-		echoRgb "dex版本: $_dex_ver" "3"
-	else
-		echoRgb "dex版本: 無法取得，可能 classes.dex 尚未包含 --version" "0"
-	fi
-}
-
 # 通知欄獨立開關：1=開啟, 0=關閉
 # verify-noise-fix；宣告型 FGS 權限不做 runtime 硬錯，AppOps 驗證補用 scope detail。
 # debug-log-merge；speed_debug 不再產生 *_001/*_002 分片日誌，改寫入單一 aggregate log。
@@ -11649,8 +11547,7 @@ if [[ $(which toybox | grep -Eo "system") != system ]]; then
 	exit 1
 fi
 #下列為自定義函數
-# 原始資料輸出型 dex 指令不可走 _dex 翻譯包裝層。
-# down 可能下載 JSON / zip 等 payload；ts 也輸出原始文字，因此走 _dex_raw，避免 grep/翻譯層污染或卡住。
+# Device_List needs the original HTTP response body.
 down() {
 	_dex_raw com.xayah.dex.HttpUtil get "$@"
 }
@@ -11731,14 +11628,11 @@ _keycheck_path() {
 	# Use only the verified installed tool; never execute an unrelated PATH binary as root.
 	local _path="${filepath:-${SPEEDBACKUP_FILES}/.speedbackup/tools}/keycheck"
 	[[ -x $_path ]] || return 1
-	_speedbackup_tool_verify_once keycheck 0 >/dev/null || return 1
+	_speedbackup_tool_is_regular keycheck >/dev/null || return 1
 	printf '%s\n' "$_path"
 }
 
 nskg=1
-# 從 GitHub Release API 取得腳本最新版本號
-# 透過 CDN (ghfast / cloudflare worker) 加速避免被牆
-# Only numeric manifest IDs cross from HTTP. Commands remain in the local dispatch table.
 _speedbackup_script_convert_and_reload() {
     [[ -n ${Script_target_language:-} ]] || return 0
     if [[ ${shell_language:-} = "$Script_target_language" ]]; then
@@ -11956,6 +11850,7 @@ _speedbackup_web_select() {
 	_title="${_title//$'\t'/ }"
 	[[ -n $_title ]] || _title="選擇操作"
 	_SPEEDBACKUP_WEB_CHOICE=""; _SPEEDBACKUP_WEB_SOURCE=""; _SB_WEB_MANAGE_PROTOCOL=""; _SB_WEB_MANAGE_KEY=""; _SB_WEB_MANAGE_LEAF=""
+	case $_info in 0|1|page|local-sets|multi|input|confirm) ;; *) return 65 ;; esac
 	case $_zero_role in back|action) ;; *) return 65 ;; esac
 	# Optional remote IDs contain only decimal digits and separators.
 	case $_remote_only in *[!0-9\ ]*) return 65 ;; esac
@@ -11996,7 +11891,6 @@ SB_WEB_CHOICES
         [[ $_info = 1 || $_info = page || $_info = local-sets ]] || _sb_println "MODE${SB_TAB}prompt${SB_TAB}1"
 		[[ $_info = multi ]] && _sb_println "MODE${SB_TAB}multi${SB_TAB}1"
 		[[ $_info = input ]] && _sb_println "MODE${SB_TAB}input${SB_TAB}1"
-        [[ $_info = update ]] && _sb_println "MODE${SB_TAB}skip-after${SB_TAB}30"
         [[ $_info = confirm ]] && _sb_println "MODE${SB_TAB}confirm${SB_TAB}1"
         if [[ -n $_remote_only ]]; then
             [[ $_info = 1 ]] || _sb_println "HEALTH${SB_TAB}mode${SB_TAB}${_menu_mode:-backup}"
@@ -12441,7 +12335,6 @@ kill_Serve() {
     }
     _cleanup_tmp_files() {
 	# EXIT 收尾必須做完整清理，不保留恢復主迴圈的 session maps / batch queue。
-	# menu/getlist/update 等非備份/恢復流程不應觸發螢幕/無操作息屏還原文案或 display-on；
 	# 只有本輪真的開過 display timeout / watcher session，才做 restore。
 	if command -v _display_timeout_session_active >/dev/null 2>&1 && _display_timeout_session_active; then
 		if [[ "${_SPEEDBACKUP_DISPLAY_RESTORE_DEFERRED:-0}" = 1 ]]; then
@@ -12461,13 +12354,8 @@ kill_Serve() {
 	# /: 本輪一般暫存、Dex state、socket、SMB pid bucket 均在 run tmpdir；成功/退出收尾後 TTL=0 清理並刪整個 run tmpdir。
 	_speed_debug_log "TMPDIR_RUN_FINAL_CLEANUP_READY path=${SPEEDBACKUP_RUN_TMPDIR:-} stateScope=run-tmpdir"
     }
-    _speedbackup_exit_code_normalize() {
-    	# watcher 正常 stop 必須由獨立 exec shell自行 exit 0；不再掩蓋任何 143。
-    	# 若主腳本真的收到 SIGTERM，保留真實退出碼供 debug/外層判斷。
-    	printf '%s\n' "$1"
-    }
     _speedbackup_exit_trap() {
-    	local _ec="$?" _trap_err _update_archive=0 _update_cleanup=0 _update_receipt
+	local _ec="$?" _update_archive=0 _update_cleanup=0 _update_receipt
         _speedbackup_call_if_exists _selection_inventory_join
         _speedbackup_call_if_exists _selection_receipt_cleanup
         if [[ $_ec = 130 || ${SPEEDBACKUP_STOP_REQUESTED:-0} = 1 ]]; then
@@ -12481,10 +12369,8 @@ kill_Serve() {
             [[ $_ec != 0 ]] || _speedbackup_language_reload
     		return "$_ec"
     	fi
-    	_ec="$(_speedbackup_exit_code_normalize "$_ec" 2>/dev/null)"
     	_ui_report_before_cleanup "$_ec"
     	_speed_debug_disarm_if_run_gone
-    	_trap_err="$(_speed_debug_stderr_target)"
     	if [[ "${SPEEDBACKUP_ENTRY_QUIET_TRAP:-0}" = 1 ]]; then _speed_debug_log "trap信號成功接受EXIT，退出腳本(exit=$_ec)"; else echoRgb "工作已結束（退出碼 $_ec）" "3"; fi
     	# 預設不在 EXIT 裡做 snapshot，避免同一次退出打包兩次。
     	# 只有 SPEED_DEBUG_SNAPSHOT_ON_EXIT=1 時才先留安全快照。
@@ -12498,7 +12384,6 @@ kill_Serve() {
     	fi
     	# 收尾清理。這些步驟不應阻止最後打包。
     	_speed_debug_disarm_if_run_gone
-    	_trap_err="$(_speed_debug_stderr_target)"
     	remote_cleanup
     	_speed_debug_disarm_if_run_gone
         _power_workers_snapshot "$_ec"
@@ -13256,7 +13141,7 @@ _smb_upload_build_groups_dispatch() {
 	fi
 	if [[ $_isolated = 1 ]]; then
 		_speed_debug_log "SMB_GROUP_PLAN mode=isolated"
-		_speedbackup_tool_verify_once speednative 1 || return 126
+		_speedbackup_tool_is_regular speednative || return 126
 		_speedscan_cmd smb-group-shell '[[ $KSH_VERSION = "$8" ]] || exit 97
 '"$_defs"$'
 list_file=$1; Backup=$2; rem_path=$3; group_dir=$4
@@ -15638,7 +15523,7 @@ _smb_publisher_rpc() {
 	[[ -f $TMPDIR/.smb-publisher-unavailable ]] && return 78
 	[[ -n ${SPEEDBACKUP_MAIN_PID:-} && -n ${SMB_SHARE:-} && -n $_conf ]] || return 78
 	case $_auth in '-N') _authfile=- ;; '-A '*) _authfile="${_auth#-A }" ;; *) return 78 ;; esac
-	_speedbackup_tool_verify_once smbclient 1 || return 126
+	_speedbackup_tool_is_regular smbclient || return 126
 	_smbclient_bin_set; _bin="$_SMBCLIENT_BIN_RET"
 	[[ -n $_bin ]] || return 127
 	if [[ -e $_session/registered ]]; then
@@ -19243,7 +19128,6 @@ unset LD_LIBRARY_PATH
 #因接收USER_ID環境變量問題故將函數放在此處
 # dex 調用 wrapper: _dex_debug=1 時記錄每次調用到 speed_debug/dex_call.log (用於確認批量/預掃是否生效)
 # 平時 _dex_debug 為 0, 零額外開銷; 要監控時在腳本開頭或環境設 _dex_debug=1
-# ===== Dex、Wi-Fi 與自動更新 =====
 _dex_context_from_args() {
 	local _a _class="" _next=0
 	for _a in "$@"; do
@@ -19467,7 +19351,7 @@ _speed_debug_append_stderr_filtered() {
 			printf '%s\n' "$_line" >> "$_cmd_log" 2>/dev/null
 			;;
 		'HTTP 0')
-			# HttpUtil 更新檢查/普通 GET 離線時會輸出 HTTP 0；流程已有「更新取得失敗」提示，這裡只收進 command.log。
+			# HttpUtil reports HTTP 0 on a transport error.
 			mkdir -p "${_cmd_log%/*}" 2>/dev/null
 			printf '%s\n' "$_line" >> "$_cmd_log" 2>/dev/null
 			;;
@@ -19626,27 +19510,6 @@ _dex() {
 	return $_dex_rc
 }
 
-# 批量 dex 調用 wrapper：xargs 不能直接使用 alias / shell function，
-# 所以批量恢復統一集中到這裡，避免 _flush_batch_appstate 內散落多段 xargs app_process。
-# 用法: _dex_xargs <HiddenApiUtil方法> <輸入檔> [輸出檔]
-_dex_xargs() {
-	local _method="$1" _in="$2" _out="$3" _tmp _rc
-	[[ -n $_method && -s $_in ]] || return 0
-	_tmp="${TMPDIR:-/data/local/tmp}/.dex_xargs_${_method}_${$}_$RANDOM"
-	local _xerr="${TMPDIR:-/data/local/tmp}/.dex_xargs_stderr_${_method}_${$}_$RANDOM"
-	_dex_export_classpath
-	xargs "$DEX_APP_PROCESS_BIN" "$DEX_APP_PROCESS_BASE" com.xayah.dex.HiddenApiUtil "$_method" "$USER_ID" < "$_in" > "$_tmp" 2>"$_xerr"
-	_rc=$?
-	_dex_append_nonhuman_stderr "$_xerr"
-	rm -f "$_xerr" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}
-	_dex_translate_file "$_tmp" "HiddenApiUtil:$_method"
-	if [[ -n $_out ]]; then
-		_dex_filter_human_stdout < "$_tmp" > "$_out"
-	fi
-	rm -f "$_tmp" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}
-	return $_rc
-}
-
 # HiddenApi / Notification AF_UNIX daemon：熱路徑避免每次 app_process 重啟。
 _dex_result_parse_status() {
 	local _status="$1" _prefix="$2" _tag="" _code="" _name="" _rest="" _rc _origin=transport
@@ -19752,7 +19615,7 @@ _dex_daemon_stop_owned() {
 	local _tag="$1" _pidfile="$2" _socket="$3" _out="$4" _cmd_pattern="$5" _ready_var="$6" _start_lock="${7:-}" _keep_lock="${8:-}" _probe_fn="${9:-}"
 	local _pid="" _cmdline="" _owned=0
 	[[ -n $_tag ]] && _dex_watchdog_stop "$_tag"
-	_pid="$(cat "$_pidfile" 2>/dev/null)"
+	{ _pid="$(< "$_pidfile")"; } 2>/dev/null
 	case $_pid in ''|*[!0-9]*) _pid="" ;; esac
 	if [[ -n $_pid ]] && kill -0 "$_pid" 2>/dev/null; then
 		_cmdline="$(_webdav_proc_cmdline "$_pid")"
@@ -19874,7 +19737,7 @@ _root_daemon_ensure() {
 	_root_daemon_stop keep_lock
 	printf '%s' '' > "$_out" 2>/dev/null || { rmdir "$_ROOT_DAEMON_START_LOCK" 2>/dev/null; return 1; }
 	_err="$(_speed_debug_log_path root_daemon_stderr.log)"
-	_speedbackup_tool_verify_once speednative 1 || { rmdir "$_ROOT_DAEMON_START_LOCK" 2>/dev/null; return 1; }
+	_speedbackup_tool_is_regular speednative || { rmdir "$_ROOT_DAEMON_START_LOCK" 2>/dev/null; return 1; }
 	export SPEEDBACKUP_FILEOPS_NATIVE="$filepath/speednative"
 	_dex_export_classpath || { rmdir "$_ROOT_DAEMON_START_LOCK" 2>/dev/null; return 1; }
 	nohup "$DEX_APP_PROCESS_BIN" "$DEX_APP_PROCESS_BASE" com.xayah.dex.SpeedBackupRootDaemon daemonunix "$_ROOT_DAEMON_SOCKET" 1800 "$SPEEDBACKUP_MAIN_PID" > "$_out" 2>>"$_err" &
@@ -19944,7 +19807,7 @@ _root_daemon_prewarm_bg() {
 _root_daemon_prewarm_stop() {
 	local _reason="${1:-cleanup}" _pid="" _file
     for _file in "$_ROOT_DAEMON_PREWARM_PID_FILE" "${TMPDIR}/.native_daemon_prewarm.pid"; do
-	_pid="$(cat "$_file" 2>/dev/null)"
+	{ _pid="$(< "$_file")"; } 2>/dev/null
 	case $_pid in ''|*[!0-9]*) _pid="" ;; esac
 	if [[ -n $_pid ]] && _daemon_pid_identity_matches "$_file" "$_pid"; then
 		_event_terminate_pid "$_pid" "root_daemon_prewarm_stop_$_reason"
@@ -21058,7 +20921,6 @@ _speed_debug_dex_full_test() {
 	BACKUP_WIFI_ENABLE="${backup_wifi_enable:-1}" \
 	REMOTE_TYPE="${remote_type:-}" \
 	SB_SELFTEST_LEVEL="$_level" \
-	CHANGELOG_URL="${SPEED_DEBUG_DEX_TEST_URL:-https://api.github.com/repos/XayahSuSuSu/Android-DataBackup/releases/latest}" \
 	sh "$_script" "$_target" "${USER_ID:-0}"
 	_rc=$?
 	{
@@ -21084,7 +20946,6 @@ _speed_debug_dex_full_test() {
 
 # Keep the restored diagnostic callable without adding work to normal APK startup.
 [[ ${SPEED_DEBUG_DEEP_SELF_TEST:-0} != 1 ]] || _speed_debug_dex_full_test
-# Removed unused legacy tools scan; active update discovery is kept below.
 # 等待指定子程序並提供 timeout：
 # - 有 pidfd 時：procwait 阻塞 poll(pidfd)，另用一顆一次性 sleep 作 watchdog。
 # - 核心不支援 pidfd / 工具缺失：回傳 125，呼叫端使用原有限輪詢保底。
@@ -22025,7 +21886,6 @@ _speedbackup_translate_file_once() {
 _conf_load_literal "$conf_path" 'Shell_LANG|Output_path' || exit 1
 _speedbackup_runtime_language
 _speedbackup_script_convert_and_reload
-# 447: 啟動時補同步既有 Backup_* 內嵌 tools 與入口 wrapper，修正先前自動更新只更新主目錄 tools/ 的情境。
 _download_txn_recover_startup || { echoRgb "下載回復失敗，已停止啟動以保留備份" 0; exit 1; }
 # APK 安裝統一走 installapk() 內部函數。
 # APK 安裝 create/write/commit 回退 shell pm session；Dex install executor 不再接入正式恢復路徑。
@@ -27801,7 +27661,7 @@ _cgroup_freezer_daemon_final_stop_unlink() {
 	local _reason="${1:-final_cleanup}" _socket _out _err _rc _flat _pid _status_out _status_flat _status_pid _status_rc _i _alive _socket_alive _stop_confirmed _action
 	_socket="$(_cgroup_freezer_daemon_socket_path)"
 	if [[ ! -S $_socket ]]; then
-		# menu/update/list-only exit often has no cgfreezerd session at all.
+		# A menu-only or list-only run can exit without a cgfreezerd session.
 		# The old no-socket fallback still scanned /proc, and on some Android 16 builds this
 		# could block the EXIT trap before speed_debug final pack / tmpdir cleanup.
 		# Only run the expensive process sweep when this run actually started a batch
@@ -29867,10 +29727,6 @@ _process_observer_action_for_pkg_set() {
 	# 顯式 SPEEDBACKUP_PROCESS_OBSERVER_ACTION 仍可覆蓋 smart policy，方便回到舊全量 restricted。
 	[[ -n ${SPEEDBACKUP_PROCESS_OBSERVER_ACTION:-} ]] && _action="$SPEEDBACKUP_PROCESS_OBSERVER_ACTION"
 	_PROCESS_OBSERVER_ACTION_RET="$_action"
-}
-_process_observer_action_for_pkg() {
-	_process_observer_action_for_pkg_set "$@"
-	_sb_println "$_PROCESS_OBSERVER_ACTION_RET"
 }
 
 
@@ -33661,7 +33517,7 @@ _restore_install_with_hybrid_installer_pm() {
 	_run_evidence_dir_set
 	local _session_log="$_RUN_EVIDENCE_DIR/install_session.log"
 	[[ -n $_pkg && $_inst_pkg = com.android.vending && -d $_apk_src && -d $_inst_data_dir ]] || return 1
-	_speedbackup_tool_verify_once speednative 1 || return 1
+	_speedbackup_tool_is_regular speednative || return 1
 	_restore_install_options_set "$_inst_pkg"; _bypass="$_RESTORE_INSTALL_BYPASS"
 	# Native creates as installer UID, always -r -t, with no PM -i argument.
 	local _PM_INSTALLER_ARG=""
@@ -34970,7 +34826,7 @@ _remote_stream_wait_pid_busy_abortable() {
 		local _event_err_log="${SPEED_DEBUG_ERR_LOG:-/dev/null}" _eventwait_out="" _eventwait_rc=125 _event_rest
 		_speed_debug_log "BUSY_STEP tag=$_tag pid=$_pid mode=remote_fastfail_abort_event waitMode=event fifo=$_fifo msg=$_msg"
 		if [[ $_wait_mode = event ]] && _eventwait_fifo_identity_capable; then
-			_speedbackup_tool_verify_once eventwait 0 >/dev/null 2>&1 || true
+			_speedbackup_tool_is_regular eventwait >/dev/null 2>&1 || true
 			_eventwait_out="$TMPDIR/.eventwait_${$}_$RANDOM.out"
 			"$EVENT_EVENTWAIT_BIN" "$_fifo" "$_pid" "$TMPDIR/.remote_stream_fatal" "${SPEEDBACKUP_REMOTE_STREAM_EVENTWAIT_TIMEOUT_MS:-0}" "$_tag" "${_start:--}" > "$_eventwait_out" 2>>"$_event_err_log"
 			_eventwait_rc=$?
@@ -35762,9 +35618,9 @@ _appstate_label_for_pkg() {
 }
 
 _appstate_ssaid_report_line() {
-	local _bucket="$1" _pkg="$2" _expected="$3" _actual="$4" _msg="$5" _label _display_line
+	local _bucket="$1" _pkg="$2" _expected="$3" _actual="$4" _msg="$5" _label="$6" _display_line
 	[[ -n $_pkg ]] || return 0
-	_label="$(_appstate_label_for_pkg "$_pkg")"
+	[[ -n $_label ]] || _label="$(_appstate_label_for_pkg "$_pkg")"
 	# 終端 SSAID 顯示只保留「應用名 (包名)」，避免 expected/actual 長 SSAID 值刷屏與換行。
 	# 完整 expected/actual/message 仍保留在 speed_debug/ssaid_restore_report.tsv。
 	_display_line="$_label ($_pkg)"
@@ -35773,17 +35629,28 @@ _appstate_ssaid_report_line() {
 }
 
 _appstate_ssaid_collect_restore_output() {
-	local _out="$1" _action _pkg _expected _actual _msg
+	local _out="$1" _action _pkg _expected _actual _msg _labels=/dev/null _label _rc=0
 	_appstate_result_read "$_out" restore || return 1
 	_SSAID_RESTORED=$_APPSTATE_SSAID_RESTORED; _SSAID_SAME=$_APPSTATE_SSAID_SAME
 	_SSAID_FAILED=$_APPSTATE_SSAID_FAILED; _SSAID_CHECKED=$_APPSTATE_SSAID_CHECKED
+	[[ -s $_out.ssaid ]] || return 0
+	# Small reports finish faster without starting a native indexer.
+	if ((_SSAID_RESTORED + _SSAID_SAME + _SSAID_FAILED + _SSAID_CHECKED > 3)); then
+		_labels="$_out.labels"
+		_speedscan_cmd profile ssaid-labels "$_out.ssaid" "$TMPDIR/.appstate_label_map" "$TMPDIR/.batch_appstate_ndjson" > "$_labels" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null} || {
+			rm -f "$_labels" 2>/dev/null
+			_labels=/dev/null
+		}
+	fi
 	while IFS="$SB_TAB" read -r _action _pkg _expected _actual _msg; do
+		IFS= read -r _label <&3 || _label=""
 		case $_action in
-		restored|same|failed|checked) _appstate_ssaid_report_line "$_action" "$_pkg" "$_expected" "$_actual" "$_msg" ;;
-		*) return 1 ;;
+		restored|same|failed|checked) _appstate_ssaid_report_line "$_action" "$_pkg" "$_expected" "$_actual" "$_msg" "$_label" ;;
+		*) _rc=1; break ;;
 		esac
-	done < "$_out.ssaid"
-	return 0
+	done < "$_out.ssaid" 3< "$_labels" || _rc=1
+	[[ $_labels = /dev/null ]] || rm -f "$_labels" 2>/dev/null
+	return "$_rc"
 }
 
 _appstate_ssaid_report_emit() {
@@ -39236,8 +39103,6 @@ _live_query_start() {
 	alias awk >/dev/null 2>&1 && return 1
 	_LQ_AWK_EXEC=${ whence -p awk; }
 	[[ -n ${busybox:-} && $_LQ_AWK_EXEC -ef $busybox && -x $_LQ_AWK_EXEC ]] || return 1
-	_speedbackup_tool_sha_table busybox >/dev/null 2>&1 || return 1
-	local _awk_sha=$_SPEEDBACKUP_TOOL_EXPECTED_SHA_RET
 	_speedscan_path_set >/dev/null 2>&1 || return 1
 	IFS= read -r _LQ_OWNER_PID < /proc/self/stat || return 1
 	_LQ_OWNER_PID=${_LQ_OWNER_PID%% *}
@@ -39245,7 +39110,7 @@ _live_query_start() {
 	_LQ_UMASK=${ umask; }
 	_LQ_LOCALES="${LC_NUMERIC-}|${LC_COLLATE-}|${LC_MESSAGES-}|${TZ-}"
 	_LQ_ENV=${ export -p; }
-	"$_SPEEDSCAN_PATH_RET" live-query "$_LQ_OWNER_PID" "$TMPDIR" "$_LQ_AWK_EXEC" "$_awk_sha" 3>&2 2>/dev/null |&
+	"$_SPEEDSCAN_PATH_RET" live-query "$_LQ_OWNER_PID" "$TMPDIR" "$_LQ_AWK_EXEC" 3>&2 2>/dev/null |&
 	_LQ_PID=$!
 	exec 5<&p
 	exec 6>&p

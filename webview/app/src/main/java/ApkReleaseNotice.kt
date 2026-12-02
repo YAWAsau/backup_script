@@ -33,8 +33,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -192,51 +190,7 @@ internal object ApkReleaseFeed {
     return release
 }
 
-private fun formatReleaseNotes(raw:String):AnnotatedString = buildAnnotatedString {
-    val lines=raw.replace("\r\n","\n").trim().lines()
-    var first=true
-    for(line in lines) {
-        val trimmed=line.trim()
-        if(trimmed.isEmpty()) {
-            if(!first) append("\n")
-            continue
-        }
-        if(!first) append("\n")
-        first=false
-        val isHeading=trimmed.startsWith("#")
-        val cleaned=when {
-            isHeading -> trimmed.trimStart('#').trim()
-            trimmed.startsWith("- ") || trimmed.startsWith("* ") -> "• " + trimmed.substring(2).trim()
-            else -> trimmed
-        }.replace("`","")
-        if(isHeading) {
-            pushStyle(SpanStyle(fontWeight=FontWeight.SemiBold))
-            append(cleaned.replace("**",""))
-            pop()
-        } else {
-            var idx=0
-            while(idx<cleaned.length) {
-                val open=cleaned.indexOf("**",idx)
-                if(open<0) {
-                    append(cleaned.substring(idx))
-                    break
-                }
-                val close=cleaned.indexOf("**",open+2)
-                if(close<0) {
-                    append(cleaned.substring(idx))
-                    break
-                }
-                if(open>idx) append(cleaned.substring(idx,open))
-                pushStyle(SpanStyle(fontWeight=FontWeight.SemiBold))
-                append(cleaned.substring(open+2,close))
-                pop()
-                idx=close+2
-            }
-        }
-    }
-}
-
-@Composable internal fun ApkReleaseNotice(release:ApkRelease?, style:String, background:Color, foreground:Color, accent:Color) {
+@Composable internal fun ApkReleaseNotice(release:ApkRelease?, language:String, style:String, background:Color) {
     val context=LocalContext.current
     val update=release ?: return
     val isMaterial=LocalNativeMaterial.current
@@ -256,7 +210,6 @@ private fun formatReleaseNotes(raw:String):AnnotatedString = buildAnnotatedStrin
     val pillBorder=if(isMaterial)Color.Transparent else dialogAccent.copy(alpha=0.35f)
     val noteBg=if(isMaterial)MaterialTheme.colorScheme.surfaceContainer else if(dialogDark)Color.White.copy(alpha=0.05f) else Color.Black.copy(alpha=0.04f)
     val noteBorder=if(isMaterial)MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.5f) else dialogInk.copy(alpha=0.08f)
-    val formattedNotes=remember(update.notes){ formatReleaseNotes(update.notes) }
     val sizeText=remember(update.sizeBytes){ if(update.sizeBytes>0L) Formatter.formatShortFileSize(context,update.sizeBytes) else "" }
 
     Box(
@@ -344,7 +297,14 @@ private fun formatReleaseNotes(raw:String):AnnotatedString = buildAnnotatedStrin
                     }
                 }
             }
-            if(formattedNotes.isNotEmpty()) {
+            if(update.notes.isNotBlank()) {
+                val formattedNotes = key(update.notes, language) {
+                    produceState<AnnotatedString?>(null, show) {
+                        if (show && value == null) value = withContext(Dispatchers.Default) {
+                            formatReleaseNotes(update.notes) { NativeCatalog.get(context).text(it, language) }
+                        }
+                    }.value
+                }
                 Column(
                     modifier=Modifier
                         .fillMaxWidth()
@@ -359,7 +319,7 @@ private fun formatReleaseNotes(raw:String):AnnotatedString = buildAnnotatedStrin
                         style=nativeTextStyle(color=dialogInk,fontSize=13.sp,fontWeight=FontWeight.SemiBold,scale=uiScale)
                     )
                     BasicText(
-                        text=formattedNotes,
+                        text=formattedNotes ?: AnnotatedString(label("載入中…")),
                         modifier=Modifier.fillMaxWidth().heightIn(max=220.dp).verticalScroll(rememberScrollState()),
                         style=nativeTextStyle(color=dialogInk.copy(alpha=0.88f),fontSize=13.sp,scale=uiScale)
                     )

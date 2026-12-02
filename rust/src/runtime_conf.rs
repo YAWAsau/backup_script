@@ -293,8 +293,6 @@ fn migrate(text: &str, backup: bool) -> io::Result<String> {
         let item = Field {
             key: key.to_string(),
             value: default_val.to_string(),
-            start: 0,
-            end: 0,
         };
         if let Some(pos) = fields.iter().position(|f| f.key == anchor) {
             fields.insert(pos + 1, item);

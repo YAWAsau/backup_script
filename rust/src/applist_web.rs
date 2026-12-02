@@ -1911,10 +1911,10 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
             }
             continue;
         }
-        let config_before=configs.values().find_map(|s|s.as_ref().ok()).map(|s|s.original.clone());
         if appearance_request(&mut stream, &req) { continue; }
-        if language_request(&mut stream, &req, configs.values_mut().find_map(|s|s.as_mut().ok()), None).is_some() {
-            configs_saved |= config_before!=configs.values().find_map(|s|s.as_ref().ok()).map(|s|s.original.clone());
+        if req.path == LANGUAGE_PATH {
+            let config = configs.values_mut().find_map(|s| s.as_mut().ok());
+            configs_saved |= language_request(&mut stream, &req, config, None);
             continue;
         }
         // Existing ping is sent only after recent user interaction; preserve that keepalive.
@@ -2133,9 +2133,10 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
                 );
             }
             ("GET", "/api/sizes") => {
+                let known_revision = req.headers.get("x-size-revision").and_then(|value| value.parse::<u64>().ok());
                 let body = size_scanner
                     .as_ref()
-                    .map(|s| s.snapshot_json())
+                    .map(|s| s.snapshot_json(known_revision))
                     .unwrap_or_else(|| "{\"done\":true,\"revision\":0,\"sizes\":{}}".to_string());
                 let _ = respond(&mut stream, "200 OK", "application/json", &body);
             }
@@ -2404,8 +2405,12 @@ fn web_preference(key:&str,default:&str,valid:fn(&str)->bool,save:Option<&str>)-
     Ok(values.get(key).and_then(|v|normalize_preference(key,v)).unwrap_or_else(||default.into()))
 }
 
-fn language_request(stream: &mut UiStream, req: &Request, config: Option<&mut Session>, queue: Option<&Path>) -> Option<bool> {
-    if req.path!="/api/language" {return None;}
+const LANGUAGE_PATH: &str = "/api/language";
+
+// Return whether the session's config changed on disk, including commits
+// followed by a failed readback, preference update, or HTTP response.
+fn language_request(stream: &mut UiStream, req: &Request, config: Option<&mut Session>, queue: Option<&Path>) -> bool {
+    let mut config_changed = false;
     let result=match req.method.as_str(){
         "GET" if req.body.is_empty()=>web_language(None),
         "POST" if req.headers.get("content-type").is_some_and(|v|v=="text/plain;charset=UTF-8")=> (||->io::Result<String>{
@@ -2414,19 +2419,19 @@ fn language_request(stream: &mut UiStream, req: &Request, config: Option<&mut Se
                 let output=super::web_settings::language(&state.original,&req.body)?;
                 state.save_text(&output)?;
                 // Record the committed write even if a concurrent replacement prevents revalidation.
-                state.original=output.clone();
+                config_changed = output != state.original;
+                state.original = output;
                 let (actual,metadata)=read(&state.path)?;
-                if actual!=output{return Err(err("語言已寫入，但設定隨後變更，請重新開啟"));}
-                state.original=actual;state.metadata=metadata;
+                if actual!=state.original{return Err(err("語言已寫入，但設定隨後變更，請重新開啟"));}
+                state.metadata=metadata;
             }
             if let Some(dir)=queue {web_console::queue_language(dir,&req.body)?;}
             web_language(Some(&req.body))
         })(),
         _=>Err(err("invalid language request")),
     };
-    let success=result.is_ok();
     match result {Ok(text)=>{let _=respond(stream,"200 OK","text/plain",&text);},Err(e)=>{ui_error("preferences", &e.to_string());let _=respond(stream,"400 Bad Request","text/plain",&e.to_string());}}
-    Some(success)
+    config_changed
 }
 
 // Called by the shell only at idle/completion boundaries. Never executes a job.
@@ -2726,6 +2731,49 @@ mod metadata_resume_tests {
         assert!(session.save_text("overwrite").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(),"# external change\n");
         fs::remove_file(&path).unwrap();fs::remove_dir(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod language_commit_tests {
+    use super::*;
+
+    #[test]
+    fn track_changed_config_even_when_followup_fails() {
+        let dir = std::env::temp_dir().join(format!("sb-language-{}", random_hex().unwrap()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("backup_settings.json");
+        let original = super::super::web_settings::language("Shell_LANG=0\n", "zh-Hant").unwrap();
+        fs::write(&path, &original).unwrap();
+        let mut state = Session::new(&path, false).unwrap();
+
+        // An unavailable console queue rejects the request after config publication
+        // and refresh, before any real global preference can be read or written.
+        let missing_queue = dir.join("missing");
+        let send = |state: &mut Session, text: &str| {
+            let req = Request {
+                method: "POST".into(), path: LANGUAGE_PATH.into(), body: text.into(),
+                headers: BTreeMap::from([("content-type".into(), "text/plain;charset=UTF-8".into())]),
+            };
+            let (mut server, mut client) = UiStream::pair().unwrap();
+            let changed = language_request(&mut server, &req, Some(state), Some(&missing_queue));
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 400 Bad Request"));
+            changed
+        };
+        assert!(!send(&mut state, "invalid"));
+        assert!(!send(&mut state, "zh-Hant"));
+        assert_eq!(state.original, original);
+        assert!(send(&mut state, "zh-Hans"));
+        let changed = super::super::web_settings::language(&original, "zh-Hans").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+        assert_eq!(state.original, changed);
+        fs::write(&path, &original).unwrap();
+        assert!(!send(&mut state, "zh-Hant"));
+        assert_eq!(state.original, changed);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 

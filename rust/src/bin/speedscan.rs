@@ -10489,7 +10489,6 @@ pub(crate) fn run() {
     }
     let args: Vec<String> = argv_utf8_or_exit();
     let rc = match args.get(1).map(|s| s.as_str()) {
-        Some("tool-sha-cache") => crate::tool_sha_cache::run(&args[2..]),
         Some("file-transfer-metrics") => payload_stats::file_transfer_command(&args[2..]),
         Some("live-query") => live_query::run(&args[2..]),
         Some("smb-publisher") => crate::smb_publisher::run(&args[2..]),

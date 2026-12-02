@@ -6,5 +6,7 @@ public final class NativeLanguage {
     public static String normalize(String value){return "zh-Hans".equals(value)?"zh-Hans":"zh-Hant";}
     public static void set(String value){current=normalize(value);}
     public static String get(){return current;}
+    // The first Activity frame can draw before the model worker loads OpenCC.
+    public static String openingText(){return "zh-Hans".equals(current) ? "正在打开…" : "正在開啟…";}
     public static String text(Context context,String value){return NativeCatalog.Companion.get(context).text(value,current);}
 }

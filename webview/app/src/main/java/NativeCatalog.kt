@@ -53,8 +53,8 @@ internal class NativeCatalog(context:Context) {
         }}
         visit(model)
     }
-    val communityUrl=context.assets.open("community.json").bufferedReader().use{JSONObject(it.readText()).getString("url")}
-    private val settings=context.assets.open("settings-labels.json").bufferedReader().use{JSONObject(it.readText())}
+    val communityUrl by lazy { context.assets.open("community.json").bufferedReader().use{JSONObject(it.readText()).getString("url")} }
+    private val settings by lazy { context.assets.open("settings-labels.json").bufferedReader().use{JSONObject(it.readText())} }
     fun label(key:String)=if(key=="backup_location")"備份位置" else settings.getJSONObject("labels").optString(key,key)
     fun help(key:String)=when(key){
         "backup_location"->"切換本地或遠端備份；保留已設定的遠端協定、地址與帳密。"

@@ -43,8 +43,6 @@ public class NetworkUtil {
                 || WifiUriAdapter.UNSUPPORTED.equals(message) || WifiUriAdapter.UNREPRESENTABLE.equals(message)) return message;
         return "UNSPECIFIED";
     }
-    private static final String NETWORK_PREFIX = "network";
-    private static final String NETWORK_SPLIT_SYMBOL = "_";
     private static final String[] SKIP_FIELDS = {"mNetworkSeclectionDisableCounter"};
 
     private static void onHelp() {

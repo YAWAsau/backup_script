@@ -501,10 +501,6 @@ fn execute(op: &str, v: &V, a: &Vars, file: &str) -> Result<Vec<V>, String> {
         && matches!(
             op,
             "webdav-contract"
-                | "release-tag"
-                | "release-body"
-                | "release-assets"
-                | "release-digest"
                 | "soc-info"
                 | "root-field"
                 | "device-log"
@@ -630,18 +626,6 @@ fn execute(op: &str, v: &V, a: &Vars, file: &str) -> Result<Vec<V>, String> {
             }
             one(out)
         }
-        "release-tag" => one(alt(v, "tag_name", empty)),
-        "release-body" => one(alt(v, "body", empty)),
-        "release-assets" => Ok(values(&g(v, "assets"))
-            .iter()
-            .map(|v| g(v, "browser_download_url"))
-            .filter(V::truth)
-            .collect()),
-        "release-digest" => Ok(values(&g(v, "assets"))
-            .iter()
-            .filter(|v| is(v, "browser_download_url", &var(a, "url")))
-            .map(|v| alt(v, "digest", string("")))
-            .collect()),
         "soc-info" => {
             use std::io::Read;
             let mut cpu=String::new();
@@ -1726,6 +1710,16 @@ pub(super) fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retired_release_queries_are_unknown_for_any_document_type() {
+        let vars = Vars::new();
+        for name in ["release-tag", "release-body", "release-assets", "release-digest"] {
+            for input in [r#"{"tag_name":"v1","body":"notes","assets":[]}"#, "[]", "null", "1"] {
+                let value = parse(input).unwrap();
+                assert_eq!(execute(name, &value, &vars, "-").err(), Some(format!("unknown JSON operation: {name}")));
+            }
+        }
+    }
     #[test]
     fn borrowed_metadata_reads_match_materialized_readers() {
         for text in [r#"{"a":{"k":null},"b":{"k":false},"c":{"k":7}}"#,

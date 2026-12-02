@@ -713,6 +713,62 @@ fn queue(input: &str, output: &str) -> Result<(), String> {
     }
     fs::write(output, out).map_err(|e| e.to_string())
 }
+
+// Return one display label per Dex SSAID row, in input order. The Shell keeps
+// ownership of the report format and handles noncanonical legacy inputs.
+fn ssaid_labels(results: &str, map: &str, queue: &str, mut output: impl Write) -> Result<(), String> {
+    let rows = fs::read_to_string(results).map_err(|e| e.to_string())?;
+    let mut packages = Vec::new();
+    for row in rows.lines() {
+        let mut fields = row.split('\t');
+        if !matches!(fields.next(), Some("restored" | "same" | "failed" | "checked")) {
+            return Err("noncanonical SSAID row".into());
+        }
+        let pkg = fields.next().ok_or("missing package")?;
+        if !pkg.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            || !pkg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+        {
+            return Err("noncanonical package".into());
+        }
+        packages.push(pkg);
+    }
+    let map = match fs::read_to_string(map) {
+        Ok(map) => map,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut labels = HashMap::new();
+    for row in map.split('\n') {
+        let mut fields = row.split('\t');
+        if let (Some(pkg), Some(label)) = (fields.next(), fields.next()) {
+            if !label.is_empty() {
+                labels.insert(pkg, label.to_owned());
+            }
+        }
+    }
+    let missing: HashSet<_> = packages.iter().copied().filter(|pkg| !labels.contains_key(pkg)).collect();
+    if !missing.is_empty() {
+        let queue = File::open(queue).map_err(|e| e.to_string())?;
+        for row in BufReader::new(queue).lines() {
+            let record = parse(&row.map_err(|e| e.to_string())?)?;
+            let Some(pkg) = record.get("packageName").and_then(V::text).and_then(|p| missing.get(p)) else { continue };
+            if let Some(value) = record.get("package").and_then(|p| p.get("label")).filter(|v| v.truth()) {
+                // The old raw JSON lookup piped its output through tail -n 1.
+                let label = value.text().ok_or("non-string label")?.rsplit('\n').next().unwrap_or("");
+                labels.insert(*pkg, label.to_owned());
+            }
+        }
+    }
+    let mut out = String::new();
+    for pkg in packages {
+        let label = labels.get(pkg).map(String::as_str).filter(|s| !s.is_empty()).unwrap_or(pkg);
+        if label.contains('\0') { return Err("binary label".into()); }
+        out.push_str(label);
+        out.push('\n');
+    }
+    output.write_all(out.as_bytes()).map_err(|e| e.to_string())
+}
+
 pub(super) fn run(args: &[String]) -> i32 {
     let r = (|| -> Result<(), String> {
         match args.get(2).map(String::as_str) {
@@ -721,6 +777,7 @@ pub(super) fn run(args: &[String]) -> i32 {
             Some("module-attach") if args.len()==6 => attach_module(&args[3],&args[4],&args[5]),
             Some("icon-attach") if args.len()==7 => attach_icon(&args[3],&args[4],&args[5],&args[6]),
             Some("queue") if args.len() == 5 => queue(&args[3], &args[4]),
+            Some("ssaid-labels") if args.len() == 6 => ssaid_labels(&args[3], &args[4], &args[5], io::stdout().lock()),
             Some("compact") if args.len() == 3 => {
                 let mut s = String::new();
                 io::stdin()
@@ -841,6 +898,38 @@ pub(super) fn check_json_metadata(raw: &str) -> Result<bool, ()> {
     let values = json_ops::documents(raw).map_err(|_| ())?;
     let last = values.last().filter(|v| v.truth()).ok_or(())?;
     Ok(json_ops::metadata_valid(last))
+}
+
+#[cfg(test)]
+mod ssaid_label_tests {
+    use super::*;
+
+    #[test]
+    fn ordered_labels_match_legacy_lookup_and_reject_misaligned_rows() {
+        let root = std::env::temp_dir().join(format!("sb-ssaid-labels-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let (rows, map, queue) = (root.join("rows"), root.join("map"), root.join("queue"));
+        let lookup = |out: &mut Vec<u8>| ssaid_labels(rows.to_str().unwrap(), map.to_str().unwrap(), queue.to_str().unwrap(), out);
+        fs::write(&rows, "same\ta.pkg\nchecked\tb.pkg\nrestored\ta.pkg\nfailed\tc.pkg\n").unwrap();
+        fs::write(&map, "a.pkg\told\na.pkg\tnew\textra\na.pkg\t\n").unwrap();
+        fs::write(&queue, r#"{"packageName":"a.pkg","package":{"label":"ignored"}}
+{"packageName":"b.pkg","package":{"label":"first"}}
+{"packageName":"b.pkg","package":{"label":"line1\n 行2\t"}}
+"#).unwrap();
+        let mut out = Vec::new();
+        lookup(&mut out).unwrap();
+        assert_eq!(out, "new\n 行2\t\nnew\nc.pkg\n".as_bytes());
+        fs::remove_file(&queue).unwrap();
+        fs::write(&rows, "same\ta.pkg\n").unwrap();
+        out.clear();
+        lookup(&mut out).unwrap();
+        assert_eq!(out, b"new\n");
+        fs::write(&rows, "same\ta.pkg\n\trestored\tb.pkg\n").unwrap();
+        out.clear();
+        assert!(lookup(&mut out).is_err());
+        assert!(out.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]

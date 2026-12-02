@@ -29,7 +29,6 @@ import kotlin.system.exitProcess
  *   body bytes
  */
 object AppStateUtil {
-    private val VERSION = DexBuildInfo.VERSION
     private const val DEFAULT_IDLE_TIMEOUT_SEC = 1800L
 
     @JvmStatic

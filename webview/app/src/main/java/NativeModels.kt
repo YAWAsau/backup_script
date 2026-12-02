@@ -127,6 +127,31 @@ internal class NativeSelection(private val context:android.content.Context) {
         val keys = apps.associateWith { collator.getCollationKey(it.getString("label")) }
         apps = apps.sortedWith(compareBy<JSONObject> { !it.getString("pkg").startsWith("@picker:") }.thenBy { keys.getValue(it) }.thenBy { it.getString("pkg") })
     }
+    data class Summary(val selected:Int,val active:Int,val apkOnly:Int,val edits:Int,val bytes:Long,val unknown:Boolean)
+    fun summary():Summary {
+        var selected=0
+        var active=0
+        var apkOnly=0
+        var edits=0
+        var bytes=0L
+        var unknown=false
+        for (app in apps) {
+            val checked=app.getBoolean("selected")
+            val apk=app.getBoolean("apk")
+            if (checked!=app.getBoolean("original") || apk!=app.getBoolean("originalApk")) edits++
+            if (!checked) continue
+            selected++
+            if (app.optBoolean("removed")) continue
+            active++
+            if (apk) apkOnly++
+            val apkBytes=app.optLong("apkBytes",-1)
+            val dataBytes=app.optLong("dataBytes",-1)
+            bytes+=apkBytes.coerceAtLeast(0)
+            if (!apk) bytes+=dataBytes.coerceAtLeast(0)
+            if (apkBytes<0 && dataBytes<0) unknown=true
+        }
+        return Summary(selected,active,apkOnly,edits,bytes,unknown)
+    }
     fun changed()=apps.filter{it.getBoolean("selected")!=it.getBoolean("original")||it.getBoolean("apk")!=it.getBoolean("originalApk")}
     private data class SearchText(val label:String,val pkg:String,val display:String,val language:String,val text:String,val lowerLabel:String)
     private val searchText=java.util.IdentityHashMap<JSONObject,SearchText>()

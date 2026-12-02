@@ -1002,7 +1002,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
         }
         model.put("backRoute",destination)
         // Only the managed ordinary submenu cancel/return contract hands back to
-        // the main menu. Inputs, confirmations, countdowns and external sessions do not.
+        // the main menu. Older menu servers mark their timed prompts with skipAfter.
         model.put("returnToMenu",menu.optBoolean("managed")&&menu.getJSONArray("info").length()==0&&
             group.isEmpty()&&legal.isEmpty()&&!wallpaper&&!theme&&!submissionBlocked&&
             !menu.optBoolean("input")&&!menu.optBoolean("multi")&&!menu.optBoolean("confirm")&&

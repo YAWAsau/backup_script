@@ -63,18 +63,26 @@ final class NativeApi implements AutoCloseable {
     }
 
     private String request(String route, String body) throws IOException {
+        return request(route, body, -1);
+    }
+
+    String sizes(long knownRevision) throws IOException {
+        return request("sizes", null, knownRevision);
+    }
+
+    private String request(String route, String body, long knownRevision) throws IOException {
         if (route == null || !route.matches("[a-z][a-z0-9-]{0,63}"))
             throw new IllegalArgumentException("Invalid API route");
         final boolean trace = android.util.Log.isLoggable("SpeedBackupTiming", android.util.Log.DEBUG);
         if (trace) android.os.Trace.beginSection("NativeApi." + route);
         try {
-            return requestUntraced(route, body);
+            return requestUntraced(route, body, knownRevision);
         } finally {
             if (trace) android.os.Trace.endSection();
         }
     }
 
-    private String requestUntraced(String route, String body) throws IOException {
+    private String requestUntraced(String route, String body, long knownRevision) throws IOException {
         final long started = android.os.SystemClock.elapsedRealtime();
         byte[] input = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
         if (input != null && input.length > MAX_BYTES) throw new IOException("Request too large");
@@ -92,6 +100,7 @@ final class NativeApi implements AutoCloseable {
             connection.setReadTimeout(monitor ? 2000 : 18000);
             connection.setRequestProperty("X-SpeedBackup-Token", token);
             connection.setRequestProperty("Content-Type", "text/plain;charset=UTF-8");
+            if (knownRevision >= 0) connection.setRequestProperty("X-Size-Revision", Long.toString(knownRevision));
             connection.setRequestProperty("Cache-Control", "no-store");
             connection.setRequestMethod(input == null ? "GET" : "POST");
             if (input != null) {
@@ -238,10 +247,6 @@ final class NativeApi implements AutoCloseable {
             if(total!=size)throw new IOException("Incomplete wallpaper");
             synchronized(this){if(closed)throw new IOException("Session closed");}
         }finally{synchronized(this){active.remove(c);}c.disconnect();}
-    }
-
-    private static String boundedRead(InputStream stream) throws IOException {
-        return boundedRead(stream, MAX_BYTES);
     }
 
     private static String boundedRead(InputStream stream, int limit) throws IOException {

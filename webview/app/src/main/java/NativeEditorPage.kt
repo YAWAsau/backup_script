@@ -26,7 +26,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             try{
                 var lastRev=-1L
                 while(!closed.get()&&!session.finished){
-                    val payload=JSONObject(api.get("sizes"))
+                    val payload=JSONObject(api.sizes(lastRev))
                     val done=payload.optBoolean("done",true)
                     val rev=payload.optLong("revision",0L)
                     if(rev!=lastRev||done){
@@ -505,9 +505,8 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(kind in setOf("cross","merge"))require(sources.isNotEmpty()&&(kind!="cross"||sources.size==1)&&sources.all{id->timeline.getJSONArray("sources").modelObjects().any{it.getString("id")==id}}){"請選擇時間軸來源帳號"}
         return "\n@timeline\t$kind\t$target\t${sources.joinToString(",")}"
     }
-    private fun appNodes():List<JSONObject>{
+    private fun appNodes(selectedCount:Int):List<JSONObject>{
         val totalCount=selection.apps.size
-        val selectedCount=selection.apps.count{it.getBoolean("selected")}
         val unselectedCount=(totalCount-selectedCount).coerceAtLeast(0)
         val nodes=mutableListOf(c.input("apps:search","搜尋應用名稱或包名",selection.search){selection.search=it;selection.page=0;changed()}.put("inGroup",true).put("search",true).put("placeholder","搜尋應用名稱或包名"))
         nodes+=c.group("apps:toolbar","toolbar",listOf(c.select("apps:filter","篩選",selection.filter,listOf("all" to "全部 $totalCount","yes" to "已選 $selectedCount","no" to "未選 $unselectedCount")){selection.filter=it;selection.page=0;changed()})+listOf("all" to "全選","none" to "清空","invert" to "反選").map{(key,label)->c.button("apps:$key",label){val edited=selection.filtered().filterNot{it.optBoolean("removed")};edited.forEach{val active=if(key=="invert")!it.getBoolean("selected") else key=="all";it.put("selected",active);if(!active)it.put("apk",false)};selection.remember(edited);changed()}})
@@ -570,12 +569,13 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         // Only a managed editor whose Back returns directly to the menu (no confirm dialog)
         // can advertise predictive back to its parent menu. Flow pickers (backup/restore)
         // cancel directly without confirmation even when app selections changed.
-        val directMenuCancel=(flow.isNotEmpty()&&settingsChanged()==0)||
-            (selection.changed().isEmpty()&&settingsChanged()==0&&selection.timeline.optString("mode","match")=="match")
+        val stats by lazy(LazyThreadSafetyMode.NONE) { selection.summary() }
+        val settingsEdits=settingsChanged()
         model.put("returnToMenu",manager.optBoolean("managed")&&!form.authSetup&&
             !submissionUnknown&&!discoveryVisible()&&editing==null&&picker==null&&
             !(panel!="apps"&&manager.optString("panel")=="manager")&&
-            !(panel=="apps"&&selection.page>0)&&directMenuCancel)
+            !(panel=="apps"&&selection.page>0)&&settingsEdits==0&&
+            (flow.isNotEmpty()||(stats.edits==0&&selection.timeline.optString("mode","match")=="match")))
         model.put("backRoute",when {
             submissionUnknown->""
             discoveryVisible()||editing!=null->baseRoute
@@ -594,32 +594,23 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(discoveryVisible()){model.put("screen",discoveryScreen()).put("sectionRoute","editor:discovery");return}
         picker?.let{model.put("picker",it.model());model.put("sectionRoute","picker:${it.identity}");return}
         editing?.let{field->model.put("screen",listScreen(field));return}
-        val nodes=if(panel=="apps")appNodes() else form.rows(panel,if(manager.optBoolean("discoverySetup"))settings.getValue(panel).filter{it.optString("key") in setOf("remote_type","remote_address_mode","remote_smb_identity","remote_webdav_identity","smb_url","smb_remote_user","smb_remote_pass","webdav_url","webdav_remote_user","webdav_remote_pass")}else settings.getValue(panel),c,{settingChanged()},{field->
+        val nodes=if(panel=="apps")appNodes(stats.selected) else form.rows(panel,if(manager.optBoolean("discoverySetup"))settings.getValue(panel).filter{it.optString("key") in setOf("remote_type","remote_address_mode","remote_smb_identity","remote_webdav_identity","smb_url","smb_remote_user","smb_remote_pass","webdav_url","webdav_remote_user","webdav_remote_pass")}else settings.getValue(panel),c,{settingChanged()},{field->
             picker=NativePickerController(session,panel,field){picker=null;settingChanged()};picker!!.loadInitial();changed()
         },{field->openList(field)},{openDiscovery()},lanAvailable,networkMessage,{startAutoConnection()})
         val tabs=if(manager.optString("panel")=="manager" || (manager.optString("panel")=="settings" && manager.optBoolean("backup") && manager.optBoolean("restore") && !form.connectionSetup))listOf("backup" to "備份","restore" to "恢復").filter{manager.optBoolean(it.first)}.map{(key,label)->c.button("editor:panel:$key",label,session.finished){openSettings(key);changed()}.put("selected",key==panel)} else emptyList()
         val title=if(form.authSetup)"認證失敗，請重新輸入帳密" else if(panel!="apps"&&form.connectionSetup)(if(settings.getValue(panel).any{it.optString("key")=="remote_type"&&it.optString("value")=="smb"})"SMB" else "WebDAV")+" 連線設定" else if(panel!="apps")"配置選項" else if(flow=="backup")"選擇備份應用" else if(flow.isNotEmpty())"選擇恢復項目" else if(mode=="remote-delete")"選擇要刪除的備份" else "應用清單"
         val label=if(form.authSetup)"儲存並重試" else if(manager.optBoolean("discoverySetup"))"連線並繼續" else if(flow=="backup")"下一步 · 開始備份" else if(flow.isNotEmpty())"下一步 · 開始恢復" else if(mode=="remote-delete")"刪除所選備份" else "儲存並返回"
-        val count=selection.changed().size+settingsChanged()
-        val selectedApps=if(panel=="apps")selection.apps.filter{!it.optBoolean("removed")&&it.optBoolean("selected")} else emptyList()
+        val count=stats.edits+settingsEdits
         val appSummary=if(panel=="apps"){
-            val fullCount=selectedApps.count{!it.optBoolean("apk")}
-            val apkCount=selectedApps.size-fullCount
-            var estBytes=0L;var hasEst=false;var anyPending=false
-            for(a in selectedApps){
-                val apkB=a.optLong("apkBytes",-1L)
-                val dataB=a.optLong("dataBytes",-1L)
-                if(apkB>=0L){estBytes+=apkB;hasEst=true}
-                if(!a.optBoolean("apk")&&dataB>=0L){estBytes+=dataB;hasEst=true}
-                if(sizesEnabled&&!sizesDone&&(apkB<0L&&dataB<0L))anyPending=true
-            }
-            val estStr=if(anyPending)" · 計算中…" else if(hasEst&&estBytes>0L) " · ${formatBytesShort(estBytes)}" else ""
+            val fullCount=stats.active-stats.apkOnly
+            val apkCount=stats.apkOnly
+            val estStr=if(sizesEnabled&&!sizesDone&&stats.unknown)" · 計算中…" else if(stats.bytes>0L) " · ${formatBytesShort(stats.bytes)}" else ""
             val modStr=if(count>0)" · $count 項已改" else ""
-            if(single || apkCount==0)"已選 ${selectedApps.size} 項$estStr$modStr"
-            else "已選 ${selectedApps.size} 個$estStr\n完整 $fullCount 個 · 僅 APK $apkCount 個$modStr"
+            if(single || apkCount==0)"已選 ${stats.active} 項$estStr$modStr"
+            else "已選 ${stats.active} 個$estStr\n完整 $fullCount 個 · 僅 APK $apkCount 個$modStr"
         } else (if(count>0)"$count 項已修改" else "尚未修改")
         val hint=if(form.authSetup){if(count>0)"帳密尚未儲存" else "目前儲存的帳密未通過認證，請檢查使用者名稱與密碼。"}else appSummary+if(flow in setOf("restore","remote"))"\n恢復前請記得開啟目的 Google 帳號的時間軸，否則可能看不到歷史紀錄。" else ""
-        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+nodes,if(autoSaveSettings)emptyList() else listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown||(mode=="remote-delete" && selectedApps.isEmpty())){save()}.put("materialPrimary",true)),session.status.ifEmpty{if(autoSaveSettings)"" else hint})
+        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+nodes,if(autoSaveSettings)emptyList() else listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown||(mode=="remote-delete" && stats.active==0)){save()}.put("materialPrimary",true)),session.status.ifEmpty{if(autoSaveSettings)"" else hint})
         if(panel=="apps")screen.put("appPage",selection.page)
         model.put("screen",screen).put("sectionRoute","editor:$panel:${if(panel=="apps")selection.page else "settings"}")
     }

@@ -55,11 +55,6 @@ public final class DexBuildInfo {
 $pending['dex/release-version.properties'] = "version=$($versions['dex'])`nbuild=$release`nversionCode=$apkCode`n"
 $pending['rust/Cargo.toml'] = Replace-One (Read-Source 'rust/Cargo.toml') '(?m)^version = "[^"]+"$' ('version = "' + $cargoVersion + '"')
 $pending['rust/Cargo.lock'] = Replace-One (Read-Source 'rust/Cargo.lock') '(?m)(?<=name = "speedbackup-native-rs"\n)version = "[^"]+"' ('version = "' + $cargoVersion + '"')
-# SHA row follows the generated self-check script even on source-only version bumps.
-$sha = [Security.Cryptography.SHA256]::Create()
-try { $selfCheckHash = ([BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($pending[$selfCheckRelative])))).Replace('-','').ToLowerInvariant() }
-finally { $sha.Dispose() }
-$pending[$scriptRelative] = Replace-One $pending[$scriptRelative] '(?m)^dex_check\.sh [0-9a-f]{64}$' ('dex_check.sh ' + $selfCheckHash)
 foreach ($entry in $pending.GetEnumerator()) {
     $path = Join-Path $rootDir $entry.Key
     $wanted = $entry.Value.Replace("`r`n", "`n").TrimEnd("`r", "`n") + "`n"
@@ -69,4 +64,7 @@ foreach ($entry in $pending.GetEnumerator()) {
         [IO.File]::WriteAllText($path, $wanted, $utf8)
     }
 }
+$hashMode = if ($Check) { 'check' } else { 'sync' }
+& python -X utf8 (Join-Path $rootDir 'ci/runtime_hashes.py') $hashMode --artifact dex_check.sh (Join-Path $rootDir $selfCheckRelative)
+if ($LASTEXITCODE -ne 0) { throw 'Self-check runtime SHA synchronization failed' }
 Write-Host "Build: $release; script: $($versions['script']); Dex: $($versions['dex']) (APK code $apkCode; Cargo $cargoVersion)"

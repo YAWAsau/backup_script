@@ -43,7 +43,7 @@ stderr 為 0KB 只代表該輸出檔沒有記錄，不代表所有檢查通過�
 <details>
 <summary><b>Q1：批量備份 / 恢復大量提示失敗？</b></summary>
 
-請先查看當輪 speed_debug 的第一個失敗原因及自檢摘要。若提示工具 SHA-256 或能力不符，先結束正在執行的工作，再重新開啟或覆蓋安裝最新 SpeedBackup APK 讓內嵌工具重新展開；不要在備份途中刪除 `/data/.speedbackup/tools/`。仍失敗時請提交 debug 包。
+請先查看當輪 speed_debug 的第一個失敗原因及自檢摘要。若提示工具缺失或能力不符，請先正常結束進行中的工作，覆蓋安裝正式 APK，再開啟 App 重新部署內嵌工具。仍失敗時請提交 debug 包。
 </details>
 
 <details>

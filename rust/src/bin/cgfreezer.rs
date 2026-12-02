@@ -2489,11 +2489,8 @@ fn read_proc_start_time(pid: i32) -> Option<u64> {
     speedbackup_native_rs::proc_stat::starttime(&buf)?.parse::<u64>().ok().filter(|v| *v > 0)
 }
 
-/// Faithful port of snapshot_package_target(): validates pid belongs to the
-/// exact user_id (via uid), matches the package (via the already-fixed
-/// pid_matches_pkg exact/colon-suffix logic), and captures its starttime -
-/// the identity triple (pid, uid, start_time, process) used everywhere
-/// below to detect pid-reuse between "we saw it" and "we signaled it".
+/// Validate the Android user and package identity, then record the process
+/// start time so subsequent checks can detect PID reuse.
 fn snapshot_package_target_rc(pid: i32, pkg: &str, user_id: i32) -> Result<KillTarget, i32> {
     if pid <= 0 || !is_valid_pkg_name(pkg) || user_id < 0 {
         return Err(-1);

@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path, PurePosixPath
 import re
 import sys
 import tomllib
 import zipfile
+
+from ci.runtime_hashes import parse_manifest, verify_apk
 
 
 ROOT = Path(__file__).resolve().parent
@@ -68,6 +71,7 @@ def collect(with_upstream: bool = True) -> tuple[dict[str, bytes], dict[str, str
             "Source inventory must contain a list of paths")
     require(len(names) == len({n.casefold() for n in names}), "Duplicate source path")
     required = {
+        "ci/runtime-sha256.txt", "ci/runtime_hashes.py",
         INVENTORY, "package_source.py", "package_source.ps1", "BUILDING.md", "LICENSE",
         "build.ps1", "read_versions.ps1", "sync_version.ps1", "sync_artifacts.ps1",
         "VERSION", "versions.properties", "start.sh", "tools/tools.sh", "tools/dex_check.sh",
@@ -143,8 +147,11 @@ def collect(with_upstream: bool = True) -> tuple[dict[str, bytes], dict[str, str
     require(f'DEX_CHECK_VERSION="{versions["script"]}"' in check
             and f'DEX_CHECK_BUILD="{versions["build"]}"' in check,
             "Self-check version is stale; run sync_version.ps1")
-    require(f'dex_check.sh {digest(files["tools/dex_check.sh"])}' in script,
+    runtime_hashes = parse_manifest(files["ci/runtime-sha256.txt"])
+    require(runtime_hashes["dex_check.sh"] == digest(files["tools/dex_check.sh"]),
             "Self-check SHA is stale; run sync_version.ps1")
+    with zipfile.ZipFile(io.BytesIO(files["webview/embedded/speedbackup-webview.apk"])) as apk:
+        verify_apk(apk, runtime_hashes)
     dex_versions = dict(line.split("=", 1) for line in
                         files["dex/release-version.properties"].decode("utf-8").splitlines()
                         if line and not line.startswith("#"))

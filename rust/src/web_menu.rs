@@ -788,13 +788,13 @@ fn source_matches(root:&Path,kind:&str,restore:bool)->io::Result<bool>{
     Ok(false)
 }
 
-struct Menu { sources:BTreeMap<String,String>, backup_leaf:String, local_restore: String, restore_picker: bool, idle_main: bool, prompt: bool, health: bool, health_local: bool, remote: BTreeMap<String,String>, preparing: bool, title: String, description: String, choices: BTreeMap<String,String>, info: Vec<(String,String,String)>, multi: bool, input: bool, config: Option<PathBuf>, settings: BTreeSet<String>, foreground: BTreeSet<String>, groups: BTreeMap<String,String>, icons:BTreeMap<String,String>, group_ids:BTreeMap<String,String>, roles:BTreeMap<String,String>, page: String, resume: String, confirm: bool, power: bool, skip_after: bool }
+struct Menu { sources:BTreeMap<String,String>, backup_leaf:String, local_restore: String, restore_picker: bool, idle_main: bool, prompt: bool, health: bool, health_local: bool, remote: BTreeMap<String,String>, preparing: bool, title: String, description: String, choices: BTreeMap<String,String>, info: Vec<(String,String,String)>, multi: bool, input: bool, config: Option<PathBuf>, settings: BTreeSet<String>, foreground: BTreeSet<String>, groups: BTreeMap<String,String>, icons:BTreeMap<String,String>, group_ids:BTreeMap<String,String>, roles:BTreeMap<String,String>, page: String, resume: String, confirm: bool, power: bool }
 impl Menu {
     fn parse(text: &str) -> io::Result<Self> {
         if text.len() > 128 * 1024 { return Err(err("menu limit")); }
         let mut lines=text.lines();
         let title=lines.next().filter(|s| !s.is_empty() && s.len()<1024).ok_or_else(||err("menu title"))?.to_string();
-        let mut menu=Self {sources:BTreeMap::new(),backup_leaf:String::new(),local_restore:String::new(),restore_picker:false,idle_main:false,prompt:false,health:false,health_local:false,remote:BTreeMap::new(),preparing:false,title,description:String::new(),choices:BTreeMap::new(),info:Vec::new(),multi:false,input:false,config:None,settings:BTreeSet::new(),foreground:BTreeSet::new(),groups:BTreeMap::new(),icons:BTreeMap::new(),group_ids:BTreeMap::new(),roles:BTreeMap::new(),page:"actions".into(),resume:String::new(),confirm:false,power:false,skip_after:false};
+        let mut menu=Self {sources:BTreeMap::new(),backup_leaf:String::new(),local_restore:String::new(),restore_picker:false,idle_main:false,prompt:false,health:false,health_local:false,remote:BTreeMap::new(),preparing:false,title,description:String::new(),choices:BTreeMap::new(),info:Vec::new(),multi:false,input:false,config:None,settings:BTreeSet::new(),foreground:BTreeSet::new(),groups:BTreeMap::new(),icons:BTreeMap::new(),group_ids:BTreeMap::new(),roles:BTreeMap::new(),page:"actions".into(),resume:String::new(),confirm:false,power:false};
         for line in lines {
             if let Some(row)=line.strip_prefix("INFOID\t") {
                 let parts:Vec<_>=row.splitn(3,'\t').collect();
@@ -828,7 +828,6 @@ impl Menu {
                 "VIEW" if fields[1]=="restore-picker" && fields[2]=="1" => menu.restore_picker=true,
                 "VIEW" if fields[1]=="resume" && fields[2].bytes().all(|b|b.is_ascii_digit()) => menu.resume=fields[2].into(),
                 "MODE" if fields[1]=="power-countdown" && fields[2]=="30" && !menu.power => menu.power=true,
-                "MODE" if fields[1]=="skip-after" && fields[2]=="30" => menu.skip_after=true,
                 "MODE" if fields[1]=="prompt" && fields[2]=="1" => menu.prompt=true,
                 "MODE" if fields[1]=="confirm" && fields[2]=="1" => menu.confirm=true,
                 "SETTING" if fields[2]=="1" => { if !menu.settings.insert(fields[1].into()){return Err(err("duplicate setting id"));} }
@@ -846,14 +845,13 @@ impl Menu {
             }
         }
         if (menu.multi && menu.input) || menu.choices.is_empty() || menu.choices.len()>1000 || menu.info.len()>80 {return Err(err("menu count"));}
-        if menu.preparing&&(menu.multi||menu.input||menu.power||menu.confirm||menu.skip_after||menu.config.is_some()||!menu.info.is_empty()||menu.choices.len()!=1||!menu.choices.contains_key("0")){return Err(err("preparation manifest"));}
+        if menu.preparing&&(menu.multi||menu.input||menu.power||menu.confirm||menu.config.is_some()||!menu.info.is_empty()||menu.choices.len()!=1||!menu.choices.contains_key("0")){return Err(err("preparation manifest"));}
         if menu.remote.keys().any(|id|!menu.choices.contains_key(id)){return Err(err("invalid remote id"));}
         if menu.settings.iter().any(|id|!menu.choices.contains_key(id)){return Err(err("invalid setting id"));}
         if menu.foreground.iter().any(|id| !menu.choices.contains_key(id)) {return Err(err("invalid UI id"));}
         if menu.groups.keys().any(|id| !menu.choices.contains_key(id)) {return Err(err("invalid group id"));}
         if menu.sources.keys().chain(menu.roles.keys()).chain(menu.icons.keys()).chain(menu.group_ids.keys()).any(|id|!menu.choices.contains_key(id)){return Err(err("invalid metadata id"));}
         if menu.power && (menu.multi || menu.input || menu.confirm || menu.config.is_some() || !menu.info.is_empty() || !menu.foreground.is_empty() || !menu.groups.is_empty() || menu.choices.len()!=2 || !menu.choices.contains_key("0") || !menu.choices.contains_key("1")) {return Err(err("power countdown manifest"));}
-        if menu.skip_after && (menu.power || menu.multi || menu.input || !menu.choices.contains_key("0")) {return Err(err("skip timeout manifest"));}
         // Compatibility for callers predating the explicit setup marker.
         for (id,label) in &menu.choices {
             if menu.health&&menu.foreground.contains(id)&&matches!(label.as_str(),"測試遠端連線"|"测试远端连接")&&menu.remote.get(id).is_some_and(|v|v=="only") {
@@ -971,10 +969,10 @@ impl Menu {
 
 // Only native elapsed time or an authenticated explicit choice can produce a
 // positive receipt. Window close/transport loss/error never imply timeout.
-fn power_result(result:&mut File,parent:&Path,meta:&fs::Metadata,task:&mut Option<ReturnTask>,send:bool,background:bool)->io::Result<i32> {
+fn power_result(result:&mut File,parent:&Path,meta:&fs::Metadata,task:&mut Option<ReturnTask>,send:bool)->io::Result<i32> {
     let visible=fs::symlink_metadata(parent)?;
     if (meta.dev(),meta.ino())!=(visible.dev(),visible.ino()){return Err(err("menu directory changed"));}
-    if let Some(t)=task.take(){let returned=t.finish(false,false);if !background&&!returned{return Ok(130);}}
+    if let Some(t)=task.take(){t.finish(false,false);}
     result.write_all(if send {b"1\n"} else {b"0\n"})?;result.sync_all()?;Ok(0)
 }
 
@@ -1016,11 +1014,11 @@ fn serve_menu(args:&[String])->io::Result<i32> {
     let token=random_hex()?;
     let (listener,host,owner_uid)=ui_bind_with_owner()?;listener.set_nonblocking(true)?;
     let idle_owner=owner_uid.filter(|_|menu.idle_main && !menu.info.is_empty() && !menu.prompt
-        && !menu.preparing && !menu.input && !menu.confirm && !menu.power && !menu.skip_after && !menu.multi);
+        && !menu.preparing && !menu.input && !menu.confirm && !menu.power && !menu.multi);
     let mut next_owner_check=Instant::now();
     let owner_dir=idle_owner.map(|uid|PathBuf::from(format!("/data/user/{}/io.github.yawasau.speedbackup.webview",uid/100000)));
     let origin=format!("unix://{host}");let url=format!("{origin}/#{token}");
-    let mut _console_page=if menu.power {web_console::Page::register_modal(&url)?}else{web_console::Page::register(&url,!menu.prompt && !menu.skip_after && !menu.preparing && !(menu.page=="settings" && std::env::var("SPEEDBACKUP_LANGUAGE_RETURN").as_deref()==Ok("1")))?};
+    let mut _console_page=if menu.power {web_console::Page::register_modal(&url)?}else{web_console::Page::register(&url,!menu.prompt && !menu.preparing && !(menu.page=="settings" && std::env::var("SPEEDBACKUP_LANGUAGE_RETURN").as_deref()==Ok("1")))?};
     let mut task=if _console_page.is_some(){None}else{match args[2].as_str(){"--open"=>ReturnTask::capture(Some(&url)),"--return"=>ReturnTask::capture(None),_=>None}};
     if !menu.power && args[2]=="--open" && task.is_none() && _console_page.is_none() {return Err(err("無法安全啟動原生選單；請檢查啟動日誌後重試"));}
     if _console_page.is_none(){terminal_println!("正在開啟原生選單");}io::stdout().flush()?;
@@ -1078,9 +1076,8 @@ fn serve_menu(args:&[String])->io::Result<i32> {
             }
         }
         if unsafe{getppid()}!=owner || (_console_page.is_none() && (last.elapsed()>Duration::from_secs(900) || started.elapsed()>Duration::from_secs(3600))) {ui_error("menu-lifetime","owner_exit_or_timeout");if let Some(t)=task.take(){t.finish(false,false);}return Ok(75);}
-        if menu.skip_after && started.elapsed()>=Duration::from_secs(30){return power_result(&mut result,parent,&meta,&mut task,false,false);}
         if menu.power && power_started.elapsed()>=Duration::from_secs(30) {
-            return power_result(&mut result,parent,&meta,&mut task,true,true);
+            return power_result(&mut result,parent,&meta,&mut task,true);
         }
         use std::sync::atomic::Ordering;
         match listener.accept() {
@@ -1311,10 +1308,11 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 }
             }
         }
-        if req.path=="/api/language" && req.method=="POST" {
-            config=menu.config.as_ref().map(|p|Session::new(p,false)).transpose()?;
-        }
-        if let Some(_ok)=language_request(&mut stream, &req, config.as_mut(), None) {
+        if req.path == LANGUAGE_PATH {
+            if req.method == "POST" {
+                config=menu.config.as_ref().map(|p|Session::new(p,false)).transpose()?;
+            }
+            language_request(&mut stream, &req, config.as_mut(), None);
             continue;
         }
         if menu.health && req.path=="/api/remote-health" && req.method=="GET" {
@@ -1356,7 +1354,7 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 let remaining=30000u128.saturating_sub(power_started.elapsed().as_millis());
                 let _=respond(&mut stream,"200 OK","application/json",&format!("{{\"remainingMs\":{remaining}}}"));
             }
-            ("GET","/api/menu")=>{let mut data=menu.json();data.pop();data.push_str(&format!(",\"preparing\":{},\"skipAfter\":{},\"managed\":{}}}",menu.preparing,menu.skip_after,_console_page.is_some()));let _=respond(&mut stream,"200 OK","application/json",&data);}
+            ("GET","/api/menu")=>{let mut data=menu.json();data.pop();data.push_str(&format!(",\"preparing\":{},\"managed\":{}}}",menu.preparing,_console_page.is_some()));let _=respond(&mut stream,"200 OK","application/json",&data);}
             ("GET","/api/theme")=>{
                 if theme.is_none(){theme=Some(read_theme().unwrap_or_else(|_| "{}".into()));}
                 let _=respond(&mut stream,"200 OK","application/json",theme.as_deref().unwrap());
@@ -1388,7 +1386,7 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 }
                 if menu.power {
                     let send=req.body=="1";let _=respond(&mut stream,"200 OK","text/plain",if send {"已確認，正在檢查是否可以送出關機請求。"} else {"已取消本次電腦關機。"});
-                    return power_result(&mut result,parent,&meta,&mut task,send,true);
+                    return power_result(&mut result,parent,&meta,&mut task,send);
                 }
                 let mut receipt=menu.selection(&req.body).unwrap();
                 if let Some(kind)=menu.sources.get(&req.body).filter(|_|menu.idle_main && menu.health_state()["protocol"]=="local") {
@@ -1427,7 +1425,7 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 let background=!parent_return && !menu.foreground.contains(&req.body);
                 if !background {if let Some(page)=_console_page.as_mut(){page.return_to_menu();}}
                 // Returning from a submenu is a direct page handoff, not a log review.
-                if !main_menu && !menu.skip_after && !menu.confirm && req.body=="0" {
+                if !main_menu && !menu.confirm && req.body=="0" {
                     if let Some(page)=_console_page.as_mut(){page.return_to_menu();}
                 }
                 if let Some(t)=task.take(){if !t.finish(!leave,background){return Ok(130);}}
@@ -1446,7 +1444,7 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 respond_inner(&mut stream,"200 OK","application/json",&ticket)?;
                 return Ok(13);
             }
-            ("POST","/api/cancel") if req.body.is_empty()=>{if menu.info.is_empty()&&!menu.power&&!menu.skip_after&&!menu.input&&!menu.confirm{if let Some(page)=_console_page.as_mut(){page.return_to_menu();}}let _=respond(&mut stream,"200 OK","text/plain","已離開選單。");if let Some(t)=task.take(){if !t.finish(!menu.power&&menu.info.is_empty(),!menu.power&&!menu.foreground.contains("0")){return Ok(130);}}return Ok(if local_prepare_cancel{21}else{130});}
+            ("POST","/api/cancel") if req.body.is_empty()=>{if menu.info.is_empty()&&!menu.power&&!menu.input&&!menu.confirm{if let Some(page)=_console_page.as_mut(){page.return_to_menu();}}let _=respond(&mut stream,"200 OK","text/plain","已離開選單。");if let Some(t)=task.take(){if !t.finish(!menu.power&&menu.info.is_empty(),!menu.power&&!menu.foreground.contains("0")){return Ok(130);}}return Ok(if local_prepare_cancel{21}else{130});}
             ("POST","/api/ping") if req.body.is_empty()=>{last=Instant::now();let _=respond(&mut stream,"200 OK","text/plain","OK");}
             _=>{let _=respond(&mut stream,"400 Bad Request","text/plain","無效選項");}
         }
@@ -1464,6 +1462,16 @@ pub(super) fn run(args:&[String])->i32 {
 
 #[cfg(test)] mod preparation_handoff_tests {
     use super::*;
+
+    #[test]
+    fn retired_update_timeout_manifest_is_rejected_before_choice() {
+        let choices = "Test\nMODE\tprompt\t1\nCHOICE\t0\tBack\nCHOICE\t1\tProceed\n";
+        assert!(Menu::parse(choices).unwrap().prompt);
+        let obsolete = format!("{choices}MODE\tskip-after\t30\n");
+        assert_eq!(Menu::parse(&obsolete).err().unwrap().to_string(), "menu record");
+        let power = "Test\nMODE\tpower-countdown\t30\nCHOICE\t0\tCancel\nCHOICE\t1\tProceed\n";
+        assert!(Menu::parse(power).unwrap().power);
+    }
 
     #[test] fn explicit_back_role_is_independent_of_label_and_legacy_still_works(){
         for (label,role,expected) in [("Go back","back","back"),("返回","action","action"),("返回設定","","back"),("取消","","action")] {

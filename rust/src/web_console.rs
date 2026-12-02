@@ -465,7 +465,11 @@ fn http(mut stream:UiStream,state:Arc<Shared>,host:String,token:String){
         let _=state.ui_signal.try_send(());let _=state.server_signal.try_send(ServerEvent::Changed);
         let _=respond(&mut stream,"200 OK","text/plain","OK");return;
     }
-    if appearance_request(&mut stream,&req)||language_request(&mut stream,&req,None,Some(&state.dir)).is_some(){return;}
+    if appearance_request(&mut stream,&req){return;}
+    if req.path == LANGUAGE_PATH {
+        language_request(&mut stream,&req,None,Some(&state.dir));
+        return;
+    }
     if req.method=="GET"&&req.path=="/api/theme"{let _=respond(&mut stream,"200 OK","application/json",&read_theme().unwrap_or_else(|_|"{}".into()));return;}
     if req.method=="POST"&&req.path=="/api/output" {
         let mut fields=req.body.split('\t');

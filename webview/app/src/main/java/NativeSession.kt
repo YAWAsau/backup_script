@@ -185,7 +185,7 @@ internal class NativeSession(private val context:Context,address:String,private 
     }
     private var returningToMenu=false
     private var handoffDeadline=0L
-    var finished=false;private set
+    @Volatile var finished=false;private set
     private var dialog:JSONObject?=null
     private var dialogAction:(()->Unit)?=null
     private fun sessionKind():String {
@@ -384,11 +384,9 @@ internal class NativeSession(private val context:Context,address:String,private 
         listener.model(snapshot)
     }}
     fun refresh(){execute{emit()}}
-    private var foreground=false
     fun lifecycle(visible:Boolean){diagnostic(if(visible)"native-visible" else "native-hidden");execute{
         // loadDocument immediately supplies the Activity lifecycle. Sync once per
         // foreground entry, not both during startup and its queued visible event.
-        foreground=visible
         if(!loadFailed){page?.lifecycle(visible);if(visible&&page!=null)emit()}
     }}
     override fun close(){if(closing.compareAndSet(false,true)){

@@ -103,7 +103,6 @@ internal val nativeHomeIconLabels=mapOf(
         val okFg=if(isDark)Color(0xFF34D399) else Color(0xFF059669)
         val okBg=okFg.copy(alpha=if(isDark).16f else .13f)
         val brandFg=if(material)colors!!.primary else if(isDark)Color(0xFF38BDF8) else Color(0xFF0284C7)
-        val neutralBg=ink.copy(alpha=.08f)
         val sleepGradient=Brush.horizontalGradient(listOf(brandFg,okFg))
         val rootAction:(()->Unit)?=if(appRootAuthorization) ({
             (context as? android.app.Activity)?.let { AppRootAuthorization.retry(it) }

@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "speedbackup-native-rs"
-version = "1420.0.0"
+version = "1425.0.0"
 dependencies = [
  "if-addrs",
  "mdns-sd",

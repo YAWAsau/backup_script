@@ -250,7 +250,11 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                                 else if(animate)MiuixCircularProgressIndicator(progress=null,size=18.dp,
                                     colors=MiuixProgressIndicatorColors(accent,accent.copy(alpha=.4f),accent.copy(alpha=.16f)))
                                 androidx.compose.foundation.text.BasicText(
-                                    NativeLanguage.text(activity,if(showReturnStatus)"正在返回選單…" else if(data.optBoolean("readingSsaid"))"正在讀取 SSAID 備份清單…" else "正在開啟…"),
+                                    when {
+                                        showReturnStatus -> NativeLanguage.text(activity,"正在返回選單…")
+                                        data.optBoolean("readingSsaid") -> NativeLanguage.text(activity,"正在讀取 SSAID 備份清單…")
+                                        else -> NativeLanguage.openingText()
+                                    },
                                     style=nativeTextStyle(color=cardInk,fontSize=13.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Medium)
                                 )
                             }
