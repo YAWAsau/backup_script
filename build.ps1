@@ -74,7 +74,9 @@ if ($LASTEXITCODE -ne 0) { throw "Native build failed: $LASTEXITCODE" }
 
 & (Join-Path $PSScriptRoot 'sync_artifacts.ps1')
 & (Join-Path $PSScriptRoot 'sync_artifacts.ps1') -Check
-& python -X utf8 (Join-Path $PSScriptRoot 'webview/build.py')
+$apkBuildArgs = @()
+if (-not $Offline) { $apkBuildArgs += '--online' }
+& python -X utf8 (Join-Path $PSScriptRoot 'webview/build.py') @apkBuildArgs
 if ($LASTEXITCODE -ne 0) { throw "Native APK build/verification failed: $LASTEXITCODE" }
 
 Write-Host "Build complete: $([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim())"

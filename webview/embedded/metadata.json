@@ -1,7 +1,7 @@
 {
   "sources": {
     "../dex/release-version.properties": "28057b0198648495a393c42835a6a94849f43ef9acb64bd4ccb74b89728db0d0",
-    "build.py": "5f8a284876ad35c33ad9e7b96cc02bc424dee7a4f9527fa5d24ed8e961abca4a",
+    "build.py": "42a657c1eba2231d84e6f5c8d1eb21beafc514dd69423f49967cc9880bbf0452",
     "gradlew": "63135287117a1e6d12c84580f1f49c61d1ba02218ecd28660605e97f976e7d65",
     "gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
     "MainActivity.java": "a20c54fffe016cebdf7a07335e82d707e6b11c4bfebcf84999899cbd7bae1c05",

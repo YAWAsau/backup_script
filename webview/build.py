@@ -1,5 +1,9 @@
 from pathlib import Path
+import argparse
 import subprocess,os,json,hashlib,zipfile,re,sys,shutil
+parser=argparse.ArgumentParser()
+parser.add_argument('--online', action='store_true', help='Allow Gradle to resolve missing APK dependencies')
+options=parser.parse_args()
 S=Path(__file__).resolve().parent
 sdk=Path(os.environ.get('ANDROID_HOME',str(Path.home()/'AppData/Local/Android/Sdk')))
 os.environ['ANDROID_HOME']=str(sdk)
@@ -57,7 +61,10 @@ if not key.exists():
  sys.exit(0)
 # Compose dependencies are shrunk with R8; private signing stays outside Gradle.
 os.environ['JAVA_HOME']=str(jdk)
-run([S/'gradlew.bat','-p',S,':app:assembleRelease','--offline','--console=plain'])
+gradle=[S/'gradlew.bat','-p',S,':app:assembleRelease','--console=plain']
+if not options.online:
+ gradle.append('--offline')
+run(gradle)
 unsigned=S/'app/build/outputs/apk/release/app-release-unsigned.apk'
 aligned=out/'aligned.apk'
 run([bt/'zipalign.exe','-f','4',unsigned,aligned])
