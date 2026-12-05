@@ -2961,15 +2961,24 @@ object WebDavUtil {
         requireKnownRemoteSize: Boolean,
         allowSizeOnly: Boolean,
         compareLocalFile: File? = null,
+        stagedSha256: String? = null,
     ): Boolean {
         val facts = featureFactsCache[featureFactsKey(baseUrl)]
-        if (requireKnownRemoteSize && facts?.supportsRemoteSize != true) {
+        if (stagedSha256 == null && requireKnownRemoteSize && facts?.supportsRemoteSize != true) {
             infoLog("WEBDAV_PUT_2XX_VERIFY_SKIP context=$context rel=$targetRel expectedBytes=$expectedLength reason=remote-size-not-proven")
             return true
         }
         val (statCode, entry) = statDav(user, pass, targetUrl)
         val actualLength = entry?.length ?: -1L
         val sizeOk = statCode in 200..299 && entry != null && !entry.isDirectory && actualLength == expectedLength
+        // A staged receipt authorizes a later MOVE. A cold profile or missing
+        // length requires a full comparison against the bytes consumed by this PUT.
+        if (stagedSha256 != null && actualLength < 0 && entry?.isDirectory != true &&
+            (statCode in 200..299 || statCode == 403 || statCode == 405 || statCode == 501)) {
+            val matched = runCatching { remoteBodyMatchesDigest(user, pass, targetUrl, expectedLength, stagedSha256) }.getOrDefault(false)
+            infoLog("WEBDAV_PUT_2XX_VERIFY context=$context rel=$targetRel statHttp=$statCode expectedBytes=$expectedLength verifyMode=get-size-sha256 verified=${if (matched) 1 else 0}")
+            return matched
+        }
         var getCode = 0
         var bodyOk = false
         if (sizeOk && compareLocalFile != null && !allowSizeOnly) {
@@ -3778,6 +3787,19 @@ object WebDavUtil {
         return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
+    private fun remoteBodyMatchesDigest(user: String, pass: String, url: String, bytes: Long, sha: String): Boolean {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var count = 0L
+        val sink = object : OutputStream() {
+            override fun write(b: Int) { check(count < bytes); digest.update(b.toByte()); count++ }
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                check(len <= bytes - count); digest.update(b, off, len); count += len
+            }
+        }
+        check(http.getTo(url, sink, user, pass, followRedirects = false) == 200)
+        return count == bytes && digest.digest().joinToString("") { "%02x".format(it) } == sha
+    }
+
     private fun reconcileStage(user: String, pass: String, base: String, part: String, final: String, bytes: Long, sha: String): Int {
         require(final.isNotEmpty() && part.startsWith("$final.part.") && uploadId.matches(part.removePrefix("$final.part.")))
         require(bytes >= 0 && sha.matches(Regex("[a-f0-9]{64}")))
@@ -3794,16 +3816,7 @@ object WebDavUtil {
             val serverDigest = encoded?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
             if (entry.length == bytes && serverDigest?.size == 32)
                 return serverDigest.joinToString("") { "%02x".format(it) } == sha
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            var count = 0L
-            val sink = object : OutputStream() {
-                override fun write(b: Int) { check(count < bytes); digest.update(b.toByte()); count++ }
-                override fun write(b: ByteArray, off: Int, len: Int) {
-                    check(len <= bytes - count); digest.update(b, off, len); count += len
-                }
-            }
-            check(http.getTo(url, sink, user, pass, followRedirects = false) == 200)
-            return count == bytes && digest.digest().joinToString("") { "%02x".format(it) } == sha
+            return remoteBodyMatchesDigest(user, pass, url, bytes, sha)
         }
         val dst = buildRelUrl(base, final)
         if (matches(dst)) {
@@ -3995,6 +4008,7 @@ object WebDavUtil {
         val meter = WebDavStreamMeter(relPath, decision.modeName, decision.serverKind, targetRel, postBodyTimeoutMs)
         meter.begin()
         val digest = if (deferred) java.security.MessageDigest.getInstance("SHA-256") else null
+        var stagedSha256: String? = null
         val meteredInput = meter.wrap(if (digest == null) sourceInput else java.security.DigestInputStream(sourceInput, digest))
         var terminalFailure: Throwable? = null
         var retryUnpublished = false
@@ -4023,7 +4037,9 @@ object WebDavUtil {
                 runCatching { cleanUploadPart(user, pass, baseUrl, relPath, targetRel) }
                 putCode
             } else {
-                val putOk = if (putRecovered) true else verifiedPut2xxAfterStat(user, pass, baseUrl, targetUrl, targetRel, meter.sentBytes(), "stream-atomic-part", requireKnownRemoteSize = true, allowSizeOnly = true)
+                stagedSha256 = digest?.digest()?.joinToString("") { "%02x".format(it) }
+                val putOk = putRecovered || verifiedPut2xxAfterStat(user, pass, baseUrl, targetUrl, targetRel, meter.sentBytes(),
+                    "stream-atomic-part", requireKnownRemoteSize = true, allowSizeOnly = true, stagedSha256 = stagedSha256)
                 if (!putOk) {
                     // No publication occurred. Re-enter the normal guarded producer
                     // for this item when post-PUT validation could not finish.
@@ -4052,7 +4068,7 @@ object WebDavUtil {
             }
         }
         val state = if (code !in 200..299) "failed" else if (deferred) "staged" else "ok"
-        val stageReceipt = if (deferred && code in 200..299) "SBSTAGED\t2\t$targetRel\t$relPath\t${meter.sentBytes()}\t${digest!!.digest().joinToString("") { "%02x".format(it) }}\n" else ""
+        val stageReceipt = if (deferred && code in 200..299) "SBSTAGED\t2\t$targetRel\t$relPath\t${meter.sentBytes()}\t${checkNotNull(stagedSha256)}\n" else ""
         receipt?.invoke("SBRESULT\t1\twebdav-stream\t$state\t$code\t${meter.sentBytes()}\t$relPath\n" + stageReceipt +
             if (retryUnpublished) "SBRETRY_PREPUBLISH\n" else "")
         return code

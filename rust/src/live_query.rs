@@ -250,11 +250,44 @@ pub fn run(args:&[String])->i32{
                 line.pop();if line.contains(&0){invalid=true;}
                 let text=match String::from_utf8(line){Ok(s)=>s,Err(_)=>{invalid=true;String::new()}};
                 if field==0&&text=="QUIT"{return Ok(());}
+                if field==0 && text.starts_with("FREE ") {
+                    let path=std::path::Path::new(&text[5..]);
+                    if !path.is_absolute() {return Err(io::Error::other("capacity path"));}
+                    match super::restore_summary::available(path) {
+                        Ok(free)=>writeln!(output,"FREE {free}")?,
+                        Err(_)=>writeln!(output,"CAP ERROR")?,
+                    }
+                    output.flush()?;
+                    break;
+                }
+                if field==0 && text.starts_with("CAP ") {
+                    let need=text[4..].parse::<u128>().map_err(|_|io::Error::other("capacity request"))?;
+                    match super::restore_summary::available(std::path::Path::new("/data")) {
+                        Ok(free) if free>=need=>writeln!(output,"CAP OK")?,
+                        Ok(free)=>writeln!(output,"CAP LOW {free}")?,
+                        Err(_)=>writeln!(output,"CAP ERROR")?,
+                    }
+                    output.flush()?;
+                    break;
+                }
                 args.push(text);
             }
+            if args.is_empty(){continue;}
             match if invalid{Err(io::Error::other("query encoding"))}else{query(&args,&mut state)}{Ok((rc,text))=>writeln!(output,"Q1:R:{rc}:{text}")?,Err(_)=>writeln!(output,"Q1:F")?,}
             output.flush()?;
         }
     })();
     if result.is_ok(){0}else{125}
+}
+
+// Mark the inherited request pipe nonblocking once, before the first request.
+// The write end shares its open file description with the shell's FD 6.
+pub fn configure_capacity_pipe()->i32 {
+    use std::os::unix::fs::FileTypeExt;
+    unsafe extern "C" { fn fcntl(fd:c_int,op:c_int,...)->c_int; }
+    const F_GETFL:c_int=3; const F_SETFL:c_int=4; const O_NONBLOCK:c_int=0x800;
+    if !fs::metadata("/proc/self/fd/6").is_ok_and(|m|m.file_type().is_fifo()) {return 1;}
+    let flags=unsafe{fcntl(6,F_GETFL)};
+    if flags<0 || flags&3!=1 {return 1;}
+    if unsafe{fcntl(6,F_SETFL,flags|O_NONBLOCK)}==0 {0} else {1}
 }

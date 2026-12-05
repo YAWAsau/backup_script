@@ -1,3 +1,41 @@
+# Version 0.22.1 (2026-12-01)
+
+This release has bug fixes and one new feature.
+
+## New features
+
+- `ServiceInfo::set_host_ttl()` and `set_other_ttl()` are now public, for protocols
+  that recommend a shorter TTL than the RFC 6762 defaults. The defaults are
+  unchanged. (#556)
+
+## Bug fixes / improvements
+
+- Don't leave the IPv4 mDNS group by an address that is no longer on the host. On
+  macOS this dropped another interface's membership instead, so that interface
+  silently stopped receiving IPv4 mDNS traffic (reported in #557). (#543)
+- Ignore unicast queries from sources that are not on the local link, as RFC 6762
+  section 5.5 asks. Queries sent to the mDNS group are still answered whatever their
+  source. (#559, #562, #563)
+- Keep a renamed first label within 63 bytes. Before, a rename after a conflict could
+  push a long name past the limit, and the renamed service was never sent. (#554)
+- Keep escaped dots inside the first label when a name is changed after a conflict.
+  Before, `L\.A\.R\.A Hub` was renamed to a different instance. (#547)
+- Answer only questions of class `IN` or `ANY`. (#553)
+
+## All changes
+
+* `97192af 2026-12-01` fix: check for off-link query sources in handle_query (#563) (keepsimple1)
+* `6a7abfa 2026-12-01` use existing helper to detect link local IPv6 address (#562) (keepsimple1)
+* `69153cb 2026-11-30` fix: ignore unicast queries from off-link sources (RFC 6762 section 5.5) (#559) (Alix ANNERAUD)
+* `534eeb8 2026-11-27` feat: make ServiceInfo TTL setters public (#556) (Po-Hsuan Lai)
+* `27f1214 2026-11-25` fix: keep renamed first labels within 63 bytes on the wire (#554) (Sealdot)
+* `8af4679 2026-11-22` fix: don't leave the IPv4 mDNS group by a vanished address (#543) (Will Buxton)
+* `e5ee843 2026-11-21` test: send PTR goodbye via new_multicast_socket and remove _new_socket_bind (#555) (keepsimple1)
+* `958b5a9 2026-11-21` Fix/question class matching (#553) (ThankGod Ode)
+* `ea547cd 2026-11-19` fix: keep escaped dots inside first label in name_change/hostname_change (fix #546) (#547) (Sealdot)
+
+Thanks and welcome our new contributors @WillBux, @PoHsuanLai, @AlixANNERAUD, @thankgodode and @aazf !
+
 # Version 0.22.0 (2026-11-15)
 
 ## Breaking changes

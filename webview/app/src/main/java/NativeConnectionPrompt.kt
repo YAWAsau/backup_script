@@ -64,12 +64,13 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
         if(closed||offered||!canOffer())return
         if(scan!=null){if(foundAny){offered=true;showing=true};return}
         completed=false;scanError=""
-        scan=NativeDiscovery(session){
+        scan=NativeDiscovery(session,setupType.orEmpty()){
             foundAny=scan?.endpoints?.any{!it.candidate}==true
             completed=scan?.running==false&&scan?.failed==false
             scanError=if(scan?.failed==true)scan?.message.orEmpty() else ""
             if(!offered&&canOffer()&&foundAny){offered=true;showing=true}
-        }.also{it.start()}
+        }
+        scan?.start(fresh=setupType!=null||requested)
     }
     fun back(emit:Boolean=true){if(saving)return;setupType=null;afterSave=null;clearRevision();showing=false;offered=true;selected=null;password="";scan?.close();scan=null;if(emit)session.emit()}
     private fun verify(){
@@ -99,9 +100,9 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
             val matches=discovery.endpoints.filter{!it.candidate && (setupType==null||it.type.equals(setupType,true))}
             if(!discovery.running && matches.isEmpty()){
                 nodes+=c.node("connection:empty","text",if(discovery.failed)discovery.message else "沒有找到服務，請確認手機與伺服器連到同一個區域網路。")
-                nodes+=c.button("connection:retry","重新搜尋"){discovery.start(true);session.emit()}
+                nodes+=c.button("connection:retry","重新搜尋"){scan?.close();scan=null;offered=false;requested=true;start();session.emit()}
             }
-            matches.forEach{item->nodes+=c.button("connection:choose:${item.url}","${item.title}\n${item.url}"){
+            matches.forEach{item->nodes+=c.button("connection:choose:${item.url}","[${item.type}] ${item.title}\n${item.url}"){
                 c.forgetPrefix("connection:user");c.forgetPrefix("connection:password")
                 selected=item;user="";password="";message="請輸入登入帳密；匿名服務可留空驗證。"
                 loadRevision()
@@ -109,14 +110,21 @@ internal class NativeConnectionPrompt(private val session:NativeSession,private 
         }else{
             nodes+=c.node("connection:url","text",endpoint.url).put("translate",false)
             nodes+=c.node("connection:message",if(busy||revisionLoading)"loading" else "text",if(discovery.resolving||message.isEmpty()||discovery.endpoints.none{it.url==endpoint.url})discovery.message else message)
+            if(!busy&&!revisionLoading&&revision.isEmpty()){
+                nodes+=c.button("connection:retry-rev","重試讀取設定"){loadRevision()}
+            }
             nodes+=c.input("connection:user","帳號",user){user=it}.put("credentialType","username").put("disabled",busy)
             nodes+=c.input("connection:password","密碼",password){password=it}.put("credentialType","password").put("password",true).put("disabled",busy)
             if(!busy&&discovery.endpoints.none{it.url==endpoint.url}){
                 discovery.endpoints.forEach{share->nodes+=c.button("connection:share:${share.url}","${share.title}\n${share.url}"){selected=share;verify()}.put("literalLabel",true).put("navigation",true)}
             }
         }
-        nodes+=c.group("connection:actions","row",listOf(c.button("connection:cancel","取消",saving){back()})+
-            if(endpoint==null)emptyList() else listOf(c.button("connection:verify","驗證並儲存",busy||revision.isEmpty()){verify()}.put("materialPrimary",true))).put("dialogAction",true)
+        val actionButtons=if(endpoint==null) listOf(c.button("connection:cancel","取消",saving){back()})
+        else listOf(
+            c.button("connection:back-list","返回列表",busy){clearRevision();selected=null;password="";message="";session.emit()},
+            c.button("connection:verify","驗證並儲存",busy||revision.isEmpty()){verify()}.put("materialPrimary",true)
+        )
+        nodes+=c.group("connection:actions","row",actionButtons).put("dialogAction",true)
         return obj("id" to c.bind("connection:dialog"){_,_,_->back()},"nodes" to arr(nodes))
     }
     override fun close(){closed=true;clearRevision();showing=false;password="";scan?.close();scan=null}

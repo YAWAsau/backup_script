@@ -57,6 +57,7 @@ internal class NativeSelection(private val context:android.content.Context) {
     var page=0
     var search=""
     var filter="all"
+    var sort="name"
     var lease="";private set
     var saved=JSONObject();private set
     var timeline=obj("mode" to "match","target" to "","sources" to JSONArray())
@@ -92,7 +93,7 @@ internal class NativeSelection(private val context:android.content.Context) {
         require(apps.size<=100000&&apps.map{it.getString("pkg")}.toSet().size==apps.size)
         lease=draft.substringBefore('\n');require(lease.matches(selectionLeasePattern))
         saved=JSONObject(draft.substringAfter('\n',"{}"))
-        page=saved.optInt("page",0).coerceAtLeast(0);search=saved.optString("search");filter=saved.optString("filter","all").takeIf{it in setOf("all","yes","no")}?:"all"
+        page=saved.optInt("page",0).coerceAtLeast(0);search=saved.optString("search");filter=saved.optString("filter","all").takeIf{it in setOf("all","yes","no")}?:"all";sort=saved.optString("sort","name").takeIf{it in setOf("name","size","selected")}?:"name"
         saved.optJSONObject("timeline")?.let{value->
             val kind=value.optString("mode")
             val sources=value.optJSONArray("sources")
@@ -155,10 +156,21 @@ internal class NativeSelection(private val context:android.content.Context) {
     fun changed()=apps.filter{it.getBoolean("selected")!=it.getBoolean("original")||it.getBoolean("apk")!=it.getBoolean("originalApk")}
     private data class SearchText(val label:String,val pkg:String,val display:String,val language:String,val text:String,val lowerLabel:String)
     private val searchText=java.util.IdentityHashMap<JSONObject,SearchText>()
+    private fun applySort(list:List<JSONObject>):List<JSONObject> = when(sort) {
+        "size" -> list.sortedWith(
+            compareBy<JSONObject> { !it.getString("pkg").startsWith("@picker:") }
+                .thenByDescending { it.optLong("apkBytes",0L).coerceAtLeast(0L) + it.optLong("dataBytes",0L).coerceAtLeast(0L) }
+        )
+        "selected" -> list.sortedWith(
+            compareBy<JSONObject> { !it.getString("pkg").startsWith("@picker:") }
+                .thenBy { !it.getBoolean("selected") }
+        )
+        else -> list
+    }
     fun filtered():List<JSONObject> {
         val q=search.trim().lowercase(java.util.Locale.ROOT)
         // Empty queries need neither translation nor a search index.
-        if(q.isEmpty())return apps.filter{it.getString("label");it.getString("pkg");filter=="all"||it.getBoolean("selected")==(filter=="yes")}
+        if(q.isEmpty())return applySort(apps.filter{filter=="all"||it.getBoolean("selected")==(filter=="yes")})
         val language=NativeLanguage.get()
         fun text(a:JSONObject):SearchText {
             val label=a.getString("label");val pkg=a.getString("pkg");val display=a.optString("displayPackage")
@@ -168,9 +180,9 @@ internal class NativeSelection(private val context:android.content.Context) {
             return SearchText(label,pkg,display,language,("$label $pkg $display $friendly").lowercase(java.util.Locale.ROOT),label.lowercase(java.util.Locale.ROOT)).also{searchText[a]=it}
         }
         val result=apps.filter{a->text(a).text.contains(q)&&(filter=="all"||a.getBoolean("selected")==(filter=="yes"))}
-        return result.sortedBy{val v=searchText.getValue(it).lowerLabel;if(v.startsWith(q))0 else if(v.contains(q))1 else 2}
+        return applySort(result.sortedBy{val v=searchText.getValue(it).lowerLabel;if(v.startsWith(q))0 else if(v.contains(q))1 else 2})
     }
-    fun draft(extra:JSONObject=JSONObject()):String=lease+"\n"+extra.put("sourceRevision",sourceRevision).put("timeline",timeline).put("page",page).put("search",search).put("filter",filter)
+    fun draft(extra:JSONObject=JSONObject()):String=lease+"\n"+extra.put("sourceRevision",sourceRevision).put("timeline",timeline).put("page",page).put("search",search).put("filter",filter).put("sort",sort)
         .put("choices",arr(changed().filterNot{it.optBoolean("removed")}.map{arr(listOf(it.getString("pkg"),it.getBoolean("selected"),it.getBoolean("apk")))})).toString()
     fun submission():String=apps.filterNot{it.optBoolean("removed")}.joinToString("\n"){it.getString("pkg")+"\t"+(if(it.getBoolean("selected"))1 else 0)+"\t"+(if(it.getBoolean("apk"))1 else 0)}
 }

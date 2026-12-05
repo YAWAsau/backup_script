@@ -323,7 +323,7 @@ fn scan_wait_until(pids: &str, deadline: Instant, stats: &mut ScanWaitStats) {
     }
 }
 
-pub(crate) const INITIALLY_LIVE: i32 = 75;
+pub(crate) const LIVE_BEFORE_MUTATION: i32 = 75;
 
 pub(crate) fn wait_scan_gone(kind: &str, target: &str, timeout_ms: i64, stable_ms: i64, user: u32) -> i32 {
     wait_scan_gone_with_admission(kind, target, timeout_ms, stable_ms, user, false)
@@ -369,8 +369,10 @@ pub(crate) fn wait_scan_gone_with_admission(kind: &str, target: &str, timeout_ms
             }
         };
         stats.scans+=1; stats.scan_us+=scan_start.elapsed().as_micros();
-        if require_empty_first && stats.scans == 1 && count > 0 {
-            return INITIALLY_LIVE;
+        // The entire quiet window precedes mutation. A process can start
+        // after the first scan (for example just after package installation).
+        if require_empty_first && count > 0 {
+            return LIVE_BEFORE_MUTATION;
         }
         if count == 0 {
             let fe = *first_empty.get_or_insert_with(Instant::now);

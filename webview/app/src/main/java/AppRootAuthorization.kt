@@ -43,9 +43,9 @@ object AppRootAuthorization {
             var shell: Shell? = null
             try {
                 // A fresh, uncached libsu shell validates current manager policy. It cannot
-                // close or disrupt the cached shell used by a running shortcut job.
+                // close or disrupt the cached shell used by a running job.
                 shell = Shell.Builder.create().setFlags(Shell.FLAG_MOUNT_MASTER).setTimeout(30).build()
-                validateShortcutRootShell(shell)
+                validateRootShell(shell)
                 result = "granted"
             } catch (e: Exception) {
                 result = if (e is RootAccessFailure && e.denied) "denied" else "unavailable"

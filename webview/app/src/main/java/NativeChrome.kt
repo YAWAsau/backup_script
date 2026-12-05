@@ -14,8 +14,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator as MiuixCircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorColors as MiuixProgressIndicatorColors
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -23,8 +25,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.components.GlassMaterial
 import org.json.JSONObject
 import kotlinx.coroutines.isActive
@@ -63,9 +63,9 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
 
             LaunchedEffect(Unit){NativeUserWallpaper.load(activity)}
             val customWallpaper=NativeUserWallpaper.rendered.takeIf{NativeUserWallpaper.enabled}
-            val skyBackdrop=rememberLayerBackdrop()
+            val skyLayer=rememberGraphicsLayer()
             var skyCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            val backdrop=remember(skyBackdrop){GlassWindowBackdrop(skyBackdrop.graphicsLayer){skyCoordinates}}
+            val backdrop=remember(skyLayer){GlassWindowBackdrop(skyLayer){skyCoordinates}}
             val data=state
             LaunchedEffect(menuHandoff,data?.optString("epoch"),data?.optLong("handoffDeadline")) {
                 if(menuHandoff) {
@@ -161,7 +161,10 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                 }
             }
             Box(Modifier.fillMaxSize().then(if(moving)Modifier.preferredFrameRate(FrameRateCategory.High) else Modifier)) {
-                Box(Modifier.fillMaxSize().onGloballyPositioned{skyCoordinates=it}.layerBackdrop(skyBackdrop).graphicsLayer { compositingStrategy=CompositingStrategy.Offscreen }) {
+                Box(Modifier.fillMaxSize().onGloballyPositioned{skyCoordinates=it}.drawWithContent {
+                    skyLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(skyLayer)
+                }) {
                     if(customWallpaper!=null)
                         Box(Modifier.fillMaxSize().background(background)){
                             androidx.compose.foundation.Image(customWallpaper.asImageBitmap(),null,Modifier.fillMaxSize(),alpha=NativeUserWallpaper.transparency/100f,contentScale=androidx.compose.ui.layout.ContentScale.Crop)
@@ -199,7 +202,7 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                         CompositionLocalProvider(LocalNativeNavigationActive provides (LocalNativeNavigationActive.current&&!prompt),LocalNativePresentationVisible provides (LocalNativePresentationVisible.current&&presentationVisible)) {
                         // Give each moving page the same cached wallpaper, so transparent controls
                         // cannot expose the outgoing page's text during Miuix parallax.
-                        Box(Modifier.fillMaxSize().drawWithCache{onDrawBehind{drawLayer(skyBackdrop.graphicsLayer)}}) {
+                        Box(Modifier.fillMaxSize().drawWithCache{onDrawBehind{drawLayer(skyLayer)}}) {
                             page.optJSONObject("menu")?.let { menu -> key(page.getString("epoch")){NativeMainMenu(menu,page,backdrop,pageDispatch){uiMoving=it}} }
                             page.optJSONObject("screen")?.takeUnless{prompt&&base==null}?.let { screen ->
                                 NativeDocument(screen,page,prepared.logs,backdrop,resumed,pageDispatch){uiMoving=it}
@@ -209,7 +212,10 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                             }
                             page.optJSONObject("picker")?.let { picker ->
                                 val density=androidx.compose.ui.platform.LocalDensity.current
-                                CompositionLocalProvider(LocalNativeUiScale provides 1f,androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*page.optDouble("scale",1.0).toFloat().coerceIn(.7f,1.5f))){ NativePathPicker(picker,Color(page.optLong("foreground",0xffeeeeeeL).toInt()),background,accent,page.optString("uiStyle"),page.optBoolean("reducedMotion"),resumed){id->pageDispatch.invoke(id,page.getString("epoch"))} } }
+                                val pickerCard=Color(page.optLong("cardColor",0xff242424L).toInt())
+                                val pickerInk=Color(page.optLong("controlForeground",page.optLong("foreground",0xffeeeeeeL)).toInt())
+                                val pickerBgMod=Modifier.drawWithCache{onDrawBehind{drawLayer(skyLayer)}}
+                                CompositionLocalProvider(LocalNativeUiScale provides 1f,androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density,density.fontScale*page.optDouble("scale",1.0).toFloat().coerceIn(.7f,1.5f))){ NativePathPicker(picker,Color(page.optLong("foreground",0xffeeeeeeL).toInt()),background,accent,page.optString("uiStyle"),page.optBoolean("reducedMotion"),resumed,cardColor=pickerCard,controlForeground=pickerInk,pageBackdrop=pickerBgMod){id->pageDispatch.invoke(id,page.getString("epoch"))} } }
                         }
                     }}}
                     val overlay=if(prompt)data.optJSONObject("screen") else data.optJSONObject("overlay")
@@ -234,9 +240,9 @@ class NativeChrome(activity:ComponentActivity,private val dispatch:Action) {
                             modifier=Modifier.padding(bottom=104.dp,start=20.dp,end=20.dp)
                         ){
                             val material=LocalNativeMaterial.current
-                            val cardBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh else Color(data.optLong("cardColor",data.optLong("background",0xff242424L)).toInt())
+                            val cardBg=if(material)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color(data.optLong("cardColor",data.optLong("background",0xff242424L)).toInt())
                             val cardInk=if(material)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground",data.optLong("foreground",0xffeeeeeeL)).toInt())
-                            val pillBorder=if(cardInk.red>.5f)Color.White.copy(alpha=.12f) else Color.Black.copy(alpha=.08f)
+                            val pillBorder=if(cardInk.luminance()>.5f)Color.White.copy(alpha=.12f) else Color.Black.copy(alpha=.08f)
                             val pillShape=androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
                             Row(
                                 Modifier.background(cardBg,pillShape)

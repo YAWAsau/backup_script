@@ -125,7 +125,7 @@ class LauncherActivity : ComponentActivity() {
             // after a manager revokes this app's grant.
             val failure = try {
                 com.topjohnwu.superuser.Shell.Builder.create().setFlags(com.topjohnwu.superuser.Shell.FLAG_MOUNT_MASTER)
-                    .setTimeout(30).build().use { validateShortcutRootShell(it) }
+                    .setTimeout(30).build().use { validateRootShell(it) }
                 null
             } catch (e: Exception) { if (e is RootAccessFailure) e else rootAccessFailure(cause = e) }
             val manager = if (failure != null) SuManager.detect() else null
@@ -150,6 +150,17 @@ class LauncherActivity : ComponentActivity() {
         waiting = java.lang.ref.WeakReference(this)
         // Keep the system starting window until there is an actionable screen.
         val decor = window.decorView
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            val dark = NativeAppearance(this).run { loadLocal(); dark() }
+            decor.post {
+                val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+            }
+        }
         decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (!showContent) return false
@@ -220,7 +231,7 @@ class LauncherActivity : ComponentActivity() {
         Thread({
             val output = ArrayList<String>()
             try {
-                val result = checkedShortcutRootShell().newJob().add(recoveryCommand("probe")).to(output, output).exec()
+                val result = checkedRootShell().newJob().add(recoveryCommand("probe")).to(output, output).exec()
                 val token = output.singleOrNull { it.matches(Regex("[0-9a-fA-F]{64}")) }
                 check(result.isSuccess && token != null) { "無法確認舊工作，請重試。" }
                 runOnUiThread {
@@ -242,7 +253,7 @@ class LauncherActivity : ComponentActivity() {
         Thread({
             val output = ArrayList<String>()
             try {
-                val result = checkedShortcutRootShell().newJob().add(recoveryCommand("confirm", token)).to(output, output).exec()
+                val result = checkedRootShell().newJob().add(recoveryCommand("confirm", token)).to(output, output).exec()
                 check(result.isSuccess) { output.takeLast(6).joinToString("\n").take(1024).ifBlank { "舊工作尚未完成清理，請重試。" } }
                 runOnUiThread { checking = false; if (!isFinishing && !isDestroyed) launchBackend() }
             } catch (e: Exception) {
@@ -285,7 +296,7 @@ class LauncherActivity : ComponentActivity() {
         attempt.callerOutput = { synchronized(lines) { lines.takeLast(80).joinToString("\n") } }
         Thread({
             try {
-                val shell = checkedShortcutRootShell()
+                val shell = checkedRootShell()
                 runOnUiThread { handingOff = true; rootFailureVisible = false }
                 attempt.rootAvailable = true
                 val appearance=NativeAppearance(this)

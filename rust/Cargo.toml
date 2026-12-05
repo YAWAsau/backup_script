@@ -1,6 +1,6 @@
 [package]
 name = "speedbackup-native-rs"
-version = "1425.0.0"
+version = "1439.0.0"
 edition = "2021"
 autobins = false
 license = "GPL-3.0-only"
@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 [dependencies]
 serde = "=1.0.229"
 if-addrs = "=0.15.0"
-mdns-sd = { version = "=0.22.0", default-features = false }
+mdns-sd = { version = "=0.22.1", default-features = false }
 serde_json = { version = "=1.0.154", features = ["raw_value"] }
 
 [profile.release]
@@ -40,7 +40,7 @@ flume = { git = "https://github.com/zesterer/flume", rev = "aa0e9dc3ee0134799fb2
 if-addrs = { git = "https://github.com/messense/if-addrs", rev = "69a4c62714d93dec5c694d4762b5f266a5a65b8d" }
 libc = { git = "https://github.com/rust-lang/libc", rev = "50654291e5983661bda8261b57225f06787df6a6" }
 log = { git = "https://github.com/rust-lang/log", rev = "75fcb86da1cce3b9476c58c911482ec43ec235f4" }
-mdns-sd = { git = "https://github.com/keepsimple1/mdns-sd", rev = "534eeb8629a41abfd17b50610505e73e0f0618af" }
+mdns-sd = { git = "https://github.com/keepsimple1/mdns-sd", rev = "0328e7387b9111441bd9f7cafdba068e425f791f" }
 mio = { git = "https://github.com/tokio-rs/mio", rev = "101e5b7c92b1b5f8abc0ba3eb81b264943e13e37" }
 scopeguard = { git = "https://github.com/bluss/scopeguard", rev = "bb988222848d39b0b9037b29da3a3a1eb05ebf4b" }
 socket-pktinfo = { git = "https://github.com/pixsper/socket-pktinfo", rev = "c6e67877f079411bb1de395b2843a12ddc6f555b" }

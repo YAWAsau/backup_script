@@ -52,7 +52,7 @@ internal fun NativeSpeedTestView(
     val bg = Color(data.optLong("background", 0xFF101216L).toInt())
     val dark = if (material) androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f else bg.luminance() < 0.5f
     val text = if (material) androidx.compose.material3.MaterialTheme.colorScheme.onBackground else Color(data.optLong("foreground", 0xFFEEEEEE).toInt())
-    val cardColor = if (material) androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow else Color(data.optLong("cardColor", if (dark) 0xFF1E2128 else 0xFFFFFFFF).toInt())
+    val cardColor = if (material) androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else Color(data.optLong("cardColor", if (dark) 0xFF1E2128 else 0xFFFFFFFF).toInt())
     val controlInk = if (material) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else Color(data.optLong("controlForeground", data.optLong("foreground", 0xFFEEEEEE)).toInt())
     val mutedInk = controlInk.copy(alpha = 0.62f)
     val accent = if (material) androidx.compose.material3.MaterialTheme.colorScheme.primary else Color(data.optLong("accent", 0xFF2563EB).toInt())
@@ -501,10 +501,16 @@ internal fun NativeSpeedTestView(
                                         ) { send("dir:$key") }
                                     }
                                 }
-                                BasicText(
-                                    NativeLanguage.text(context, "僅下載模式會先在遠端準備暫存檔再量測下載速率。"),
-                                    style = ts(12, false, mutedInk)
-                                )
+                                if (direction == "down") {
+                                    BasicText(
+                                        NativeLanguage.text(
+                                            context,
+                                            if (isLocalMode) "僅讀取模式會先在裝置準備測試檔再量測讀取速率。"
+                                            else "僅下載模式會先在遠端準備暫存檔再量測下載速率。"
+                                        ),
+                                        style = ts(12, false, mutedInk)
+                                    )
+                                }
                             }
                         }
                     }
@@ -564,7 +570,7 @@ internal fun NativeSpeedTestView(
                         label = NativeLanguage.text(context, if (phase == "done") "重新測速" else "開始測速"),
                         enabled = canStart,
                         container = if (canStart) accent else (if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFF0F172A).copy(alpha = 0.09f)),
-                        contentColor = if (canStart) (if (accent.luminance() > 0.65f) Color(0xFF0F172A) else Color.White) else text.copy(alpha = 0.38f),
+                        contentColor = if (canStart) (if (material) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else if (accent.luminance() > 0.20f) Color(0xFF0F172A) else Color.White) else text.copy(alpha = 0.38f),
                         scale = scale
                     ) { send("start") }
                 }
@@ -572,41 +578,34 @@ internal fun NativeSpeedTestView(
         }
 
         // Confirm leave modal when pressing Back while running
-        if (confirmLeave) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
-                    .clickable(enabled = true) { send("cancel-leave") }
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                NativeComponentCard(uiStyle, cardColor, controlInk, backdrop = backdrop, miuixRadius = 24.dp) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        BasicText(NativeLanguage.text(context, "確定要中止測速？"), style = ts(18, true, controlInk))
-                        BasicText(
-                            NativeLanguage.text(context, "測速仍在進行中，返回將會停止傳輸並清理遠端暫存目錄。"),
-                            style = ts(14, false, mutedInk)
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ActionPillButton(
-                                modifier = Modifier.weight(1f),
-                                label = NativeLanguage.text(context, "繼續測速"),
-                                enabled = true,
-                                container = innerTileBg,
-                                contentColor = controlInk,
-                                scale = scale
-                            ) { send("cancel-leave") }
-                            ActionPillButton(
-                                modifier = Modifier.weight(1f),
-                                label = NativeLanguage.text(context, "停止並返回"),
-                                enabled = true,
-                                container = roseColor,
-                                contentColor = Color.White,
-                                scale = scale
-                            ) { send("confirm-leave") }
-                        }
-                    }
+        NativeComponentDialog(confirmLeave, uiStyle, cardColor, controlInk, { send("cancel-leave") }, {}) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                BasicText(NativeLanguage.text(context, "確定要中止測速？"), style = ts(18, true, controlInk))
+                BasicText(
+                    NativeLanguage.text(
+                        context,
+                        if (isLocalMode) "測速仍在進行中，返回將會停止測試並清理暫存檔。"
+                        else "測速仍在進行中，返回將會停止傳輸並清理遠端暫存目錄。"
+                    ),
+                    style = ts(14, false, mutedInk)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionPillButton(
+                        modifier = Modifier.weight(1f),
+                        label = NativeLanguage.text(context, "繼續測速"),
+                        enabled = true,
+                        container = innerTileBg,
+                        contentColor = controlInk,
+                        scale = scale
+                    ) { send("cancel-leave") }
+                    ActionPillButton(
+                        modifier = Modifier.weight(1f),
+                        label = NativeLanguage.text(context, "停止並返回"),
+                        enabled = true,
+                        container = roseColor,
+                        contentColor = Color.White,
+                        scale = scale
+                    ) { send("confirm-leave") }
                 }
             }
         }

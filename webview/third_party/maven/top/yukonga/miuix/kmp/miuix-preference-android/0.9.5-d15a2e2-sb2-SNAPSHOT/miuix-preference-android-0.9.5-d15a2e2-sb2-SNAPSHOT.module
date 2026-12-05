@@ -1,0 +1,137 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../miuix-preference/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-preference-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+    "group": "top.yukonga.miuix.kmp",
+    "module": "miuix-preference",
+    "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-preference.aar",
+          "url": "miuix-preference-android-0.9.5-d15a2e2-sb2-SNAPSHOT.aar",
+          "size": 258598,
+          "sha512": "2ee0e2b001e0f44586692601f807cd2233fa8e945ba7d71a1aab83a61f506fc178199e709d7978b28f0debbecbb966f396c8081d718cd8fa7b8f3eeb13523760",
+          "sha256": "5b571d648f1fd8bb063ad33dae0a0e0748a096d082dc27a940a894751f33776d",
+          "sha1": "3943483a98fc238a42d5d8ad4c506e19ff984037",
+          "md5": "b1c05fd94697919305967acc4bb286a0"
+        }
+      ]
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-ui",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-icons-symbol",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-preference.aar",
+          "url": "miuix-preference-android-0.9.5-d15a2e2-sb2-SNAPSHOT.aar",
+          "size": 258598,
+          "sha512": "2ee0e2b001e0f44586692601f807cd2233fa8e945ba7d71a1aab83a61f506fc178199e709d7978b28f0debbecbb966f396c8081d718cd8fa7b8f3eeb13523760",
+          "sha256": "5b571d648f1fd8bb063ad33dae0a0e0748a096d082dc27a940a894751f33776d",
+          "sha1": "3943483a98fc238a42d5d8ad4c506e19ff984037",
+          "md5": "b1c05fd94697919305967acc4bb286a0"
+        }
+      ]
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "files": [
+        {
+          "name": "miuix-preference-android-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-preference-android-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 37705,
+          "sha512": "8feb30747bdc866ebb739ffcc02fdd0d3264bef1f5d8fee2fee68590ae469bfefaa5340c2e83faed8a40ca7d03e3ac0124f2c12375020abc080a5fe354879586",
+          "sha256": "bec088595df76e64bd29ebba8bdfff62e487946578d29d8a7bd3095c0f1bb08e",
+          "sha1": "53335caa7e146e7d8fe79b3095ff0d9e2e6e2a63",
+          "md5": "10e2b6653fd9ac6036200eddd3f2a703"
+        }
+      ]
+    }
+  ]
+}

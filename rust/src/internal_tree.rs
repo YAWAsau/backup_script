@@ -344,7 +344,7 @@ pub fn quiet_command(args:&[String], require_empty_first:bool)->i32 {
  let user=uid/100000;
  let begin=std::time::Instant::now();
  let before=crate::procwait::wait_scan_gone_with_admission("pkg",pkg,1000,120,user,require_empty_first);
- if require_empty_first && before==crate::procwait::INITIALLY_LIVE {
+ if require_empty_first && before==crate::procwait::LIVE_BEFORE_MUTATION {
   eprintln!("INTERNAL_CLEAR_LIVE_BEFORE_MUTATION");
   return before;
  }

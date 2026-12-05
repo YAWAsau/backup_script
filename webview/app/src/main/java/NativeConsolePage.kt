@@ -1,5 +1,6 @@
 package io.github.yawasau.speedbackup.webview
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -68,6 +69,8 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
     private var overlaySpeed=""
     private var overlaySize=""
     private var overlayIconB64=""
+    private var workers:JSONArray?=null
+    private var workerSignature=""
     private var hasBackendTelemetry=false
     private var backendPct:Int?=null
     private var backendEtaSec:Long?=null
@@ -79,11 +82,18 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
         return (base-elapsed).coerceAtLeast(1L)
     }
     private fun resetOverlayTelemetry(){
+        workers=null;workerSignature=""
         overlayKind="app";overlayPkg="";overlayAppName="";overlayCount="";overlaySpeed="";overlaySize="";overlayIconB64=""
         overall=null;hasBackendTelemetry=false;backendPct=null;backendEtaSec=null;backendEtaAnchor=null;lastEmittedEtaSec=null
     }
     private fun applyBackendTelemetry(t:JSONObject){
         hasBackendTelemetry=true
+        val nextWorkers=t.optJSONArray("workers")?.takeIf{it.length() in 1..3}
+        val signature=nextWorkers?.toString().orEmpty()
+        if(signature!=workerSignature){
+            workers=nextWorkers
+            workerSignature=signature
+        }
         if(!t.optBoolean("active",false)){
             overlayCount="";overlaySpeed="";overlaySize="";backendPct=null;backendEtaSec=null;backendEtaAnchor=null;lastEmittedEtaSec=null
             return
@@ -310,6 +320,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
                     if(!closed.get()){
                       var retryDelay:Long?=null
                       try{
+                        val priorWorkers=workerSignature
                         val before=listOf(cursor,pending,stop,ended,operationOutcome,failureDetail,failureCode,title,progress,session.status,powerUrl,rebootReceipt,backendPct,backendEtaSec,overlayKind,overlayPkg,overlayAppName,overlayCount,overlaySpeed,overlaySize,overlayIconB64)
                         syncPower(result.optString("modal"))
                         val bytes=android.util.Base64.decode(result.getString("data"),android.util.Base64.DEFAULT)
@@ -342,6 +353,8 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
                         if(bytes.isNotEmpty()||before!=listOf(cursor,pending,stop,ended,operationOutcome,failureDetail,failureCode,title,progress,session.status,powerUrl,rebootReceipt,backendPct,backendEtaSec,overlayKind,overlayPkg,overlayAppName,overlayCount,overlaySpeed,overlaySize,overlayIconB64)){
                             pushOverlaySnapshot()
                             session.emit()
+                        }else if(visible && priorWorkers!=workerSignature){
+                            session.emit()
                         }
                       }catch(e:Exception){retryDelay=2000;session.status="日誌資料處理失敗：${e.javaClass.simpleName}";session.diagnostic("native-output-decode");runCatching{session.emit()}}
                       // Immediately re-arm the server event wait. No client sampling delay.
@@ -361,7 +374,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
         if(history==null){historic.clear();historic.addAll(live);if(historic.isEmpty())return;history=obj("from" to historic.first().getLong("from"),"next" to historic.last().getLong("next"))}
         val from=history!!.getLong("from");val next=history!!.getLong("next")
         if(which=="after"&&next>=maxOf(cursor,archiveEnd))return
-        val page=JSONObject(session.api.post("history",if(which=="before")"before\t$from"else"after\t$next"))
+        val page=JSONObject(session.api.post("history",if(which=="before")"before\t$from" else "after\t$next"))
         archiveEnd=maxOf(archiveEnd,page.getLong("total"))
         val rows=ArrayDeque<JSONObject>()
         logDecoder(rows,page.getLong("from"),skipIconTail=page.optBoolean("iconTail")).bytes(android.util.Base64.decode(page.getString("data"),android.util.Base64.DEFAULT),which=="before"||ended)
@@ -373,7 +386,12 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
         updateHistory(if(which=="before")page.getLong("from")else historic.firstOrNull()?.getLong("from")?:from,
             if(which=="after")page.getLong("next")else historic.lastOrNull()?.getLong("next")?:next)
     }
-    private fun latest(publish:Boolean=true){history=null;historic.clear();session.writeState(JSONObject());direction="live";session.api.post("history-view","live");if(publish){historyRevision++;session.emit()}}
+    private fun latest(){
+        session.api.post("history-view","live")
+        session.writeState(JSONObject())
+        history=null;historic.clear();direction="live"
+        historyRevision++;session.emit()
+    }
     override fun render(model:JSONObject){
         fun navigate(which:String,value:String){
             if(value.toLongOrNull()!=historyRevision)return
@@ -389,6 +407,10 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
                 // New output may have arrived since the UI observed the bottom.
                 if(history!!.getLong("next")<maxOf(cursor,archiveEnd))navigate("after",value)else if(history!!.getLong("next")<=cursor)latest()
             }
+        }
+        // A deliberate jump follows the live buffer even if paging advanced the revision.
+        val followLiveId=c.bind("console:followLive"){kind,_,_->
+            if(kind=="click"&&history!=null)latest()
         }
         val cleanedProgress=if(terminalProgress.containsMatchIn(progress))"" else progress
         val shownProgress=when{
@@ -440,6 +462,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
         val nodes=mutableListOf(c.node("console:status","progress")
             .put("rows",arr(rows))
             .put("consoleFixed",true)
+            .put("workers",if(ended||pendingComplete)null else workers)
             .put("jobTitle",jobTitle)
             .put("ended",ended)
             .put("pendingComplete",pendingComplete)
@@ -494,7 +517,7 @@ internal class NativeConsolePage(private val session:NativeSession):NativePage{
                 c.node("console:power:hint","text","熄屏或切到背景仍會倒數，到期自動送出關機請求；可按取消停止。"),actions
             ))))
         }
-        screen.put("history",obj("active" to (history!=null),"loading" to false,"revision" to historyRevision,"direction" to direction,"canLoadOlder" to canOlder,"olderId" to older,"canLoadNewer" to canNewer,"newerId" to newer,"latestId" to (if((history?.optLong("next")?:0)<=cursor)latestId else ""),"readId" to readId))
+        screen.put("history",obj("active" to (history!=null),"loading" to false,"revision" to historyRevision,"direction" to direction,"canLoadOlder" to canOlder,"olderId" to older,"canLoadNewer" to canNewer,"newerId" to newer,"followLiveId" to followLiveId,"latestId" to (if((history?.optLong("next")?:0)<=cursor)latestId else ""),"readId" to readId))
         // Reading older log rows is an in-place scroll mode, not a navigation entry.
         // Keep the same route and LazyListState through live/history handoff.
         model.put("screen",screen).put("sectionRoute","console")

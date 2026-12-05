@@ -622,7 +622,8 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
             "wifi"->"此目錄沒有 Wi-Fi 備份"
             "media"->"此目錄沒有自定義資料夾備份"
             "archive"->"此目錄沒有可校驗的壓縮檔"
-            "settings","restore-settings"->"此目錄沒有舊設定檔"
+            "settings"->"找不到可匯入的備份設定（backup_settings.json 或舊版 backup_settings.conf）"
+            "restore-settings"->"找不到舊版恢復設定（restore_settings.conf）"
             "apps"->"此目錄沒有應用備份"
             "manage"->"請選擇要管理的備份目錄"
             "ssaid"->"此目錄沒有包含 SSAID 的應用備份"
@@ -740,7 +741,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
     private fun cancel(){if(submissionBlocked){session.exit();return};if(!session.finished)session.finish(session.api.post("cancel",""),returning=awaitHostNavigationAfterFinish)}
     private fun footerReturn()=menu.getJSONArray("info").length()==0&&!menu.optBoolean("input")&&!menu.optBoolean("multi")&&!menu.optBoolean("confirm")&&!menu.optBoolean("powerCountdown")&&choices.any(::nativeMenuBackChoice)
     private fun returnButton()=controls.button("menu:return",if(group.isNotEmpty())"返回功能分類" else choices.find{it.getString("id")=="0"}?.getString("label")?:"取消"){back()}.put("backNavigation",true)
-    private fun optionNodes():List<JSONObject>{
+    private fun optionNodes(displayGroup:String=group,controls:NativeControls=this.controls):List<JSONObject>{
         if(menu.optBoolean("preparing"))return listOf(controls.node("preparing","loading","正在同步最新清單，保留既有勾選與註釋。").put("indicator","orbit"))
         val index=optionCache.get(localMode(),::hidden)
         val options=index.options
@@ -749,7 +750,7 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
             index.byKey["id:restore"]?.items?.singleOrNull()?.takeIf{it.optString("remote")=="local"}
         else null
 
-        if(groups.isNotEmpty() && group.isEmpty()){
+        if(groups.isNotEmpty() && displayGroup.isEmpty()){
             fun actionButton(item:JSONObject):JSONObject {
                 val id=item.getString("id")
                 val manage=item.optString("source")=="manage"
@@ -776,10 +777,10 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
         }
         if(menu.optBoolean("input"))return listOf(controls.input("menu:input",menu.getString("title"),text){text=it},controls.button("menu:submit","確認",session.finished){require(text.length<=2048&&!text.any{it<' '});submit("input",text)}.put("primary",true))
         val nodes=mutableListOf<JSONObject>()
-        if(group.isNotEmpty()&&menu.getJSONArray("info").length()==0)nodes+=controls.node("group:heading","heading",index.byKey.getValue(group).label)
+        if(displayGroup.isNotEmpty()&&menu.getJSONArray("info").length()==0)nodes+=controls.node("group:heading","heading",index.byKey.getValue(displayGroup).label)
         val selectable=menu.optBoolean("multi")||menu.optBoolean("confirm")
         val duplicateResult=menu.getJSONArray("info").length()==0&&!selectable&&options.size==2&&options[0].getString("label")==options[1].getString("label")
-        if(!duplicateResult)for(item in if(group.isEmpty())options else index.byKey.getValue(group).items){
+        if(!duplicateResult)for(item in if(displayGroup.isEmpty())options else index.byKey.getValue(displayGroup).items){
             val id=item.getString("id")
             if(id=="0"&&(groups.isNotEmpty()||footerReturn()))continue
             nodes+=controls.button("choice:$id",item.getString("label"),blocked(item)){
@@ -1102,6 +1103,16 @@ internal class NativeMenuPage(private val session:NativeSession):NativePage {
                 backupStatsState.renderCard(health,localMode(),backupStatsAllowed(),refreshId,selectId)
             } else JSONObject()
             model.put("menu",obj("title" to "SpeedBackup","eyebrow" to "","subtitle" to "快速安全的資料管理","status" to session.status,"cancel" to "離開","info" to info(),"choices" to arr(if(group.isNotEmpty()||localRestoreParent())listOf(returnButton())+nodes else nodes),"appearance" to arr(appearanceNodes()),"themePage" to theme,"themeBack" to (if(theme)controls.button("theme:return","返回設定"){back()} else JSONObject()),"revision" to revision,"connection" to if(menu.optBoolean("healthEnabled"))healthModel() else JSONObject(),"backupStats" to statsObj))
+            // A resumed category may be the first document in this Activity.
+            // Supply its real parent content even before the functions page is visited.
+            if(panel==1 && group.isNotEmpty() && destination=="menu::" && !localRestoreParent()){
+                val previewControls=NativeControls()
+                model.put("functionsPreview",obj(
+                    "choices" to arr(optionNodes("",previewControls)),
+                    "backupStats" to if(menu.optBoolean("idleMain"))
+                        backupStatsState.renderCard(health,localMode(),backupStatsAllowed(),"")
+                        else JSONObject()))
+            }
             if(group.isNotEmpty())model.getJSONObject("menu").put("actionGroup",obj("label" to optionCache.get(localMode(),::hidden).byKey.getValue(group).label))
             if(group.isEmpty() && localRestoreParent())model.getJSONObject("menu").put("actionGroup",obj("label" to "恢復"))
             if(theme){

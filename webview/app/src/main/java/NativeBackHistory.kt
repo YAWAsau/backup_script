@@ -76,6 +76,19 @@ internal class NativeBackHistory(context:Context) {
             if(visited.size>24)visited.remove(visited.keys.first())
             if(data.has("menu"))menu=current
         }
+        if(lastParent==null && explicit=="menu::" && !data.optBoolean("prompt") && !data.has("overlay")){
+            val projection=data.optJSONObject("functionsPreview") ?: return null
+            val parent=JSONObject(current.signature)
+            parent.remove("functionsPreview")
+            parent.put("sectionRoute",explicit).put("backRoute","").put("selected",1)
+                .put("backPanel",0).put("navigationRoot",true).put("returnToMenu",false)
+            parent.getJSONObject("menu").apply {
+                remove("actionGroup")
+                put("choices",projection.getJSONArray("choices"))
+                put("backupStats",projection.getJSONObject("backupStats"))
+            }
+            return NativeChrome.Prepared(parent,parent.toString(),emptyList(),0)
+        }
         return lastParent
     }
 }

@@ -16,7 +16,7 @@ fn number(v:&serde_json::Value)->Option<u128>{
     super::payload_stats::uint(&text).ok()
 }
 #[derive(Default,Debug)]
-struct Total{apps:usize,archives:usize,unknown:usize,bytes:u128}
+struct Total{apps:usize,archives:usize,unknown:usize,bytes:u128, remaining:Vec<u128>, required:u128}
 impl Total{
     fn add(&mut self,n:Option<u128>)->io::Result<()>{
         self.archives+=1;
@@ -34,7 +34,8 @@ fn selected(line:&str,remote:bool)->Option<(String,String,bool)>{
 fn compute(a:&[String])->io::Result<Total>{
     // root, selected, local/remote, remote files, size TSV, remote prefix,
     // single directory 0/1, installed-package list or -, skip installed data 0/1
-    if a.len()!=9||!matches!(a[2].as_str(),"local"|"remote")||!matches!(a[6].as_str(),"0"|"1")||!matches!(a[8].as_str(),"0"|"1"){return Err(err());}
+    let guarded=a.len()==13;
+    if (!guarded && a.len()!=9)||!matches!(a[2].as_str(),"local"|"remote")||!matches!(a[6].as_str(),"0"|"1")||!matches!(a[8].as_str(),"0"|"1"){return Err(err());}
     let remote=a[2]=="remote";let root=Path::new(&a[0]);
     if !fs::symlink_metadata(root)?.is_dir(){return Err(err());}
     let installed=if a[7]=="-"{String::new()}else{read(Path::new(&a[7]))?};
@@ -54,15 +55,20 @@ fn compute(a:&[String])->io::Result<Total>{
     let mut total=Total::default();
     for line in read(Path::new(&a[1]))?.lines(){
         let Some((name,pkg,mut no_data))=selected(line,remote) else{continue;};total.apps+=1;
+        if guarded { total.remaining.push(total.required); }
         let folder=if a[6]=="1"{root.to_path_buf()}else{root.join(&name)};
-        if !fs::symlink_metadata(&folder).is_ok_and(|m|m.is_dir()){total.unknown+=1;continue;}
-        let doc:Option<serde_json::Value>=read(&folder.join("app_details.json")).ok().and_then(|s|serde_json::from_str(&s).ok());
+        if !fs::symlink_metadata(&folder).is_ok_and(|m|m.is_dir()){if guarded { return Err(err()); } total.unknown+=1;continue;}
+        if remote && files.is_none() { if guarded { return Err(err()); } total.unknown+=1; continue; }
+        // Remote sizes come from the inventory. Only a full, name-only row
+        // needs package metadata for the MT Manager and installed-app rules.
+        let doc:Option<serde_json::Value>=if guarded || !remote || (pkg.is_empty() && !no_data) {
+            read(&folder.join("app_details.json")).ok().and_then(|s|serde_json::from_str(&s).ok())
+        } else { None };
         let package=if pkg.is_empty(){
             doc.as_ref().and_then(|v|v.as_object()) .and_then(|obj|obj.values().find_map(|v|v.get("PackageName")?.as_str())).unwrap_or("")
         }else{&pkg};
         no_data|=package=="bin.mt.plus"||(!package.is_empty()&&a[8]=="1"&&installed.lines().any(|p|p==package));
         let payloads=if remote{
-            if files.is_none(){total.unknown+=1;continue;}
             index.get(&name).cloned().unwrap_or_default()
         }else{
             let mut rows=Vec::new();for child in fs::read_dir(&folder)?{
@@ -70,6 +76,7 @@ fn compute(a:&[String])->io::Result<Total>{
                 if entry(&file).is_some(){let ty=child.file_type()?;rows.push((file,if ty.is_file(){Some(child.metadata()?.len() as u128)}else{None}));}
             }rows
         };
+        if guarded && payloads.is_empty() && remote { return Err(io::Error::other("missing remote payload inventory")); }
         for (file,stored) in payloads{
             let kind=entry(&file).ok_or_else(err)?;
             if no_data&&!matches!(kind,"apk"|"raw-apk"){continue;}
@@ -79,12 +86,97 @@ fn compute(a:&[String])->io::Result<Total>{
                     number(object.get("archive_input_bytes")?)
                 }).filter(|_|stored.is_some())
             };
+            if guarded {
+                let expanded=if kind=="raw-apk" {stored} else {
+                    let item=doc.as_ref().and_then(|d| if kind=="apk" {
+                        {
+                            let mut items=d.as_object()?.values().filter(|v|v.get("PackageName").and_then(|p|p.as_str())==Some(package));
+                            let item=items.next()?;
+                            if items.next().is_some(){None}else{Some(item)}
+                        }
+                    } else { d.get(kind) });
+                    item.and_then(|v| expanded_size(v,kind=="apk"))
+                        .or_else(|| if file.ends_with(".tar") {stored} else {None})
+                }.ok_or_else(err)?;
+                total.required=total.required.checked_add(expanded).ok_or_else(err)?;
+            }
             total.add(bytes)?;
         }
     }
     Ok(total)
 }
+fn expanded_size(item:&serde_json::Value,apk:bool)->Option<u128>{
+    ["archive_input_bytes",if apk {"apk_size"} else {"Size"}].iter()
+        .filter_map(|key| number(item.get(*key)?)).max()
+}
+
+pub(super) fn available(path:&Path)->io::Result<u128>{
+    use std::os::unix::ffi::OsStrExt;
+    let path=std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut vfs=super::StatVfs::default();
+    if unsafe { super::statvfs(path.as_ptr(), &mut vfs) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let block=if vfs.f_frsize==0 {vfs.f_bsize} else {vfs.f_frsize};
+    if block==0 {return Err(err());}
+    Ok(u128::from(vfs.f_bavail)*u128::from(block))
+}
+
+fn media_destination(source:&str,user:&str)->io::Result<std::path::PathBuf>{
+    let path=Path::new(source);
+    if !path.is_absolute() || path.components().any(|p|p==std::path::Component::ParentDir) {return Err(err());}
+    let tail=if let Some(t)=source.strip_prefix("/sdcard/").or_else(||source.strip_prefix("/storage/self/primary/")) {Some(t)}
+    else if let Some(t)=source.strip_prefix("/storage/emulated/").or_else(||source.strip_prefix("/data/media/"))
+        .or_else(||source.starts_with("/mnt/").then(||source.split_once("/emulated/").map(|p|p.1)).flatten()) {
+        let (uid,t)=t.split_once('/').ok_or_else(err)?;
+        if !uid.bytes().all(|c|c.is_ascii_digit()) {return Err(err());} Some(t)
+    } else {None};
+    Ok(match tail {Some(t)=>Path::new("/data/media").join(user).join(t.trim_start_matches('/')),None=>path.into()})
+}
+
+fn capacity(args:&[String])->io::Result<()>{
+    use std::os::unix::fs::MetadataExt;
+    let t=compute(args)?;
+    let data=Path::new(&args[9]);
+    let device=fs::metadata(data)?.dev();
+    let mut volumes=BTreeMap::from([(device,(data.to_path_buf(),t.required))]);
+    if args[10]!="-" {
+        if args[11].is_empty() || !args[11].bytes().all(|b|b.is_ascii_digit()){return Err(err());}
+        let doc:serde_json::Value=serde_json::from_str(&read(&Path::new(&args[0]).join("Media/app_details.json"))?)?;
+        for file in read(Path::new(&args[10]))?.lines().map(str::trim).filter(|l|!l.is_empty()&&!l.starts_with(['#','＃'])) {
+            let key=super::restore_item::archive_stem(file).ok_or_else(err)?;
+            if file.contains('/') { return Err(err()); }
+            let item=doc.get(key).ok_or_else(err)?;
+            let destination=media_destination(item["path"].as_str().ok_or_else(err)?,&args[11])?;
+            let mut target=destination.as_path();
+            let dev=loop {match fs::metadata(target) {
+                Ok(m)=>break m.dev(),Err(e) if e.kind()==io::ErrorKind::NotFound=>target=target.parent().ok_or_else(err)?,
+                Err(e)=>return Err(e)
+            }};
+            let (_,sum)=volumes.entry(dev).or_insert((target.to_owned(),0));
+            *sum=sum.checked_add(expanded_size(item,false).ok_or_else(err)?).ok_or_else(err)?;
+        }
+    }
+    for (path,need) in volumes.values(){
+        let free=available(path)?;
+        if *need>free {println!("BLOCKED {need} {free}");return Ok(());}
+    }
+    // Media runs after every app. Its same-volume requirement must remain
+    // reserved until the final app completes.
+    let total=volumes[&device].1;
+    let mut rows=String::new();
+    for before in t.remaining {use std::fmt::Write; writeln!(rows,"{}",total-before).unwrap();}
+    fs::write(&args[12],rows)?;
+    println!("RESTORE_SUMMARY_1 {} {} {} {}",t.apps,t.archives,t.bytes,t.unknown);
+    Ok(())
+}
+
 pub fn command(args:&[String])->i32{
+    if args.len()==13 {
+        return match capacity(args) {
+            Ok(())=>0,Err(e)=>{eprintln!("restore capacity unavailable: {e}");3}
+        };
+    }
     match compute(args){Ok(t)=>{println!("RESTORE_SUMMARY_1 {} {} {} {}",t.apps,t.archives,t.bytes,t.unknown);0},Err(e)=>{eprintln!("RESTORE_SUMMARY unavailable={e}");3}}
 }
 #[cfg(test)]mod tests{
@@ -113,6 +205,17 @@ pub fn command(args:&[String])->i32{
         a[2]="remote".into();a[3]=root.join("files").to_str().unwrap().into();a[4]=root.join("sizes").to_str().unwrap().into();
         assert_eq!(compute(&a).unwrap().bytes,25);
         fs::write(root.join("selection"),"App\n").unwrap();
+        assert_eq!(compute(&a).unwrap().bytes,75);
+        fs::write(root.join("installed"),"a.b\n").unwrap();
+        a[7]=root.join("installed").to_str().unwrap().into();a[8]="1".into();
+        assert_eq!(compute(&a).unwrap().bytes,25);
+        fs::write(root.join("selection"),"App other.package\n").unwrap();
+        assert_eq!(compute(&a).unwrap().bytes,75);
+        fs::write(root.join("selection"),"App\n").unwrap();
+        fs::write(root.join("App/app_details.json"),r#"{"App":{"PackageName":"bin.mt.plus"}}"#).unwrap();
+        a[8]="0".into();
+        assert_eq!(compute(&a).unwrap().bytes,25);
+        fs::write(root.join("App/app_details.json"),"{").unwrap();
         assert_eq!(compute(&a).unwrap().bytes,75);
         fs::write(root.join("selection"),"!App\n").unwrap();
         a[4]="-".into();let t=compute(&a).unwrap();assert_eq!((t.bytes,t.unknown),(0,1));

@@ -27,9 +27,13 @@ import org.json.JSONObject
 @Composable internal fun AuthorizationPage(failure: RootAccessFailure, manager: SuManager?, retry: () -> Unit, share: () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val model = remember(context, configuration) {
-        NativeAppearance(context).run { loadLocal(); apply(JSONObject()) }
+    val defaultModel = remember(context, configuration) { NativeAppearance(context).apply(JSONObject()) }
+    val model by produceState(initialValue = defaultModel, context, configuration) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            NativeAppearance(context).run { loadLocal(); apply(JSONObject()) }
+        }
     }
+    val uiScale = model.optDouble("scale", 1.0).toFloat().coerceIn(.7f, 1.5f)
     val language = model.getString("uiLanguage")
     fun tr(text: String) = NativeCatalog.get(context).text(text, language)
     fun color(key: String) = Color(model.getLong(key).toInt())
@@ -47,11 +51,14 @@ import org.json.JSONObject
         }
     }
     NativeAppTheme(model) {
+        CompositionLocalProvider(LocalNativeUiScale provides uiScale) {
         val ink = color("controlForeground")
         val muted = color("controlMuted")
         val style = model.getString("uiStyle")
         val card = color("cardColor")
         val accent = color("accent")
+        val isDark = model.optBoolean("controlDark", true)
+        val badgeColor = if (failure.denied) (if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)) else (if (isDark) Color(0xFFFB7185) else Color(0xFFDC2626))
         val managerName = manager?.name ?: target?.name ?: tr("Root 管理器")
         Box(Modifier.fillMaxSize().background(color("background")).safeDrawingPadding(), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -72,28 +79,28 @@ import org.json.JSONObject
                     }
                 }
                 Spacer(Modifier.height(20.dp))
-                BasicText(tr("需要 Root 授權"), style = nativeTextStyle(ink, 28.sp, FontWeight.SemiBold))
+                BasicText(tr("需要 Root 授權"), style = nativeTextStyle(ink, 28.sp, FontWeight.SemiBold, scale = uiScale))
                 Spacer(Modifier.height(8.dp))
                 BasicText(tr("SpeedBackup 需要超級使用者授權，才能備份與恢復應用程式的私有資料。"),
-                    style = nativeTextStyle(muted, 16.sp).copy(textAlign = TextAlign.Center))
+                    style = nativeTextStyle(muted, 16.sp, scale = uiScale).copy(textAlign = TextAlign.Center))
                 Spacer(Modifier.height(24.dp))
                 NativeComponentCard(style, card, ink) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            BasicText(tr("Root 授權狀態"), style = nativeTextStyle(ink, 17.sp, FontWeight.Medium))
+                            BasicText(tr("Root 授權狀態"), style = nativeTextStyle(ink, 17.sp, FontWeight.Medium, scale = uiScale))
                             BasicText(tr(if (failure.denied) "未授權" else "無法確認"),
-                                Modifier.background(ink.copy(alpha = .09f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = nativeTextStyle(ink, 14.sp, FontWeight.Medium))
+                                Modifier.background(badgeColor.copy(alpha = if (isDark) .20f else .13f), RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = nativeTextStyle(badgeColor, 13.sp, FontWeight.SemiBold, scale = uiScale))
                         }
                         BasicText(tr(if (failure.denied) "請在「${managerName}」允許 SpeedBackup 使用 Root。返回後會自動重新檢查。" else failure.message.orEmpty().substringBefore('\n')),
-                            style = nativeTextStyle(muted, 15.sp))
+                            style = nativeTextStyle(muted, 15.sp, scale = uiScale))
                         if (user != 0) BasicText(tr("若管理器只支援機主授權，可從機主的「配置選項」選擇此使用者。"),
-                            style = nativeTextStyle(muted, 14.sp))
+                            style = nativeTextStyle(muted, 14.sp, scale = uiScale))
                     }
                 }
                 Spacer(Modifier.height(20.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val button = nativeTextStyle(ink, 16.sp, FontWeight.Medium)
+                    val button = nativeTextStyle(ink, 16.sp, FontWeight.Medium, scale = uiScale)
                     if (target != null && managerIntent != null)
                         NativeDialogButton(tr("開啟 ${target.name}"),style,ink,card,button,modifier=Modifier.fillMaxWidth(),primary=true) { open(managerIntent) }
                     NativeDialogButton(tr("重新檢查授權"),style,ink,card,button,modifier=Modifier.fillMaxWidth(),primary=managerIntent==null,onClick=retry)
@@ -101,6 +108,7 @@ import org.json.JSONObject
                     if (users != null) NativeDialogButton(tr("開啟系統使用者設定"),style,ink,card,button,modifier=Modifier.fillMaxWidth()) { open(users) }
                 }
             }
+        }
         }
     }
 }

@@ -1,0 +1,137 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "url": "../../backdrop/2.0.2/backdrop-2.0.2.module",
+    "group": "io.github.kyant0",
+    "module": "backdrop",
+    "version": "2.0.2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "backdrop.aar",
+          "url": "backdrop-android-2.0.2.aar",
+          "size": 131265,
+          "sha512": "ba6bb332308675ea692c666af558881e6ca2984c7a4d2e04fc1981f76328c982bc5d7e7eea41c83ed64d95b8d8b8e2bd3aacc6a64213dfa81b08a4185c814437",
+          "sha256": "d4a83e9a5303345321ba7c2c09bf1cabed611f17726532bfacb7cd890733b095",
+          "sha1": "a5c1f25586300f05036f7ebd8ef3b601066fad8b",
+          "md5": "61db97497627cdd297fcc06c42624f4d"
+        }
+      ]
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.4.21"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.ui",
+          "module": "ui-graphics",
+          "version": {
+            "requires": "1.13.0"
+          }
+        },
+        {
+          "group": "io.github.kyant0",
+          "module": "shapes",
+          "version": {
+            "requires": "1.2.1"
+          }
+        },
+        {
+          "group": "org.jetbrains",
+          "module": "annotations",
+          "version": {
+            "requires": "26.1.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "backdrop.aar",
+          "url": "backdrop-android-2.0.2.aar",
+          "size": 131265,
+          "sha512": "ba6bb332308675ea692c666af558881e6ca2984c7a4d2e04fc1981f76328c982bc5d7e7eea41c83ed64d95b8d8b8e2bd3aacc6a64213dfa81b08a4185c814437",
+          "sha256": "d4a83e9a5303345321ba7c2c09bf1cabed611f17726532bfacb7cd890733b095",
+          "sha1": "a5c1f25586300f05036f7ebd8ef3b601066fad8b",
+          "md5": "61db97497627cdd297fcc06c42624f4d"
+        }
+      ]
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "files": [
+        {
+          "name": "backdrop-android-sources.jar",
+          "url": "backdrop-android-2.0.2-sources.jar",
+          "size": 28627,
+          "sha512": "3055b1efff8e320fb9dd5f7d7b6b3febdf54006a9acc250b27334387beaa427d2d3677937b871c59548f89989fdfa970c36cc58bd45ed82fe950f643d9fa6bb2",
+          "sha256": "e461d19d7b2585770c7bf924187483e2796a95bc9fb6d9ec8c9f40f684c2aace",
+          "sha1": "560285a9825d648d28c7db9486b67bf87df06cfd",
+          "md5": "2926edb1e02a68af2e4a5edde05381cc"
+        }
+      ]
+    }
+  ]
+}

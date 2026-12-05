@@ -1716,7 +1716,9 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
     let list_data=if settings_only {"[]".to_string()} else {selection_flow::list_data(session.as_ref().ok(),selection)?};
     let shared_for_sizes=std::env::var_os("SPEEDBACKUP_SHARED_CONFIG").map(PathBuf::from)
         .or_else(||args.get(3).map(|root|Path::new(root).join("backup_settings.json")));
-    let size_scanner=if settings_only {None} else {selection_flow::AsyncSizeScanner::start(session.as_ref().ok(),selection,shared_for_sizes.as_deref())};
+    let request_wake=RequestWake::new()?;
+    let mut size_wait:Option<(UiStream,u64,Instant)>=None;
+    let size_scanner=if settings_only {None} else {selection_flow::AsyncSizeScanner::start(session.as_ref().ok(),selection,shared_for_sizes.as_deref(),request_wake.writer.clone())};
     ui_event("selection-open",concat!("build=",env!("CARGO_PKG_VERSION")));
     let mut configs: BTreeMap<&str, Result<Session, io::Error>> = BTreeMap::new();
     if let Some(root) = args.get(3) {
@@ -1799,9 +1801,17 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
         attempted:BTreeSet::new(),
     };
     let (tx, rx) = std::sync::mpsc::sync_channel(8);
-    let request_wake=RequestWake::new()?;
     let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     loop {
+        if let Some((_,rev,since))=&size_wait {
+            if size_scanner.as_ref().is_some_and(|s|s.publish_due(*rev,since.elapsed())) {
+                if let Some((mut stream,rev,_))=size_wait.take() {
+                    if let Some(scanner)=&size_scanner {
+                        let _=respond(&mut stream,"200 OK","application/json",&scanner.snapshot_json(Some(rev),true));
+                    }
+                }
+            }
+        }
         if return_task
             .as_mut()
             .is_some_and(ReturnTask::externally_closed)
@@ -2134,9 +2144,24 @@ fn serve_kind(args: &[String], selection:Option<&str>) -> io::Result<i32> {
             }
             ("GET", "/api/sizes") => {
                 let known_revision = req.headers.get("x-size-revision").and_then(|value| value.parse::<u64>().ok());
+                if req.headers.contains_key("x-size-wait") {
+                    if let (Some(scanner),Some(rev))=(&size_scanner,known_revision) {
+                        if !scanner.publish_due(rev,Duration::ZERO) {
+                            // Keep only one parked read. The dispatcher still serves save and cancel.
+                            if size_wait.is_none() {
+                                size_wait=Some((stream,rev,Instant::now()));
+                            } else {
+                                // Concurrent readers get a snapshot and the client's bounded retry delay.
+                                let body=scanner.snapshot_json(Some(rev),false);
+                                let _=respond(&mut stream,"200 OK","application/json",&body);
+                            }
+                            continue;
+                        }
+                    }
+                }
                 let body = size_scanner
                     .as_ref()
-                    .map(|s| s.snapshot_json(known_revision))
+                    .map(|s| s.snapshot_json(known_revision,true))
                     .unwrap_or_else(|| "{\"done\":true,\"revision\":0,\"sizes\":{}}".to_string());
                 let _ = respond(&mut stream, "200 OK", "application/json", &body);
             }

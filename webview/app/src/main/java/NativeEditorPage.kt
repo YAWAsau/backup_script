@@ -15,6 +15,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     @Volatile private var sizesTransport:NativeApi?=null
     private var sizesStarted=false
     private var sizesDone=false
+    private var sizesFailed=false
     private val sizesEnabled get()=flow in setOf("backup","restore")&&!single
     private fun stopSizes(){sizesTransport?.close();sizesTransport=null}
     private fun startSizes(){
@@ -24,9 +25,15 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(closed.get()){api.close();return}
         Thread({
             try{
+                var failures=0
                 var lastRev=-1L
                 while(!closed.get()&&!session.finished){
-                    val payload=JSONObject(api.sizes(lastRev))
+                    val payload=try { JSONObject(api.sizes(lastRev)) } catch(e:java.io.IOException) {
+                        if(closed.get()||session.finished||++failures>3)throw e
+                        Thread.sleep(100L shl (failures-1))
+                        continue
+                    }
+                    failures=0
                     val done=payload.optBoolean("done",true)
                     val rev=payload.optLong("revision",0L)
                     if(rev!=lastRev||done){
@@ -48,10 +55,10 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
                         }
                     }
                     if(done)break
-                    Thread.sleep(250)
+                    if(!payload.optBoolean("eventWait"))Thread.sleep(250)
                 }
             }catch(_:Exception){
-                session.execute{if(!closed.get()&&!session.finished){sizesDone=true;session.emit()}}
+                session.execute{if(!closed.get()&&!session.finished){sizesFailed=true;session.status="容量更新中斷，請重新開啟清單";session.emit()}}
             }finally{
                 api.close()
                 if(sizesTransport===api)sizesTransport=null
@@ -126,9 +133,19 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     }
     private fun stopNetwork(){++networkEpoch;networkTransport?.close();networkTransport=null;lanAvailable=false;networkMessage="正在讀取區域網路狀態…";discovery?.networkUnavailable(networkMessage)}
     private var initialDiscoveryPending=false
-    private fun openDiscovery(fresh:Boolean=false){discoveryProtocol="";if(!lanAvailable){session.status=networkMessage;session.emit();return};silentDiscovery=false;discoveryLogin=null;discovery?.close();c.forgetPrefix("discovery:");discovery=NativeDiscovery(session).also{it.start(fresh)};session.emit()}
+    private fun openDiscovery(){
+        if(!lanAvailable){session.status=networkMessage;session.emit();return}
+        val protocol=when(settings[panel]?.firstOrNull{it.optString("key")=="remote_type"}?.optString("value")){
+            "smb" -> "SMB"
+            "webdav" -> "WebDAV"
+            else -> ""
+        }
+        silentDiscovery=false;discoveryLogin=null;discovery?.close();c.forgetPrefix("discovery:")
+        discovery=NativeDiscovery(session,protocol)
+        discovery?.start(fresh=true)
+        session.emit()
+    }
     private var autoConnectionPending=""
-    private var discoveryProtocol=""
     private fun startAutoConnection(){
         val fields=settings[panel]?:return
         discovery?.close();discovery=null;discoveryLogin=null
@@ -142,13 +159,12 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(url.isNotBlank()&&user.isNotEmpty()&&password.isNotEmpty()&&value("remote_${protocol}_identity").isNotBlank()){
             discovery?.close();discoveryLogin=null;c.forgetPrefix("discovery:")
             silentDiscovery=true
-            val scan=NativeDiscovery(session);discovery=scan
-            discoveryProtocol=if(protocol=="smb")"SMB" else "WebDAV"
+            val discoveryProtocol=if(protocol=="smb")"SMB" else "WebDAV"
+            val scan=NativeDiscovery(session,discoveryProtocol);discovery=scan
             val host=runCatching{java.net.URI(url).host}.getOrNull().orEmpty()
             resolveDiscovery(scan,NativeDiscovery.Endpoint("",discoveryProtocol,host,url,value("remote_${protocol}_identity")),user,password)
         }else{
             openDiscovery()
-            discoveryProtocol=if(protocol=="smb")"SMB" else "WebDAV"
         }
         session.emit()
     }
@@ -176,7 +192,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         }
         scan.resolve(endpoint,user,password,{target,error->
             if(current()){requestDiscoveryLogin(target,error,user,password)}
-        }){verified->
+        },onUnavailable={if(background&&current())openDiscovery()}){verified->
             fun saveVerified(){
                 if(!current())return
                 val prefix=if(endpoint.type=="SMB")"smb" else "webdav"
@@ -206,7 +222,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     }
     private fun discoveryScreen():JSONObject {
         val scan=discovery!!
-        val endpoints=scan.endpoints.filter{discoveryProtocol.isEmpty()||it.type==discoveryProtocol}
+        val endpoints=scan.endpoints
         val rows=endpoints.mapIndexed { index, endpoint ->
             c.group("discovery:result:${endpoint.url}","setting",listOf(c.button("discovery:select:${endpoint.url}","選擇此地址",scan.resolving||!lanAvailable){
                 if(!lanAvailable||discovery!==scan||scan.endpoints.none{it.url==endpoint.url})return@button
@@ -225,7 +241,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             listOf(c.node("discovery:status",if(scan.running||scan.resolving)"loading" else "text",scan.message))+
                 (if(rows.isEmpty())emptyList() else listOf(c.group("discovery:results","settings-section",rows))),
             listOf(c.button("discovery:back","返回手動設定"){scan.close();discovery=null;session.emit()},
-                c.button("discovery:refresh",if(scan.running)"停止搜尋" else "重新掃描",!scan.running&&!lanAvailable){if(scan.running){scan.stop();session.emit()}else openDiscovery(true)}),
+                c.button("discovery:refresh",if(scan.running)"停止搜尋" else "重新掃描",!scan.running&&!lanAvailable){if(scan.running){scan.stop();session.emit()}else openDiscovery()}),
             session.status.ifEmpty{"選擇設備後讀取完整地址，沿用目前設定的帳密；確認可存取後再儲存。"}).apply{
                 discoveryLogin?.let{login->put("dialog",obj("id" to c.id("discovery:login:dialog"),"buttonOnly" to true,"nodes" to arr(listOf(
                     c.node("discovery:login:title","text","${login.endpoint.type} 帳號與密碼"),
@@ -268,12 +284,42 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     private var rowPage=0
     private fun changeRowPage(page:Int){rowPage=page;c.forgetPrefix("rows:item:")}
     private val editRows=mutableListOf<ListRow>()
+    private var packagePicker: InstalledPackagePicker? = null
+    private var pickerFromRows=false
+    private fun pickPackages(field: JSONObject, fromRows: Boolean=false) {
+        pickerFromRows=fromRows
+        val userValue=settings[panel]?.firstOrNull { it.optString("key")=="user" }?.optString("value")
+        val user=if(userValue.isNullOrBlank()) android.os.Process.myUid()/100000 else userValue.toIntOrNull()
+        if(user==null || user<0){session.status="請先選擇有效的 Android 使用者";session.emit();return}
+        val picker=InstalledPackagePicker(user,field.getString("key")=="system",editRows.map { it.value })
+        packagePicker=picker
+        session.emit()
+        Thread({
+            val result=runCatching { picker.load(context) }
+            session.execute {
+                if(!closed.get() && packagePicker===picker && editing===field) {
+                    picker.entries=result.getOrNull()
+                    picker.failed=result.isFailure
+                    session.emit()
+                }
+            }
+        },"settings-installed-packages").apply { isDaemon=true;start() }
+    }
+    private fun cancelPackages() {
+        if(!pickerFromRows) editing=null
+        closePackages()
+    }
+    private fun closePackages() {
+        packagePicker=null
+        c.forgetPrefix("pkgpick:")
+        session.emit()
+    }
     private fun openList(field:JSONObject) {
         editing=field
         changeRowPage(0)
         editRows.clear()
         field.getString("value").split('\n').forEach{editRows.add(ListRow(++nextRowId,it))}
-        session.emit()
+        pickPackages(field)
     }
     private fun listScreen(field:JSONObject):JSONObject {
         val lastPage=((editRows.size-1).coerceAtLeast(0)/100)
@@ -297,7 +343,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             c.node("rows:count","text","${rowPage+1} / ${lastPage+1}"),
             c.button("rows:next","下一頁",rowPage==lastPage){if(editing===field){changeRowPage((rowPage+1).coerceAtMost(lastPage));session.emit()}})))else emptyList()
         return c.screen("editor:rows:${field.getString("key")}",session.catalog.label(field.getString("key")),
-            listOf(c.node("rows:help","text","每行一個項目；保留 # 註釋與原有順序。"))+pages+rows,
+            listOf(c.button("rows:packages","從已安裝應用選取"){if(editing===field)pickPackages(field,true)}.put("navigation",true),c.node("rows:help","text","每行一個項目；保留 # 註釋與原有順序。"))+pages+rows,
             listOf(c.button("rows:add","新增一行"){if(editing===field){editRows.add(ListRow(++nextRowId,""));val last=(editRows.size-1)/100;if(rowPage!=last)changeRowPage(last);session.emit()}},
                 c.button("rows:cancel","取消"){if(editing===field){editing=null;c.forgetPrefix("rows:item:");session.emit()}},
                 c.button("rows:save","確定"){if(editing===field){field.put("value",editRows.joinToString("\n"){it.value});editing=null;c.forgetPrefix("rows:item:");settingChanged()}}.put("materialPrimary",true)),
@@ -305,11 +351,16 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
     }
     private val mode get()=manager.optString("mode")
     private val flow get()=manager.optString("flow")
+    private val isRestoreSelection get()=flow.isNotEmpty() && flow!="backup"
     private val single get()=mode in setOf("remote","media","remote-delete")
     override fun load(){
         manager=JSONObject(session.api.get("manager"))
         form.authSetup=manager.optBoolean("authSetup");form.connectionSetup=manager.optBoolean("discoverySetup")||form.authSetup
         selection.load(session.api.get("list"),session.api.get("draft"),single,manager.optString("choiceScope"),manager.optString("extras"),manager.optString("choiceBefore"),manager.optString("choiceRevision"))
+        if(isRestoreSelection && selection.sort=="size"){
+            selection.sort="name"
+            selection.page=0
+        }
         lastDraft=selection.draft()
         if(mode=="remote-delete")selection.apps.forEach{it.put("label",it.getString("label").replace(Regex("^\\d+\\. "),""))}
         if (mode != "media" && selection.apps.none { it.getString("pkg").startsWith("row-") }) selection.sortByDisplayName()
@@ -509,7 +560,13 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         val totalCount=selection.apps.size
         val unselectedCount=(totalCount-selectedCount).coerceAtLeast(0)
         val nodes=mutableListOf(c.input("apps:search","搜尋應用名稱或包名",selection.search){selection.search=it;selection.page=0;changed()}.put("inGroup",true).put("search",true).put("placeholder","搜尋應用名稱或包名"))
-        nodes+=c.group("apps:toolbar","toolbar",listOf(c.select("apps:filter","篩選",selection.filter,listOf("all" to "全部 $totalCount","yes" to "已選 $selectedCount","no" to "未選 $unselectedCount")){selection.filter=it;selection.page=0;changed()})+listOf("all" to "全選","none" to "清空","invert" to "反選").map{(key,label)->c.button("apps:$key",label){val edited=selection.filtered().filterNot{it.optBoolean("removed")};edited.forEach{val active=if(key=="invert")!it.getBoolean("selected") else key=="all";it.put("selected",active);if(!active)it.put("apk",false)};selection.remember(edited);changed()}})
+        nodes+=c.group("apps:toolbar","toolbar",listOf(c.select("apps:filter","篩選",selection.filter,listOf("all" to "全部 $totalCount","yes" to "已選 $selectedCount","no" to "未選 $unselectedCount")){selection.filter=it;selection.page=0;changed()}.put("appFilter",true))+listOf("all" to "全選","none" to "清空","invert" to "反選").map{(key,label)->c.button("apps:$key",label){val edited=selection.filtered().filterNot{it.optBoolean("removed")};edited.forEach{val active=if(key=="invert")!it.getBoolean("selected") else key=="all";it.put("selected",active);if(!active)it.put("apk",false)};selection.remember(edited);changed()}})
+        val sortOptions=buildList {
+            add("name" to "名稱（預設）")
+            if(!isRestoreSelection)add("size" to "容量由大到小")
+            add("selected" to "已選優先")
+        }
+        nodes+=c.select("apps:sort","排序方式",selection.sort,sortOptions){selection.sort=it;selection.page=0;changed()}
         val found=selection.filtered();val pages=((found.size+99)/100).coerceAtLeast(1);selection.page=selection.page.coerceIn(0,pages-1)
         val countBadge=if(selection.search.isNotBlank())"${found.size} · $selectedCount/$totalCount" else "$selectedCount / $totalCount"
         nodes+=c.node("apps:count","text",countBadge).put("muted",true)
@@ -529,11 +586,18 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             val hasApk=app.has("apkBytes");val hasData=app.has("dataBytes")
             if(hasApk)node.put("apkBytes",app.optLong("apkBytes",-1L))
             if(hasData)node.put("dataBytes",app.optLong("dataBytes",-1L))
-            if(!hasApk&&!hasData&&sizesEnabled&&!sizesDone&&!removed)node.put("sizesPending",true)
+            if(!hasApk&&!hasData&&sizesEnabled&&!sizesDone&&!sizesFailed&&!removed)node.put("sizesPending",true)
             nodes+=node
         }
+        if(found.isEmpty()){
+            val emptyChildren=mutableListOf<JSONObject>(c.node("apps:empty:text","text",if(selection.search.isNotBlank()||selection.filter!="all")"找不到符合目前搜尋或篩選條件的項目。" else "目前沒有可顯示的項目。"))
+            if(selection.search.isNotBlank()||selection.filter!="all"){
+                emptyChildren+=c.button("apps:empty:clear","清除搜尋／篩選"){selection.search="";selection.filter="all";selection.page=0;changed()}.put("primary",true)
+            }
+            nodes+=c.group("apps:empty","card",emptyChildren)
+        }
         if(readyApps.size<pageApps.size)nodes+=c.node("apps:icons-loading","loading","正在載入其餘應用圖示…").put("indicator","orbit").put("muted",true)
-        nodes+=c.group("apps:paging","row",listOf(c.button("apps:prev","上一頁",selection.page==0){selection.page--;changed()},c.node("apps:page","text","${selection.page+1} / $pages").put("centerLabel",true),c.button("apps:next","下一頁",selection.page+1>=pages){selection.page++;changed()}))
+        if(pages>1)nodes+=c.group("apps:paging","row",listOf(c.button("apps:prev","上一頁",selection.page==0){selection.page--;changed()},c.node("apps:page","text","${selection.page+1} / $pages").put("centerLabel",true),c.button("apps:next","下一頁",selection.page+1>=pages){selection.page++;changed()}))
         return nodes
     }
     private fun save(){
@@ -578,6 +642,8 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
             (flow.isNotEmpty()||(stats.edits==0&&selection.timeline.optString("mode","match")=="match")))
         model.put("backRoute",when {
             submissionUnknown->""
+            packagePicker!=null&&!pickerFromRows->baseRoute
+            packagePicker!=null->"editor:rows:${editing?.optString("key")}"
             discoveryVisible()||editing!=null->baseRoute
             picker!=null->if(picker!!.returnsToEditor())baseRoute else ""
             panel!="apps"&&manager.optString("panel")=="manager"->"editor:apps:${selection.page}"
@@ -593,7 +659,25 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         }
         if(discoveryVisible()){model.put("screen",discoveryScreen()).put("sectionRoute","editor:discovery");return}
         picker?.let{model.put("picker",it.model());model.put("sectionRoute","picker:${it.identity}");return}
-        editing?.let{field->model.put("screen",listScreen(field));return}
+        editing?.let { field ->
+            val pkgPicker=packagePicker
+            val screen=if(pkgPicker==null) listScreen(field) else pkgPicker.screen(c,session.catalog.label(field.getString("key")),session::emit,::cancelPackages,{
+                if(packagePicker===pkgPicker) {
+                    val values=pkgPicker.apply()
+                    if(pickerFromRows) {
+                        editRows.clear();values.forEach { editRows.add(ListRow(++nextRowId,it)) }
+                        changeRowPage(0);closePackages()
+                    } else {
+                        field.put("value",values.joinToString("\n"))
+                        packagePicker=null;editing=null;c.forgetPrefix("pkgpick:");settingChanged()
+                    }
+                }
+            },{
+                editRows.clear();pkgPicker.apply().forEach { editRows.add(ListRow(++nextRowId,it)) }
+                changeRowPage(0);closePackages()
+            },{pickPackages(field,pickerFromRows)})
+            model.put("screen",screen);return
+        }
         val nodes=if(panel=="apps")appNodes(stats.selected) else form.rows(panel,if(manager.optBoolean("discoverySetup"))settings.getValue(panel).filter{it.optString("key") in setOf("remote_type","remote_address_mode","remote_smb_identity","remote_webdav_identity","smb_url","smb_remote_user","smb_remote_pass","webdav_url","webdav_remote_user","webdav_remote_pass")}else settings.getValue(panel),c,{settingChanged()},{field->
             picker=NativePickerController(session,panel,field){picker=null;settingChanged()};picker!!.loadInitial();changed()
         },{field->openList(field)},{openDiscovery()},lanAvailable,networkMessage,{startAutoConnection()})
@@ -604,13 +688,13 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         val appSummary=if(panel=="apps"){
             val fullCount=stats.active-stats.apkOnly
             val apkCount=stats.apkOnly
-            val estStr=if(sizesEnabled&&!sizesDone&&stats.unknown)" · 計算中…" else if(stats.bytes>0L) " · ${formatBytesShort(stats.bytes)}" else ""
+            val estStr=if(sizesEnabled&&!sizesDone&&!sizesFailed&&stats.unknown)" · 計算中…" else if(stats.bytes>0L) " · ${formatBytesShort(stats.bytes)}" else ""
             val modStr=if(count>0)" · $count 項已改" else ""
             if(single || apkCount==0)"已選 ${stats.active} 項$estStr$modStr"
             else "已選 ${stats.active} 個$estStr\n完整 $fullCount 個 · 僅 APK $apkCount 個$modStr"
         } else (if(count>0)"$count 項已修改" else "尚未修改")
         val hint=if(form.authSetup){if(count>0)"帳密尚未儲存" else "目前儲存的帳密未通過認證，請檢查使用者名稱與密碼。"}else appSummary+if(flow in setOf("restore","remote"))"\n恢復前請記得開啟目的 Google 帳號的時間軸，否則可能看不到歷史紀錄。" else ""
-        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+nodes,if(autoSaveSettings)emptyList() else listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown||(mode=="remote-delete" && stats.active==0)){save()}.put("materialPrimary",true)),session.status.ifEmpty{if(autoSaveSettings)"" else hint})
+        val screen=c.screen("editor:$panel",title,(if(tabs.isNotEmpty())listOf(c.group("editor:tabs","row",tabs))else emptyList())+nodes,if(autoSaveSettings)emptyList() else listOf(c.button("editor:cancel",if(form.authSetup)"返回" else "取消",session.finished){cancel()},c.button("editor:save",label,session.finished||submissionUnknown||(mode=="remote-delete" && stats.active==0)){save()}.put(if(mode=="remote-delete")"destructive" else "materialPrimary",true)),session.status.ifEmpty{if(autoSaveSettings)"" else hint})
         if(panel=="apps")screen.put("appPage",selection.page)
         model.put("screen",screen).put("sectionRoute","editor:$panel:${if(panel=="apps")selection.page else "settings"}")
     }
@@ -620,6 +704,7 @@ internal class NativeEditorPage(private val session:NativeSession,private val co
         if(discoveryLogin!=null)return
         discovery?.let{val visible=discoveryVisible();it.close();discovery=null;if(visible){session.emit();return}}
         picker?.let{it.back();changed();return}
+        if(packagePicker!=null){cancelPackages();return}
         if(editing!=null){editing=null;session.emit();return}
         if(autoSaveSettings && settings.getValue(panel).any{it.getString("value")!=it.getString("original")}){
             try { saveSettings(panel) } catch(_:Exception){

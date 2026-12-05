@@ -13,7 +13,7 @@
 edition = "2018"
 rust-version = "1.71.0"
 name = "mdns-sd"
-version = "0.22.0"
+version = "0.22.1"
 authors = ["Han Xu <keepsimple@gmail.com>"]
 build = false
 exclude = ["fuzz"]

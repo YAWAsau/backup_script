@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 mod tar_progress;
 #[path = "../tty_relay.rs"]
 mod tty_relay;
+#[path = "../local_worker.rs"]
+mod local_worker;
 
 // Relay v2 includes bounded FIFO/queue drain on parent death and graceful signals.
 const VERSION: &str = speedbackup_native_rs::versions::EVENTWAIT;
@@ -1374,6 +1376,7 @@ pub(crate) fn run() {
             usage(argv0);
             0
         }
+        Some("local-worker-watch" | "local-worker-any" | "local-worker-keys" | "local-worker-rescue") => local_worker::run(&args[1..]),
         Some("pid-exit-event") if args.len() == 4 || args.len()==5&&args[4]=="boottime" => {
             match (args[2].parse::<i32>(),args[3].parse::<u64>()) {
                 (Ok(pid),Ok(ms)) if ms<=86_400_000=>event_condition::pid_exit_event(pid,Duration::from_millis(ms),args.len()==5),

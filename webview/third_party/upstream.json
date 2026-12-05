@@ -1,8 +1,8 @@
 {
   "AndroidLiquidGlass": {
     "repository": "https://github.com/Kyant0/AndroidLiquidGlass",
-    "commit": "eb4a0ea2e17542ea28c2e71088f7dd9acf77aad5",
-    "version": "2.0.1-eb4a0ea2-SNAPSHOT",
+    "commit": "e09a0cb02de6d566c9de0070fcd3329d759ea005",
+    "version": "2.0.2",
     "adaptations": [
       "Android-only awaitFrame alias to avoid self-recursion",
       "Disabled-state and configurable shape support",
@@ -26,8 +26,8 @@
   },
   "Miuix": {
     "repository": "https://github.com/compose-miuix-ui/miuix",
-    "commit": "e58b388ffe3ed8d29af2c4d38eedc5907a58066c",
-    "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+    "commit": "d15a2e270566cab3c5348e2439f9404f3a00681a",
+    "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
     "patch": "patches/miuix-deferred-predictive-back.patch",
     "tests": "miuix-ui:desktopTest and miuix-nav:desktopTest passed",
     "adaptations": [
@@ -38,7 +38,7 @@
       "Prior slider layout-read fix is included upstream; no duplicate patch applied"
     ],
     "gesture_patch": "patches/miuix-pager-release-delta.patch",
-    "ui_version": "0.9.5-e58b388-sb2-SNAPSHOT",
+    "ui_version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
     "legacy_icons_version": "0.9.5-b00169b-sb1-SNAPSHOT",
     "legacy_icon_patch": "patches/miuix-legacy-icon-abi.patch",
     "legacy_basic_icons": {

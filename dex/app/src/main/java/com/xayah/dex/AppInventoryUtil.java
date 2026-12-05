@@ -14,6 +14,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.io.File;
+import java.text.CollationKey;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,7 +44,7 @@ final class AppInventoryUtil {
 
     static synchronized String runCommand(String[] args) throws Exception {
         if (args == null || args.length < 2) {
-            return "APP_INVENTORY_BAD_ARGS appInventorySnapshot USER_ID [jsonl|appinfo|pkgName|pkgVerMap|pkgUidMap|pkgEnabledMap|sourceDirMap|splitSourceDirsMap|pkgApkPathMap] [user|system|xposed|all] [refresh]\n";
+            return "APP_INVENTORY_BAD_ARGS appInventorySnapshot USER_ID [jsonl|appinfo|pkgName|pkgVerMap|pkgUidMap|pkgEnabledMap|sourceDirMap|splitSourceDirsMap|pkgApkPathMap|backupMaps|restoreMaps] [user|system|xposed|all] [refresh]\n";
         }
         int userId = parseInt(args[1], 0);
         String format = args.length >= 3 && args[2] != null && !args[2].isEmpty() ? args[2] : "jsonl";
@@ -141,8 +142,8 @@ final class AppInventoryUtil {
     }
 
     static synchronized String render(int userId, String format, String filter, boolean refresh) throws Exception {
-        if ("restoreMaps".equals(format) && "all".equals(filter)) {
-            return renderRestoreMaps(userId);
+        if (("backupMaps".equals(format) || "restoreMaps".equals(format)) && "all".equals(filter)) {
+            return renderPackageMaps(userId, "backupMaps".equals(format));
         }
         List<Item> items = snapshot(userId, refresh);
         StringBuilder out = new StringBuilder(items.size() * 96);
@@ -213,12 +214,13 @@ final class AppInventoryUtil {
         return out.toString();
     }
 
-    private static String renderRestoreMaps(int userId) throws Exception {
+    private static String renderPackageMaps(int userId, boolean includeApkPaths) throws Exception {
         Context context = HiddenApiHelper.getContext();
         PackageManager manager = PackageManagerUtil.getPackageManager(context).packageManager();
         PackageManagerHidden hidden = Refine.unsafeCast(manager);
         List<PackageInfo> packages = hidden.getInstalledPackagesAsUser(PackageManager.GET_META_DATA, userId);
-        StringBuilder output = new StringBuilder("RESTORE_MAPS_1\t").append(userId).append('\n');
+        String schema = includeApkPaths ? "BACKUP_MAPS_1" : "RESTORE_MAPS_1";
+        StringBuilder output = new StringBuilder(schema).append('\t').append(userId).append('\n');
         int count = 0;
         if (packages != null) {
             for (PackageInfo info : packages) {
@@ -226,14 +228,31 @@ final class AppInventoryUtil {
                     continue;
                 }
                 output.append(info.packageName).append('\t').append(info.applicationInfo.uid).append('\t')
-                        .append(longVersionCode(info)).append('\n');
+                        .append(longVersionCode(info));
+                if (includeApkPaths) {
+                    appendApkPath(output, info.applicationInfo.sourceDir);
+                    if (info.applicationInfo.splitSourceDirs != null) {
+                        for (String split : info.applicationInfo.splitSourceDirs) appendApkPath(output, split);
+                    }
+                }
+                output.append('\n');
                 count++;
             }
         }
-        return output.append("END_RESTORE_MAPS_1\t").append(count).append('\n').toString();
+        return output.append("END_").append(schema).append('\t').append(count).append('\n').toString();
     }
 
 
+
+    private static void appendApkPath(StringBuilder output, String path) {
+        if (path != null && !path.isEmpty()) {
+            if (path.indexOf('\t') >= 0 || path.indexOf('\n') >= 0 || path.indexOf('\r') >= 0) {
+                // Reject the whole TSV snapshot so backup retries the original maps with every base and split path.
+                throw new IllegalArgumentException("Invalid package path in inventory");
+            }
+            output.append('\t').append(path);
+        }
+    }
 
     static synchronized String pkgUidSingle(int userId, String packageName, boolean refresh) throws Exception {
         if (packageName == null || packageName.trim().isEmpty()) {
@@ -1096,10 +1115,18 @@ final class AppInventoryUtil {
             }
         }
         Collator collator = Collator.getInstance(effectiveLocale != null ? effectiveLocale : Locale.getDefault());
-        items.sort((a, b) -> collator.getCollationKey(a.label == null ? "" : a.label)
-                .compareTo(collator.getCollationKey(b.label == null ? "" : b.label)));
+        sortByLabel(items, collator);
         if (!strict) CACHE.put(cacheKey, items);
         return items;
+    }
+
+    static void sortByLabel(List<Item> items, Collator collator) {
+        if (items.size() < 2) return;
+        Map<String, CollationKey> keys = new HashMap<>();
+        for (Item item : items) {
+            keys.computeIfAbsent(item.label, label -> collator.getCollationKey(label == null ? "" : label));
+        }
+        items.sort((a, b) -> keys.get(a.label).compareTo(keys.get(b.label)));
     }
 
     private static List<Item> selectionItems(PackageManager pm, List<PackageInfo> packages,

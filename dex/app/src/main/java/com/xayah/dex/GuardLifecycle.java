@@ -73,6 +73,23 @@ public final class GuardLifecycle {
         if(!f.getParentFile().equals(run) || !f.getCanonicalFile().equals(f))throw new IOException("outside run");
         return f;
     }
+    // A worker owns only its own shell token maps. Persistent Dex recovery
+    // records and the freezer socket continue to belong to the parent run.
+    private static File guardRequestDirectory(File dir) throws Exception {
+        File pool = dir.getParentFile();
+        if (pool == null || !(pool.getName().equals("local-backup") || pool.getName().equals("local-restore")))
+            return runDirectory(dir);
+        runDirectory(pool.getParentFile());
+        if (!dir.getName().matches("[1-9][0-9]{0,8}")) throw new IOException("worker index");
+        for (File entry : new File[]{pool, dir}) {
+            android.system.StructStat stat = android.system.Os.lstat(entry.getPath());
+            if (!entry.getAbsoluteFile().equals(entry.getCanonicalFile())
+                    || !android.system.OsConstants.S_ISDIR(stat.st_mode)
+                    || stat.st_uid != android.os.Process.myUid() || (stat.st_mode & 0077) != 0)
+                throw new IOException("worker directory ownership or permissions");
+        }
+        return dir;
+    }
     private static List<String> lines(File f)throws Exception {
         if(!f.exists())return new ArrayList<>();
         if(!f.isFile() || f.length()>8*1024*1024)throw new IOException("state file");
@@ -120,7 +137,7 @@ public final class GuardLifecycle {
         StringBuilder out=new StringBuilder();
         int user=-1;String pkg="-";
         try {
-            File input=new File(request).getAbsoluteFile();File run=runDirectory(input.getParentFile());child(run,request);
+            File input=new File(request).getAbsoluteFile();File run=guardRequestDirectory(input.getParentFile());child(run,request);
             if(!input.isFile()||input.length()>65536)throw new IOException("request");
             Properties p=new Properties();try(Reader r=new InputStreamReader(new FileInputStream(input),StandardCharsets.UTF_8)){p.load(r);}
             user=number(p,"user",-1);pkg=p.getProperty("package","");String mode=p.getProperty("mode","");

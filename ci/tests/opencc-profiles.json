@@ -1,5 +1,5 @@
 {
-  "reference": "official OpenCC 1.4.2 against pinned fae2a0a911c30764e669a7d8b0591cd8e852934a text dictionaries and configs",
+  "reference": "official OpenCC 1.4.2 against pinned f850085cf06f08a0a952336b60eccd9d182ab082 text dictionaries and configs (including tofu-risk dictionaries)",
   "vectors": [
     {
       "input": "",
@@ -5443,7 +5443,7 @@
     },
     {
       "input": "算子",
-      "s2twp": "運算元",
+      "s2twp": "運算子",
       "tw2sp": "算子"
     },
     {
@@ -10098,7 +10098,7 @@
     },
     {
       "input": "運算子",
-      "s2twp": "運運算元",
+      "s2twp": "運算子",
       "tw2sp": "操作符"
     },
     {

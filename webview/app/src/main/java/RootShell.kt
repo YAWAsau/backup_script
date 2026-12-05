@@ -11,7 +11,7 @@ internal fun rootAccessFailure(denied: Boolean = false, cause: Throwable? = null
 }
 
 /** Validate a shell owned by the caller. */
-internal fun validateShortcutRootShell(shell: Shell): Shell {
+internal fun validateRootShell(shell: Shell): Shell {
     if (!shell.isRoot) throw rootAccessFailure(denied = true)
     val output = ArrayList<String>()
     val result = shell.newJob().add(
@@ -28,17 +28,17 @@ internal fun validateShortcutRootShell(shell: Shell): Shell {
 }
 
 /**
- * Acquire and validate the cached shortcut shell. Leave it open on success for reuse;
+ * Acquire and validate the cached root shell. Leave it open on success for reuse;
  * only this wrapper owns failure cleanup of the cached shell it acquired.
  */
-internal fun checkedShortcutRootShell(): Shell {
+internal fun checkedRootShell(): Shell {
     val shell = try {
         Shell.getShell()
     } catch (e: Exception) {
         throw rootAccessFailure(cause = e)
     }
     try {
-        return validateShortcutRootShell(shell)
+        return validateRootShell(shell)
     } catch (e: Exception) {
         // A profile change cannot repair credentials of an already-running cached shell.
         runCatching { shell.close() }

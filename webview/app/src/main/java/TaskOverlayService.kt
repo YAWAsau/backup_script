@@ -247,10 +247,44 @@ class TaskOverlayService : Service() {
         return START_NOT_STICKY
     }
 
+    private var overlayDark = true
+    private var overlayMaterial = false
+    private var overlayInk = Color.WHITE
+    private var overlayMuted = 0xFF98A2B3.toInt()
+    private var overlayStroke = 0x2EFFFFFF
+    private var overlayTileBg = 0x0DFFFFFF
+    private var overlayPillBg = 0xD912161E.toInt()
+    private var overlayCardBg = 0xE612161E.toInt()
+    private val cardModeBg by lazy { GradientDrawable().apply { cornerRadius = dpF(999f) } }
+
+    private fun loadOverlayTheme() {
+        val appearance = NativeAppearance(this).apply { loadLocal() }
+        overlayDark = appearance.dark()
+        overlayMaterial = appearance.values["style"] == "material"
+        if (overlayDark) {
+            overlayInk = Color.WHITE
+            overlayMuted = 0xFF98A2B3.toInt()
+            overlayStroke = 0x2EFFFFFF
+            overlayTileBg = 0x0DFFFFFF
+            overlayPillBg = 0xD912161E.toInt()
+            overlayCardBg = 0xE612161E.toInt()
+        } else {
+            overlayInk = 0xFF111827.toInt()
+            overlayMuted = 0xFF64748B.toInt()
+            overlayStroke = 0x1F0F172A
+            overlayTileBg = 0x0D0F172A
+            overlayPillBg = 0xEBFFFFFF.toInt()
+            overlayCardBg = 0xF2FFFFFF.toInt()
+        }
+    }
+
     private fun ensureWindow() {
         if (destroyed || rootFrame != null) return
+        loadOverlayTheme()
         expanded = false
-        val frame = FrameLayout(this)
+        val frame = FrameLayout(this).apply {
+            contentDescription = t("SpeedBackup 進度懸浮窗")
+        }
         val pill = buildCompactPill()
         val card = buildExpandedCard()
         card.visibility = View.GONE
@@ -290,14 +324,14 @@ class TaskOverlayService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(radiusDp)
             setColor(fillColor)
-            setStroke(dp(1f).coerceAtLeast(1), 0x2EFFFFFF)
+            setStroke(dp(1f).coerceAtLeast(1), overlayStroke)
         }
 
     private fun buildCompactPill(): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = glassDrawable(999f, 0xD912161E.toInt())
+            background = glassDrawable(999f, overlayPillBg)
             elevation = dpF(12f)
             setPadding(dp(8f), dp(6f), dp(13f), dp(6f))
         }
@@ -312,7 +346,7 @@ class TaskOverlayService : Service() {
         ringBox.addView(pillIcon, FrameLayout.LayoutParams(dp(16f), dp(16f), Gravity.CENTER))
 
         pillApp = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(overlayInk)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(Typeface.DEFAULT_BOLD)
             maxLines = 1
@@ -323,7 +357,7 @@ class TaskOverlayService : Service() {
             ).apply { marginEnd = dp(8f) }
         }
         pillCount = TextView(this).apply {
-            setTextColor(0xFFCBD5E1.toInt())
+            setTextColor(overlayMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             fontFeatureSettings = "tnum"
             maxLines = 1
@@ -332,13 +366,13 @@ class TaskOverlayService : Service() {
             ).apply { marginEnd = dp(8f) }
         }
         val sep = View(this).apply {
-            setBackgroundColor(0x22FFFFFF)
+            setBackgroundColor(overlayStroke)
             layoutParams = LinearLayout.LayoutParams(dp(1f).coerceAtLeast(1), dp(13f)).apply {
                 marginEnd = dp(8f)
             }
         }
         pillSpeed = TextView(this).apply {
-            setTextColor(0xFF38BDF8.toInt())
+            setTextColor(if (overlayDark) 0xFF38BDF8.toInt() else 0xFF0284C7.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTypeface(Typeface.DEFAULT_BOLD)
             fontFeatureSettings = "tnum"
@@ -353,9 +387,10 @@ class TaskOverlayService : Service() {
     }
 
     private fun buildExpandedCard(): LinearLayout {
+        val cardRadius = if (overlayMaterial) 22f else 18f
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glassDrawable(22f, 0xE612161E.toInt())
+            background = glassDrawable(cardRadius, overlayCardBg)
             elevation = dpF(16f)
             setPadding(dp(15f), dp(14f), dp(15f), dp(14f))
         }
@@ -378,7 +413,7 @@ class TaskOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
         cardPct = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(overlayInk)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(Typeface.DEFAULT_BOLD)
             fontFeatureSettings = "tnum"
@@ -407,14 +442,14 @@ class TaskOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         cardApp = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(overlayInk)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(Typeface.DEFAULT_BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         cardStep = TextView(this).apply {
-            setTextColor(0xFF98A2B3.toInt())
+            setTextColor(overlayMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -445,7 +480,7 @@ class TaskOverlayService : Service() {
                 orientation = LinearLayout.VERTICAL
                 background = GradientDrawable().apply {
                     cornerRadius = dpF(10f)
-                    setColor(0x0DFFFFFF)
+                    setColor(overlayTileBg)
                 }
                 setPadding(dp(7f), dp(6f), dp(7f), dp(6f))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -454,12 +489,12 @@ class TaskOverlayService : Service() {
             }
             val k = TextView(this).apply {
                 text = t(label)
-                setTextColor(0xFF98A2B3.toInt())
+                setTextColor(overlayMuted)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 maxLines = 1
             }
             val v = TextView(this).apply {
-                setTextColor(Color.WHITE)
+                setTextColor(overlayInk)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 fontFeatureSettings = "tnum"
@@ -488,25 +523,27 @@ class TaskOverlayService : Service() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        fun actionBtn(label: String, primary: Boolean, marginEndDp: Float, onClick: () -> Unit): TextView =
+        fun actionBtn(label: String, primary: Boolean, weight: Float, marginEndDp: Float, onClick: () -> Unit): TextView =
             TextView(this).apply {
                 text = t(label)
+                contentDescription = t(label)
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(if (primary) 0xFFE0F2FE.toInt() else Color.WHITE)
+                setTextColor(if (primary) (if (overlayDark) 0xFFE0F2FE.toInt() else 0xFF0369A1.toInt()) else overlayInk)
                 background = GradientDrawable().apply {
                     cornerRadius = dpF(10f)
-                    setColor(if (primary) 0x3838BDF8 else 0x16FFFFFF)
+                    setColor(if (primary) (if (overlayDark) 0x3838BDF8 else 0x220284C7) else overlayTileBg)
                 }
-                setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight).apply {
                     if (marginEndDp > 0f) marginEnd = dp(marginEndDp)
                 }
                 setOnClickListener { onClick() }
             }
-        btnRow.addView(actionBtn("返回 SpeedBackup", true, 8f) { bringAppToFront() })
-        btnRow.addView(actionBtn("收合藥丸", false, 0f) { setExpanded(false) })
+        btnRow.addView(actionBtn("返回應用", true, 1.2f, 6f) { bringAppToFront() })
+        btnRow.addView(actionBtn("收合", false, 0.9f, 6f) { setExpanded(false) })
+        btnRow.addView(actionBtn("隱藏", false, 0.9f, 0f) { stopGracefully() })
         card.addView(btnRow)
         return card
     }
@@ -579,8 +616,11 @@ class TaskOverlayService : Service() {
                     val dy = (ev.rawY - downY).toInt()
                     if (!moved && (abs(dx) > slop || abs(dy) > slop)) moved = true
                     if (moved && rootFrame != null) {
-                        params.x = startX + dx
-                        params.y = (startY + dy).coerceAtLeast(dp(16f))
+                        val dm = resources.displayMetrics
+                        val maxX = ((dm.widthPixels - (rootFrame?.width ?: dp(140f))) / 2).coerceAtLeast(dp(24f))
+                        val maxY = (dm.heightPixels - (rootFrame?.height ?: dp(60f)) - dp(24f)).coerceAtLeast(dp(48f))
+                        params.x = (startX + dx).coerceIn(-maxX, maxX)
+                        params.y = (startY + dy).coerceIn(dp(16f), maxY)
                         try { wm.updateViewLayout(rootFrame, params) } catch (_: Exception) {}
                     }
                     true
@@ -666,10 +706,8 @@ class TaskOverlayService : Service() {
             else -> 0x2938BDF8
         }
         cardMode.setTextColor(accent)
-        cardMode.background = GradientDrawable().apply {
-            cornerRadius = dpF(999f)
-            setColor(modeBg)
-        }
+        cardModeBg.setColor(modeBg)
+        if (cardMode.background !== cardModeBg) cardMode.background = cardModeBg
         cardPct.text = "$pct%"
         cardIcon.setContent(appBitmap, s.itemKind, s.appGlyph, compact = false)
         cardApp.text = s.appName
@@ -867,6 +905,9 @@ class TaskOverlayService : Service() {
             invalidate()
         }
 
+        private var cachedWidth = -1f
+        private var cachedError = false
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val r = height / 2f
@@ -874,12 +915,16 @@ class TaskOverlayService : Service() {
             canvas.drawRoundRect(rect, r, r, trackPaint)
             if (fraction > 0f && width > 0) {
                 val w = (width * fraction.coerceAtLeast(0.04f)).coerceAtMost(width.toFloat())
-                val colors = if (isError) {
-                    intArrayOf(0xFFF59E0B.toInt(), 0xFFFB7185.toInt())
-                } else {
-                    intArrayOf(0xFFF59E0B.toInt(), 0xFF34D399.toInt(), 0xFF38BDF8.toInt())
+                if (w != cachedWidth || isError != cachedError || fillPaint.shader == null) {
+                    val colors = if (isError) {
+                        intArrayOf(0xFFF59E0B.toInt(), 0xFFFB7185.toInt())
+                    } else {
+                        intArrayOf(0xFFF59E0B.toInt(), 0xFF34D399.toInt(), 0xFF38BDF8.toInt())
+                    }
+                    fillPaint.shader = LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
+                    cachedWidth = w
+                    cachedError = isError
                 }
-                fillPaint.shader = LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
                 rect.set(0f, 0f, w, height.toFloat())
                 canvas.drawRoundRect(rect, r, r, fillPaint)
             }

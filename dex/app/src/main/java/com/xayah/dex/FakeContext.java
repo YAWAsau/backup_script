@@ -20,6 +20,7 @@ public final class FakeContext extends ContextWrapper {
             name=name.substring(split+1);
         }
         IContentProvider p=providers.get(name);
+        if(p!=null && !p.asBinder().isBinderAlive()) { providers.remove(name); p=null; }
         if(p==null) { p=HiddenApiHelper.getContentProviderExternal(name,new Binder(),providerUserId,strictProviderUser); if(p!=null)providers.put(name,p);
             if("1".equals(System.getenv("TELEPHONY_DEBUG")))System.err.println("PROVIDER_ACQUIRE user="+providerUserId+" found="+(p!=null));
         }

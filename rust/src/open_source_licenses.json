@@ -95,7 +95,7 @@
       "id": "reference:liquidglass",
       "name": "AndroidLiquidGlass",
       "author": "Kyant0",
-      "version": "2.0.1-eb4a0ea2-SNAPSHOT",
+      "version": "2.0.2",
       "license": "Apache-2.0",
       "url": "https://github.com/Kyant0/AndroidLiquidGlass",
       "description": "液態玻璃控制項與視窗座標取樣來源；已作本專案修改。",
@@ -108,7 +108,7 @@
           "id": "reference:liquidglass",
           "name": "AndroidLiquidGlass",
           "author": "Kyant0",
-          "version": "2.0.1-eb4a0ea2-SNAPSHOT",
+          "version": "2.0.2",
           "license": "Apache-2.0",
           "url": "https://github.com/Kyant0/AndroidLiquidGlass",
           "description": "液態玻璃控制項與視窗座標取樣來源；已作本專案修改。",
@@ -929,6 +929,51 @@
       ]
     },
     {
+      "id": "androidx.compose.material:material-ripple-android:1.13.0",
+      "name": "AndroidX Compose Material Ripple",
+      "author": "The Android Open Source Project",
+      "version": "1.13.0",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0",
+      "description": "Material ripple used to build interactive components",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "androidx.compose.material:material-ripple-android:1.13.0",
+      "members": [
+        {
+          "id": "androidx.compose.material:material-ripple-android:1.13.0",
+          "name": "AndroidX Compose Material Ripple",
+          "author": "The Android Open Source Project",
+          "version": "1.13.0",
+          "license": "The Apache Software License, Version 2.0",
+          "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0",
+          "description": "Material ripple used to build interactive components",
+          "components": [
+            "APK／WebUI"
+          ],
+          "coordinate": "androidx.compose.material:material-ripple-android:1.13.0"
+        },
+        {
+          "id": "androidx.compose.material:material-ripple:1.13.0",
+          "name": "AndroidX Compose Material Ripple",
+          "author": "The Android Open Source Project",
+          "version": "1.13.0",
+          "license": "The Apache Software License, Version 2.0",
+          "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0",
+          "description": "Material ripple used to build interactive components",
+          "components": [
+            "APK／WebUI"
+          ],
+          "coordinate": "androidx.compose.material:material-ripple:1.13.0"
+        }
+      ],
+      "coordinates": [
+        "androidx.compose.material:material-ripple-android:1.13.0",
+        "androidx.compose.material:material-ripple:1.13.0"
+      ]
+    },
+    {
       "id": "androidx.compose.material:material-ripple-android:1.13.0-alpha03",
       "name": "AndroidX Compose Material Ripple",
       "author": "The Android Open Source Project",
@@ -937,7 +982,7 @@
       "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0-alpha03",
       "description": "Material ripple used to build interactive components",
       "components": [
-        "APK／WebUI"
+        "APK／WebUI（編譯時）"
       ],
       "coordinate": "androidx.compose.material:material-ripple-android:1.13.0-alpha03",
       "members": [
@@ -950,7 +995,7 @@
           "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0-alpha03",
           "description": "Material ripple used to build interactive components",
           "components": [
-            "APK／WebUI"
+            "APK／WebUI（編譯時）"
           ],
           "coordinate": "androidx.compose.material:material-ripple-android:1.13.0-alpha03"
         },
@@ -963,7 +1008,7 @@
           "url": "https://developer.android.com/jetpack/androidx/releases/compose-material#1.13.0-alpha03",
           "description": "Material ripple used to build interactive components",
           "components": [
-            "APK／WebUI"
+            "APK／WebUI（編譯時）"
           ],
           "coordinate": "androidx.compose.material:material-ripple:1.13.0-alpha03"
         }
@@ -2581,34 +2626,34 @@
       ]
     },
     {
-      "id": "io.github.kyant0:backdrop-android:2.0.1-eb4a0ea2-SNAPSHOT",
+      "id": "io.github.kyant0:backdrop-android:2.0.2",
       "name": "Backdrop",
       "author": "Kyant",
-      "version": "2.0.1-eb4a0ea2-SNAPSHOT",
+      "version": "2.0.2",
       "license": "The Apache License, Version 2.0",
       "url": "https://github.com/Kyant0/AndroidLiquidGlass",
       "description": "Compose Multiplatform Liquid Glass effects",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "io.github.kyant0:backdrop-android:2.0.1-eb4a0ea2-SNAPSHOT",
+      "coordinate": "io.github.kyant0:backdrop-android:2.0.2",
       "members": [
         {
-          "id": "io.github.kyant0:backdrop-android:2.0.1-eb4a0ea2-SNAPSHOT",
+          "id": "io.github.kyant0:backdrop-android:2.0.2",
           "name": "Backdrop",
           "author": "Kyant",
-          "version": "2.0.1-eb4a0ea2-SNAPSHOT",
+          "version": "2.0.2",
           "license": "The Apache License, Version 2.0",
           "url": "https://github.com/Kyant0/AndroidLiquidGlass",
           "description": "Compose Multiplatform Liquid Glass effects",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "io.github.kyant0:backdrop-android:2.0.1-eb4a0ea2-SNAPSHOT"
+          "coordinate": "io.github.kyant0:backdrop-android:2.0.2"
         }
       ],
       "coordinates": [
-        "io.github.kyant0:backdrop-android:2.0.1-eb4a0ea2-SNAPSHOT"
+        "io.github.kyant0:backdrop-android:2.0.2"
       ]
     },
     {
@@ -2711,678 +2756,723 @@
       ]
     },
     {
-      "id": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.animation:animation-android:1.13.0",
       "name": "Compose Animation",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.animation:animation-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.animation:animation-android:1.13.0",
           "name": "Compose Animation",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose animation library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.animation:animation-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.animation:animation-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.animation:animation:1.13.0-rc01",
+          "id": "org.jetbrains.compose.animation:animation:1.13.0",
           "name": "Compose Animation",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose animation library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.animation:animation:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.animation:animation:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.animation:animation-android:1.13.0-rc01",
-        "org.jetbrains.compose.animation:animation:1.13.0-rc01"
+        "org.jetbrains.compose.animation:animation-android:1.13.0",
+        "org.jetbrains.compose.animation:animation:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.animation:animation-core-android:1.13.0",
       "name": "Compose Animation Core",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.animation:animation-core-android:1.13.0",
           "name": "Compose Animation Core",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.animation:animation-core-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.animation:animation-core:1.13.0-rc01",
+          "id": "org.jetbrains.compose.animation:animation-core:1.13.0",
           "name": "Compose Animation Core",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Animation engine and animation primitives that are the building blocks of the Compose animation library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.animation:animation-core:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.animation:animation-core:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.animation:animation-core-android:1.13.0-rc01",
-        "org.jetbrains.compose.animation:animation-core:1.13.0-rc01"
+        "org.jetbrains.compose.animation:animation-core-android:1.13.0",
+        "org.jetbrains.compose.animation:animation-core:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.foundation:foundation-android:1.13.0",
       "name": "Compose Foundation",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.foundation:foundation-android:1.13.0",
           "name": "Compose Foundation",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.foundation:foundation-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.foundation:foundation:1.13.0-rc01",
+          "id": "org.jetbrains.compose.foundation:foundation:1.13.0",
           "name": "Compose Foundation",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Higher level abstractions of the Compose UI primitives. This library is design system agnostic, providing the high-level building blocks for both application and design-system developers",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.foundation:foundation:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.foundation:foundation:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.foundation:foundation-android:1.13.0-rc01",
-        "org.jetbrains.compose.foundation:foundation:1.13.0-rc01"
+        "org.jetbrains.compose.foundation:foundation-android:1.13.0",
+        "org.jetbrains.compose.foundation:foundation:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0",
       "name": "Compose Geometry",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes related to dimensions without units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0",
           "name": "Compose Geometry",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose classes related to dimensions without units",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-geometry-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-geometry:1.13.0",
           "name": "Compose Geometry",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose classes related to dimensions without units",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-geometry:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-geometry-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui-geometry:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-geometry-android:1.13.0",
+        "org.jetbrains.compose.ui:ui-geometry:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0",
       "name": "Compose Graphics",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose graphics",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0",
           "name": "Compose Graphics",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose graphics",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-graphics-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-graphics:1.13.0",
           "name": "Compose Graphics",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose graphics",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-graphics:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-graphics-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui-graphics:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-graphics-android:1.13.0",
+        "org.jetbrains.compose.ui:ui-graphics:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0",
       "name": "Compose Layouts",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose layout implementations",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0",
           "name": "Compose Layouts",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose layout implementations",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01",
+          "id": "org.jetbrains.compose.foundation:foundation-layout:1.13.0",
           "name": "Compose Layouts",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose layout implementations",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.foundation:foundation-layout:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0-rc01",
-        "org.jetbrains.compose.foundation:foundation-layout:1.13.0-rc01"
+        "org.jetbrains.compose.foundation:foundation-layout-android:1.13.0",
+        "org.jetbrains.compose.foundation:foundation-layout:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.material3:material3-window-size-class-android:1.12.0-alpha03",
+      "id": "org.jetbrains.compose.material3:material3-window-size-class-android:1.13.0",
       "name": "Compose Material 3 Window Size Class",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.0-alpha03",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Provides window size classes for building responsive UIs",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.material3:material3-window-size-class-android:1.12.0-alpha03",
+      "coordinate": "org.jetbrains.compose.material3:material3-window-size-class-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.material3:material3-window-size-class-android:1.12.0-alpha03",
+          "id": "org.jetbrains.compose.material3:material3-window-size-class-android:1.13.0",
           "name": "Compose Material 3 Window Size Class",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.0-alpha03",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Provides window size classes for building responsive UIs",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material3:material3-window-size-class-android:1.12.0-alpha03"
+          "coordinate": "org.jetbrains.compose.material3:material3-window-size-class-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.material3:material3-window-size-class:1.12.0-alpha03",
+          "id": "org.jetbrains.compose.material3:material3-window-size-class:1.13.0",
           "name": "Compose Material 3 Window Size Class",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.0-alpha03",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Provides window size classes for building responsive UIs",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material3:material3-window-size-class:1.12.0-alpha03"
+          "coordinate": "org.jetbrains.compose.material3:material3-window-size-class:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.material3:material3-window-size-class-android:1.12.0-alpha03",
-        "org.jetbrains.compose.material3:material3-window-size-class:1.12.0-alpha03"
+        "org.jetbrains.compose.material3:material3-window-size-class-android:1.13.0",
+        "org.jetbrains.compose.material3:material3-window-size-class:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.material:material-ripple-android:1.12.2",
+      "id": "org.jetbrains.compose.material:material-ripple-android:1.13.0",
       "name": "Compose Material Ripple",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.2",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Material ripple used to build interactive components",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.12.2",
+      "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.material:material-ripple-android:1.12.2",
+          "id": "org.jetbrains.compose.material:material-ripple-android:1.13.0",
           "name": "Compose Material Ripple",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.2",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Material ripple used to build interactive components",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.12.2"
+          "coordinate": "org.jetbrains.compose.material:material-ripple-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.material:material-ripple:1.12.2",
+          "id": "org.jetbrains.compose.material:material-ripple:1.13.0",
           "name": "Compose Material Ripple",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.2",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Material ripple used to build interactive components",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material:material-ripple:1.12.2"
+          "coordinate": "org.jetbrains.compose.material:material-ripple:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.material:material-ripple-android:1.12.2",
-        "org.jetbrains.compose.material:material-ripple:1.12.2"
+        "org.jetbrains.compose.material:material-ripple-android:1.13.0",
+        "org.jetbrains.compose.material:material-ripple:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03",
+      "id": "org.jetbrains.compose.material3:material3-android:1.13.0",
       "name": "Compose Material3 Components",
       "author": "Compose Multiplatform Team",
-      "version": "1.12.0-alpha03",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose Material You Design Components library",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03",
+      "coordinate": "org.jetbrains.compose.material3:material3-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03",
+          "id": "org.jetbrains.compose.material3:material3-android:1.13.0",
           "name": "Compose Material3 Components",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.0-alpha03",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose Material You Design Components library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03"
+          "coordinate": "org.jetbrains.compose.material3:material3-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.material3:material3:1.12.0-alpha03",
+          "id": "org.jetbrains.compose.material3:material3:1.13.0",
           "name": "Compose Material3 Components",
           "author": "Compose Multiplatform Team",
-          "version": "1.12.0-alpha03",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose Material You Design Components library",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.material3:material3:1.12.0-alpha03"
+          "coordinate": "org.jetbrains.compose.material3:material3:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.material3:material3-android:1.12.0-alpha03",
-        "org.jetbrains.compose.material3:material3:1.12.0-alpha03"
+        "org.jetbrains.compose.material3:material3-android:1.13.0",
+        "org.jetbrains.compose.material3:material3:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.material3:material3-ripple-android:1.13.0",
+      "name": "Compose Material3 Ripple",
+      "author": "Compose Multiplatform Team",
+      "version": "1.13.0",
+      "license": "The Apache Software License, Version 2.0",
+      "url": "https://github.com/JetBrains/compose-multiplatform",
+      "description": "Building block APIs to build ripples that follow a Material 3 specification.",
+      "components": [
+        "APK／WebUI"
+      ],
+      "coordinate": "org.jetbrains.compose.material3:material3-ripple-android:1.13.0",
+      "members": [
+        {
+          "id": "org.jetbrains.compose.material3:material3-ripple-android:1.13.0",
+          "name": "Compose Material3 Ripple",
+          "author": "Compose Multiplatform Team",
+          "version": "1.13.0",
+          "license": "The Apache Software License, Version 2.0",
+          "url": "https://github.com/JetBrains/compose-multiplatform",
+          "description": "Building block APIs to build ripples that follow a Material 3 specification.",
+          "components": [
+            "APK／WebUI"
+          ],
+          "coordinate": "org.jetbrains.compose.material3:material3-ripple-android:1.13.0"
+        },
+        {
+          "id": "org.jetbrains.compose.material3:material3-ripple:1.13.0",
+          "name": "Compose Material3 Ripple",
+          "author": "Compose Multiplatform Team",
+          "version": "1.13.0",
+          "license": "The Apache Software License, Version 2.0",
+          "url": "https://github.com/JetBrains/compose-multiplatform",
+          "description": "Building block APIs to build ripples that follow a Material 3 specification.",
+          "components": [
+            "APK／WebUI"
+          ],
+          "coordinate": "org.jetbrains.compose.material3:material3-ripple:1.13.0"
+        }
+      ],
+      "coordinates": [
+        "org.jetbrains.compose.material3:material3-ripple-android:1.13.0",
+        "org.jetbrains.compose.material3:material3-ripple:1.13.0"
+      ]
+    },
+    {
+      "id": "org.jetbrains.compose.runtime:runtime-android:1.13.0",
       "name": "Compose Runtime",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.runtime:runtime-android:1.13.0",
           "name": "Compose Runtime",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.runtime:runtime-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.runtime:runtime:1.13.0-rc01",
+          "id": "org.jetbrains.compose.runtime:runtime:1.13.0",
           "name": "Compose Runtime",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Tree composition support for code generated by the Compose compiler plugin and corresponding public API",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.runtime:runtime:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.runtime:runtime:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.runtime:runtime-android:1.13.0-rc01",
-        "org.jetbrains.compose.runtime:runtime:1.13.0-rc01"
+        "org.jetbrains.compose.runtime:runtime-android:1.13.0",
+        "org.jetbrains.compose.runtime:runtime:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0",
       "name": "Compose Saveable",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose components that allow saving and restoring the local ui state",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0",
           "name": "Compose Saveable",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose components that allow saving and restoring the local ui state",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01",
+          "id": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0",
           "name": "Compose Saveable",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose components that allow saving and restoring the local ui state",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.runtime:runtime-saveable:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0-rc01",
-        "org.jetbrains.compose.runtime:runtime-saveable:1.13.0-rc01"
+        "org.jetbrains.compose.runtime:runtime-saveable-android:1.13.0",
+        "org.jetbrains.compose.runtime:runtime-saveable:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-android:1.13.0",
       "name": "Compose UI",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-android:1.13.0",
           "name": "Compose UI",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui:1.13.0",
           "name": "Compose UI",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose UI primitives. This library contains the primitives that form the Compose UI Toolkit, such as drawing, measurement and layout.",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-android:1.13.0",
+        "org.jetbrains.compose.ui:ui:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-text-android:1.13.0",
       "name": "Compose UI Text",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose Text primitives and utilities",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-text-android:1.13.0",
           "name": "Compose UI Text",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose Text primitives and utilities",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-text-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui-text:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-text:1.13.0",
           "name": "Compose UI Text",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose Text primitives and utilities",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-text:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-text:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-text-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui-text:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-text-android:1.13.0",
+        "org.jetbrains.compose.ui:ui-text:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-unit-android:1.13.0",
       "name": "Compose Unit",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Compose classes for simple units",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-unit-android:1.13.0",
           "name": "Compose Unit",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose classes for simple units",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-unit-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui-unit:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-unit:1.13.0",
           "name": "Compose Unit",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Compose classes for simple units",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-unit:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-unit:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-unit-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui-unit:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-unit-android:1.13.0",
+        "org.jetbrains.compose.ui:ui-unit:1.13.0"
       ]
     },
     {
-      "id": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01",
+      "id": "org.jetbrains.compose.ui:ui-util-android:1.13.0",
       "name": "Compose Util",
       "author": "Compose Multiplatform Team",
-      "version": "1.13.0-rc01",
+      "version": "1.13.0",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/JetBrains/compose-multiplatform",
       "description": "Internal Compose utilities used by other modules",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01",
+      "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.13.0",
       "members": [
         {
-          "id": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-util-android:1.13.0",
           "name": "Compose Util",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Internal Compose utilities used by other modules",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-util-android:1.13.0"
         },
         {
-          "id": "org.jetbrains.compose.ui:ui-util:1.13.0-rc01",
+          "id": "org.jetbrains.compose.ui:ui-util:1.13.0",
           "name": "Compose Util",
           "author": "Compose Multiplatform Team",
-          "version": "1.13.0-rc01",
+          "version": "1.13.0",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/JetBrains/compose-multiplatform",
           "description": "Internal Compose utilities used by other modules",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.compose.ui:ui-util:1.13.0-rc01"
+          "coordinate": "org.jetbrains.compose.ui:ui-util:1.13.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.compose.ui:ui-util-android:1.13.0-rc01",
-        "org.jetbrains.compose.ui:ui-util:1.13.0-rc01"
+        "org.jetbrains.compose.ui:ui-util-android:1.13.0",
+        "org.jetbrains.compose.ui:ui-util:1.13.0"
       ]
     },
     {
@@ -3950,10 +4040,10 @@
       "coordinates": []
     },
     {
-      "id": "org.jetbrains.kotlin:kotlin-stdlib:2.4.21",
+      "id": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
       "name": "Kotlin Stdlib",
       "author": "Kotlin Team",
-      "version": "2.4.21",
+      "version": "2.5.0",
       "license": "Apache-2.0",
       "url": "https://kotlinlang.org/",
       "description": "Kotlin Standard Library",
@@ -3961,13 +4051,13 @@
         "APK／WebUI",
         "Dex"
       ],
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.4.21",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
       "members": [
         {
-          "id": "org.jetbrains.kotlin:kotlin-stdlib:2.4.21",
+          "id": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
           "name": "Kotlin Stdlib",
           "author": "Kotlin Team",
-          "version": "2.4.21",
+          "version": "2.5.0",
           "license": "Apache-2.0",
           "url": "https://kotlinlang.org/",
           "description": "Kotlin Standard Library",
@@ -3975,42 +4065,42 @@
             "APK／WebUI",
             "Dex"
           ],
-          "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"
+          "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"
+        "org.jetbrains.kotlin:kotlin-stdlib:2.5.0"
       ]
     },
     {
-      "id": "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21",
+      "id": "org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0",
       "name": "Kotlin Stdlib Common",
       "author": "Kotlin Team",
-      "version": "2.4.21",
+      "version": "2.5.0",
       "license": "Apache-2.0",
       "url": "https://kotlinlang.org/",
       "description": "Kotlin Common Standard Library (legacy, use kotlin-stdlib instead)",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0",
       "members": [
         {
-          "id": "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21",
+          "id": "org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0",
           "name": "Kotlin Stdlib Common",
           "author": "Kotlin Team",
-          "version": "2.4.21",
+          "version": "2.5.0",
           "license": "Apache-2.0",
           "url": "https://kotlinlang.org/",
           "description": "Kotlin Common Standard Library (legacy, use kotlin-stdlib instead)",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21"
+          "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0"
         }
       ],
       "coordinates": [
-        "org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21"
+        "org.jetbrains.kotlin:kotlin-stdlib-common:2.5.0"
       ]
     },
     {
@@ -4858,7 +4948,7 @@
       "id": "cargo:mdns-sd",
       "name": "mdns-sd",
       "author": "Han Xu <keepsimple@gmail.com>",
-      "version": "0.22.0 / 534eeb8629a4",
+      "version": "0.22.1 / 0328e7387b91",
       "license": "Apache-2.0 OR MIT",
       "url": "https://github.com/keepsimple1/mdns-sd",
       "description": "Rust 依賴；精確版本與源碼提交記錄於 Cargo.lock，完整源碼及授權隨包供離線建置。",
@@ -4870,7 +4960,7 @@
           "id": "cargo:mdns-sd",
           "name": "mdns-sd",
           "author": "Han Xu <keepsimple@gmail.com>",
-          "version": "0.22.0 / 534eeb8629a4",
+          "version": "0.22.1 / 0328e7387b91",
           "license": "Apache-2.0 OR MIT",
           "url": "https://github.com/keepsimple1/mdns-sd",
           "description": "Rust 依賴；精確版本與源碼提交記錄於 Cargo.lock，完整源碼及授權隨包供離線建置。",
@@ -4939,7 +5029,7 @@
       "id": "reference:miuix",
       "name": "Miuix",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "Apache-2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "原生介面使用的 Miuix 執行期程式庫；版本亦列於解析依賴。",
@@ -4952,7 +5042,7 @@
           "id": "reference:miuix",
           "name": "Miuix",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "Apache-2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "原生介面使用的 Miuix 執行期程式庫；版本亦列於解析依賴。",
@@ -4992,48 +5082,48 @@
       "coordinates": []
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-core",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Core utilities for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-core",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Core utilities for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         },
         {
-          "id": "top.yukonga.miuix.kmp:miuix-core:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-core:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-core",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Core utilities for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-core:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-core:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-e58b388-sb2-SNAPSHOT",
-        "top.yukonga.miuix.kmp:miuix-core:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-core-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
+        "top.yukonga.miuix.kmp:miuix-core:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
@@ -5068,245 +5158,245 @@
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-icons-symbol",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Built-in variable symbol icon library for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-icons-symbol",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Built-in variable symbol icon library for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         },
         {
-          "id": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-icons-symbol",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Built-in variable symbol icon library for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-e58b388-sb2-SNAPSHOT",
-        "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
+        "top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-material",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Material and render primitives for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-material",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Material and render primitives for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         },
         {
-          "id": "top.yukonga.miuix.kmp:miuix-material:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-material:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-material",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Material and render primitives for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-material:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-material:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-e58b388-sb2-SNAPSHOT",
-        "top.yukonga.miuix.kmp:miuix-material:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-material-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
+        "top.yukonga.miuix.kmp:miuix-material:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-nav",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Self-contained navigation runtime for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-nav",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Self-contained navigation runtime for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-preference",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Preference components for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-preference",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Preference components for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-squircle",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "Squircle corner library for Miuix",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-squircle",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Squircle corner library for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         },
         {
-          "id": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-squircle",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "Squircle corner library for Miuix",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-e58b388-sb2-SNAPSHOT",
-        "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
+        "top.yukonga.miuix.kmp:miuix-squircle:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
-      "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "name": "miuix-ui",
       "author": "compose-miuix-ui",
-      "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+      "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
       "license": "The Apache Software License, Version 2.0",
       "url": "https://github.com/compose-miuix-ui/miuix",
       "description": "A UI library for Compose Multiplatform",
       "components": [
         "APK／WebUI"
       ],
-      "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT",
+      "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
       "members": [
         {
-          "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-ui",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "A UI library for Compose Multiplatform",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-d15a2e2-sb2-SNAPSHOT"
         },
         {
-          "id": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-e58b388-sb2-SNAPSHOT",
+          "id": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-d15a2e2-sb2-SNAPSHOT",
           "name": "miuix-ui",
           "author": "compose-miuix-ui",
-          "version": "0.9.5-e58b388-sb2-SNAPSHOT",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
           "license": "The Apache Software License, Version 2.0",
           "url": "https://github.com/compose-miuix-ui/miuix",
           "description": "A UI library for Compose Multiplatform",
           "components": [
             "APK／WebUI"
           ],
-          "coordinate": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-e58b388-sb2-SNAPSHOT"
+          "coordinate": "top.yukonga.miuix.kmp:miuix-ui:0.9.5-d15a2e2-sb2-SNAPSHOT"
         }
       ],
       "coordinates": [
-        "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-e58b388-sb2-SNAPSHOT",
-        "top.yukonga.miuix.kmp:miuix-ui:0.9.5-e58b388-sb2-SNAPSHOT"
+        "top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-d15a2e2-sb2-SNAPSHOT",
+        "top.yukonga.miuix.kmp:miuix-ui:0.9.5-d15a2e2-sb2-SNAPSHOT"
       ]
     },
     {
@@ -5340,7 +5430,7 @@
       "id": "reference:opencc-phrases",
       "name": "OpenCC phrase dictionaries",
       "author": "BYVoid and OpenCC contributors",
-      "version": "5dc4bf3d06d413a4e0e3325ff9009826ba159334",
+      "version": "f850085cf06f08a0a952336b60eccd9d182ab082",
       "license": "Apache-2.0",
       "url": "https://github.com/BYVoid/OpenCC",
       "description": "OpenCC s2twp／tw2sp 字形與地區詞彙轉換資料；APK 與 Dex 共用生成的 Java 詞庫，另保留 SpeedBackup 專案用詞修正。",
@@ -5354,7 +5444,7 @@
           "id": "reference:opencc-phrases",
           "name": "OpenCC phrase dictionaries",
           "author": "BYVoid and OpenCC contributors",
-          "version": "5dc4bf3d06d413a4e0e3325ff9009826ba159334",
+          "version": "f850085cf06f08a0a952336b60eccd9d182ab082",
           "license": "Apache-2.0",
           "url": "https://github.com/BYVoid/OpenCC",
           "description": "OpenCC s2twp／tw2sp 字形與地區詞彙轉換資料；APK 與 Dex 共用生成的 Java 詞庫，另保留 SpeedBackup 專案用詞修正。",

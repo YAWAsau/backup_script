@@ -466,14 +466,22 @@ fn ad(v: &V, op: &str) -> Result<V, String> {
     })
 }
 fn caps(v: &V, names: &[&str]) -> Vec<String> {
+    fn enabled_name(row: &V) -> Option<&str> {
+        match row.get("enabled") {
+            Some(V::Atom(value)) if value == "true" => row.get("name")?.text(),
+            _ => None,
+        }
+    }
+    let enabled: std::collections::HashSet<&str> = match v.get("capabilities") {
+        Some(V::Array(rows)) => rows.iter().filter_map(enabled_name).collect(),
+        Some(V::Object(rows)) => rows.iter().filter_map(|(_, row)| enabled_name(row)).collect(),
+        _ => Default::default(),
+    };
     names
         .iter()
-        .filter(|name| {
-            !values(&g(v, "capabilities"))
-                .iter()
-                .any(|c| is(c, "name", name) && matches!(g(c,"enabled"),V::Atom(s) if s=="true"))
-        })
-        .map(|s| s.to_string())
+        .copied()
+        .filter(|name| !enabled.contains(name))
+        .map(str::to_owned)
         .collect()
 }
 fn snapshot_ok(v: &V) -> bool {
@@ -557,6 +565,24 @@ fn execute(op: &str, v: &V, a: &Vars, file: &str) -> Result<Vec<V>, String> {
         return Err("expected JSON collection".into());
     }
     match op {
+        "foreground-display" => {
+            let V::Array(docs) = v else { return Err("requires slurp".into()); };
+            let [doc] = docs.as_slice() else { return Err("expected one foreground response".into()); };
+            let counts = execute("foreground-count", doc, a, file)?;
+            let shown = counts.first().map(raw).unwrap_or_default();
+            if shown.is_empty() || !shown.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("invalid foreground count".into());
+            }
+            let first = execute("foreground-first", doc, a, file)?;
+            let row = first.first().map(raw).unwrap_or_default();
+            if row.contains('\0') { return Err("legacy NUL path".into()); }
+            // Match the existing TSV consumer: a row without a package is ignored.
+            if row.split_once('\t').is_some_and(|(_, pkg)| !pkg.is_empty()) {
+                one(string(format!("{shown}\n{row}")))
+            } else {
+                one(string(shown))
+            }
+        }
         "home-fields" | "ime-fields" | "foreground-packages-count" => {
             let V::Array(docs) = v else { return Err("requires slurp".into()); };
             let ops: &[&str] = match op {

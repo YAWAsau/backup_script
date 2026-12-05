@@ -3,7 +3,7 @@ agp = "9.5.3"
 refine = "4.4.0"
 gson = "2.15.1-d9b5079e-SNAPSHOT"
 junit = "4.13.2"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

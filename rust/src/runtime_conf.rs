@@ -7,7 +7,7 @@ use std::{
 };
 use super::web_settings::Field;
 
-const KNOWN: &str = "Background_apps_ignore|Backup_Mode|Backup_suffix|Compression_method|Custom_path|Output_path|Shell_LANG|Zstd_level|Zstd_size_hint|Zstd_small_max_bytes|Zstd_small_threads|Zstd_threads|backup_calllogs|backup_location|backup_media|backup_messages|blacklist|blacklist_mode|list_location|low_battery_mode|media_recovery|mount_point|notification_enable|pc_auto_shutdown|recovery_mode|remote_keep_local|remote_stream|remote_address_mode|remote_smb_identity|remote_webdav_identity|remote_type|remote_upload_per_app|restore_allow_low_target_sdk|restore_calllogs|restore_messages|rgb_a|rgb_b|rgb_c|setDisplayPowerMode|smb_remote_pass|smb_remote_user|smb_url|system|user|webdav_remote_pass|webdav_remote_user|webdav_url|whitelist";
+const KNOWN: &str = "Background_apps_ignore|Backup_Mode|Backup_suffix|Compression_method|Custom_path|Output_path|Shell_LANG|Zstd_level|Zstd_size_hint|Zstd_small_max_bytes|Zstd_small_threads|Zstd_threads|backup_calllogs|backup_location|backup_media|backup_messages|blacklist|blacklist_mode|list_location|local_parallel_apps|low_battery_mode|media_recovery|mount_point|notification_enable|pc_auto_shutdown|recovery_mode|remote_keep_local|remote_stream|remote_address_mode|remote_smb_identity|remote_webdav_identity|remote_type|remote_upload_per_app|restore_allow_low_target_sdk|restore_calllogs|restore_messages|rgb_a|rgb_b|rgb_c|setDisplayPowerMode|smb_remote_pass|smb_remote_user|smb_url|system|user|webdav_remote_pass|webdav_remote_user|webdav_url|whitelist";
 
 pub fn assignments(text: &str, only: &str) -> io::Result<String> {
     Ok(quoted_assignments(&super::web_settings::parse_runtime(text)?, only))
@@ -213,6 +213,7 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 const BACKUP_INSERTS: &[(&str, &str, &str)] = &[
+    ("Backup_Mode", "local_parallel_apps", "1"),
     ("low_battery_mode", "notification_enable", "1"),
     ("notification_enable", "pc_auto_shutdown", "0"),
     ("Compression_method", "Zstd_level", "6"),

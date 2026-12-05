@@ -18,7 +18,7 @@ def scan(root):
             line = line.strip()
             if not line or line.startswith('#'):
                 continue
-            match = re.match(r'(?:function\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*\(\s*\)\s*\{', line)
+            match = re.match(r'(?:function\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*\(\s*\)\s*[\{(]', line)
             if match:
                 context = match.group(1)
             # Deliberately conservative: quoted commands count too. This is

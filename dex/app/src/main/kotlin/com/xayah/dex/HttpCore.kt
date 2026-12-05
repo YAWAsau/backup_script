@@ -59,7 +59,7 @@ object HttpCore {
             val headers = digestCache[key]?.let { mapOf("Authorization" to it.authorization("HEAD", target.requestTarget, user, pass)) } ?: emptyMap()
             writeRequestHead(socket.getOutputStream(), "HEAD", target, user, pass, headers)
             socket.getOutputStream().flush()
-            val response = readResponseHead(socket.getInputStream())
+            val response = readResponseHead(socket.getInputStream().buffered())
             if (response.code == 401) {
                 val digest = HttpDigest.from(response.headers)
                 if (digest != null) digestCache[key] = digest
@@ -165,6 +165,8 @@ object HttpCore {
     data class ConnKey(val scheme: String, val host: String, val port: Int)
 
     class PooledConn(val key: ConnKey, val socket: Socket) {
+        // One reader owns all prefetched bytes across the response head, body and connection reuse.
+        val input: InputStream by lazy(LazyThreadSafetyMode.NONE) { socket.getInputStream().buffered() }
         fun usable(): Boolean = socket.isConnected && !socket.isClosed && !socket.isInputShutdown && !socket.isOutputShutdown
     }
 
@@ -400,7 +402,7 @@ object HttpCore {
                 try {
                     onConnection(conn)
                     conn.socket.soTimeout = LONG_TRANSFER_TIMEOUT_MS
-                    val input = conn.socket.getInputStream()
+                    val input = conn.input
                     val output = conn.socket.getOutputStream()
                     val requestHeaders = headers.toMutableMap()
                     if (user.isNotEmpty() && !customAuth) digestCache[key]?.let { requestHeaders["Authorization"] = it.authorization(method, target.requestTarget, user, pass) }
@@ -812,7 +814,8 @@ object HttpCore {
     }
 
     fun readFixed(input: InputStream, length: Long, out: OutputStream) {
-        val buf = ByteArray(COPY_BUF_SIZE)
+        if (length <= 0L) return
+        val buf = ByteArray(minOf(length, COPY_BUF_SIZE.toLong()).toInt())
         var remaining = length
         while (remaining > 0) {
             val n = input.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())

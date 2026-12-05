@@ -519,8 +519,50 @@ public class NotificationUtil extends BaseUtil {
         saveState(ev.stateFile(), p);
     }
 
-    @SuppressLint("NotificationPermission")
+    private static Context hostResolverContext;
+
     private static void sendNotifyEvent(Context ctx, int callingUid, NotifyEvent ev) throws Exception {
+        if (callingUid == 0 && Build.VERSION.SDK_INT >= 35) {
+            sendHostNotification(ctx, ev);
+            return;
+        }
+        sendDaemonNotification(ctx, callingUid, ev);
+    }
+
+    private static void sendHostNotification(Context ctx, NotifyEvent ev) {
+        if (hostResolverContext == null) hostResolverContext = new FakeContext(ctx, true);
+        android.os.Bundle data = new android.os.Bundle();
+        data.putParcelable("channel", makeChannel(resolveChannelId(ev), ev.importance()));
+        data.putString("title", ev.display(ev.title));
+        data.putString("text", ev.display(ev.text));
+        data.putString("big", ev.display(ev.bigText));
+        data.putString("sub", ev.display(ev.subText));
+        data.putString("metric", ev.display(ev.metricLine));
+        ArrayList<String> lines = new ArrayList<>();
+        for (String line : ev.inboxLines) lines.add(ev.display(line));
+        data.putStringArrayList("lines", lines);
+        data.putParcelable("icon", ev.largeIcon);
+        data.putString("group", ev.group);
+        data.putBoolean("summary", ev.groupSummary);
+        data.putBoolean("ongoing", ev.ongoing);
+        data.putBoolean("autoCancel", ev.autoCancel);
+        data.putBoolean("once", ev.onlyAlertOnce);
+        data.putBoolean("showWhen", ev.showWhen);
+        data.putLong("when", ev.when);
+        data.putBoolean("hasProgress", ev.hasProgress);
+        data.putInt("max", ev.progressMax);
+        data.putInt("progress", ev.progress);
+        data.putBoolean("indeterminate", ev.indeterminate);
+        data.putString("tag", ev.tag);
+        data.putInt("id", ev.id);
+        android.os.Bundle reply = hostResolverContext.getContentResolver().call(
+                android.net.Uri.parse("content://io.github.yawasau.speedbackup.webview.notifications"),
+                "post", null, data);
+        if (reply == null || !reply.getBoolean("posted"))
+            throw new IllegalStateException("SpeedBackup notifications unavailable or disabled");
+    }
+
+    private static void sendDaemonNotification(Context ctx, int callingUid, NotifyEvent ev) throws Exception {
         final boolean shellCaller = callingUid == SHELL_UID;
         final String channelId = resolveChannelId(ev);
         Notification.Builder builder;

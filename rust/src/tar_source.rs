@@ -12,9 +12,6 @@ const HEADER: &str = "#schema\tspeedbackup.tar_source.v1";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s)
 }
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|b| format!("{b:02x}")).collect()
-}
 fn bytes(s: &str) -> io::Result<Vec<u8>> {
     if s == "-" {
         return Ok(Vec::new());
@@ -31,7 +28,7 @@ fn encoded(b: &[u8]) -> String {
     if b.is_empty() {
         "-".into()
     } else {
-        hex(b)
+        super::restore_manifest::hex(b)
     }
 }
 fn cstr(b: &[u8]) -> Vec<u8> {
@@ -197,12 +194,12 @@ fn transfer(
     w: &mut impl Write,
     mut count: u64,
     capture: bool,
+    buf: &mut [u8; 65536],
 ) -> io::Result<Vec<u8>> {
     if capture && count > 1024 * 1024 {
         return Err(bad("oversized extended header"));
     }
     let mut data = Vec::new();
-    let mut buf = [0u8; 65536];
     while count > 0 {
         let n = count.min(buf.len() as u64) as usize;
         r.read_exact(&mut buf[..n])?;
@@ -263,6 +260,7 @@ fn capture_scoped(
     let mut longname = None;
     let mut longlink = None;
     let mut limited = 0;
+    let mut buf = [0u8; 65536];
     loop {
         let mut h = [0u8; 512];
         r.read_exact(&mut h)?;
@@ -273,16 +271,15 @@ fn capture_scoped(
                 return Err(bad("missing second EOF block"));
             }
             w.write_all(&h)?;
-            let mut b = [0u8; 65536];
             loop {
-                let n = r.read(&mut b)?;
+                let n = r.read(&mut buf)?;
                 if n == 0 {
                     break;
                 }
-                if b[..n].iter().any(|b| *b != 0) {
+                if buf[..n].iter().any(|b| *b != 0) {
                     return Err(bad("nonzero trailing archive"));
                 }
-                w.write_all(&b[..n])?;
+                w.write_all(&buf[..n])?;
             }
             if !local.is_empty() || longname.is_some() || longlink.is_some() {
                 return Err(bad("orphan extended header"));
@@ -308,8 +305,8 @@ fn capture_scoped(
         let kind = if h[156] == 0 { b'0' } else { h[156] };
         if matches!(kind, b'L' | b'K' | b'x' | b'g') {
             w.write_all(&h)?;
-            let d = transfer(r, w, rawsize, true)?;
-            transfer(r, w, (512 - rawsize % 512) % 512, false)?;
+            let d = transfer(r, w, rawsize, true, &mut buf)?;
+            transfer(r, w, (512 - rawsize % 512) % 512, false, &mut buf)?;
             match kind {
                 b'L' => longname = Some(cstr(&d)),
                 b'K' => longlink = Some(cstr(&d)),
@@ -379,8 +376,8 @@ fn capture_scoped(
         }
         if let Some(expected) = expected { check_member_scope(&m, expected, &members)?; }
         w.write_all(&h)?;
-        transfer(r, w, m.size, false)?;
-        transfer(r, w, (512 - m.size % 512) % 512, false)?;
+        transfer(r, w, m.size, false, &mut buf)?;
+        transfer(r, w, (512 - m.size % 512) % 512, false, &mut buf)?;
         members.insert(m.path.clone(), m);
     }
 }
@@ -724,6 +721,16 @@ mod tests {
                 m.path
             );
         }
+    }
+    #[test]
+    fn forwarding_uses_only_bytes_read_after_a_full_buffer() {
+        let mut a = archive(b"pkg/large", b'0', &vec![0xad; 65537], b"");
+        a.extend(archive(b"pkg/link", b'2', b"", b"\xff"));
+        a.resize(a.len() + 1024 + 13, 0);
+        let mut out = Vec::new();
+        let (rows, _) = capture(&mut a.as_slice(), &mut out).unwrap();
+        assert_eq!(out, a);
+        assert_eq!(rows[b"pkg/link".as_slice()].row(), "706b672f6c696e6b\t2\t0\t493\t0\t0\t1\tff\t0\t0\n");
     }
     #[test]
     fn longname_and_longlink() {

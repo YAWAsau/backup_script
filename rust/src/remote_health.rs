@@ -356,7 +356,16 @@ fn wifi_diagnostic(wifi:&Value, network:&Value, alive:bool, status:&str) {
         }
     }
 }
+enum HealthView {
+    Status,
+    Display,
+}
+
 pub fn snapshot(conf: &Path, dir: &Path) -> Value {
+    read_health(conf, dir, HealthView::Display)
+}
+
+fn read_health(conf: &Path, dir: &Path, view: HealthView) -> Value {
     let (key, protocol, auto_discovery) = connection(conf).unwrap_or_else(|_| (String::new(), "invalid".into(), false));
     let state = fs::read(dir.join("state"))
         .ok()
@@ -379,6 +388,10 @@ pub fn snapshot(conf: &Path, dir: &Path) -> Value {
     } else {
         "offline"
     };
+    // The CLI gate needs the same live checks as the UI, but only consumes status.
+    if matches!(view, HealthView::Status) {
+        return json!({"status": status});
+    }
     let reason=if no_lan {"no_lan"} else if status!="offline" {""} else if protocol=="invalid" {"invalid_config"}
         else if !alive && state["key"]==key && state["status"]=="offline" && state["reason"]=="timeout" {"timeout"}
         else if !alive {"monitor_stopped"} else if state["key"]!=key {"config_changed"}
@@ -952,7 +965,7 @@ pub fn command(args: &[String]) -> i32 {
                 Ok(0)
             }
             Some("ready") if args.len() == 3 => Ok(
-                if snapshot(Path::new(&args[1]), Path::new(&args[2]))["status"] == "ready" {
+                if read_health(Path::new(&args[1]), Path::new(&args[2]), HealthView::Status)["status"] == "ready" {
                     0
                 } else {
                     1

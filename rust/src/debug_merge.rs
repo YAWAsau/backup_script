@@ -276,6 +276,39 @@ fn store_chunk(table:&mut BlockTable,target:&mut Vec<u8>,chunk:&[u8],parts:&mut 
         0
     }
 }
+fn operation_summary(id: &str, files: &Files) -> Value {
+    let info = files.get("info.log").and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("");
+    let field = |key: &str| info.lines().rev().filter_map(|line| line.split_once('='))
+        .find(|(name, _)| *name == key).map(|(_, value)| value);
+    let result: Value = files.get("operation-result.json")
+        .and_then(|b| serde_json::from_slice::<Value>(b).ok()).filter(|v| v["schema"] == 1).unwrap_or_default();
+    let exit = field("final_exit_code").and_then(|v| v.parse::<i64>().ok()).or(result["exit"].as_i64());
+    let outcome = match exit {
+        Some(130 | 137 | 143) => "cancelled",
+        Some(n) if n != 0 => "failed",
+        Some(0) if result["outcome"] == "partial" => "partial",
+        Some(0) => "success",
+        _ => "unknown",
+    };
+    let log = files.get("main.log").map(|b| String::from_utf8_lossy(b)).unwrap_or_default();
+    // Older engines emit this prefix only on command errors. Limit recognition to
+    // the historical transaction phases, including during an unfinished snapshot.
+    let legacy_failure = |line: &str| line.split_once("local-backup-commit: ")
+        .map(|(_, detail)| detail.trim())
+        .filter(|detail| ["apply transaction:", "prepare transaction:", "finalize transaction:"]
+            .iter().any(|prefix| detail.starts_with(prefix)))
+        .map(str::to_owned);
+    let deletion = log.contains("LOCAL_DELETE_TRANSACTION_BEGIN") || log.lines().any(|line| legacy_failure(line).is_some());
+    let kind = if deletion { Some("local-delete") }
+        else if files.contains_key("backup_run.summary") { Some("backup") }
+        else if files.contains_key("restore_app_phase_timing.tsv") { Some("restore") }
+        else { None };
+    let error = log.lines().find_map(|line| line.split_once("LOCAL_DELETE_TRANSACTION_FAILED ")
+        .map(|(_, detail)| detail.trim().to_owned()).or_else(|| legacy_failure(line)))
+        .or_else(|| result["reasons"].get(0).and_then(Value::as_str).map(str::to_owned));
+    json!({"id":id,"kind":kind,"entryMode":field("entry_mode"),"started":field("time"),"finished":field("final_time"),
+        "exit":exit,"outcome":outcome,"firstError":error.map(|s| s.chars().take(1024).collect::<String>())})
+}
 pub fn prepare(old: Option<&Path>, run: &Path, out: &Path) -> io::Result<String> {
     let id = run.file_name().and_then(|s| s.to_str()).ok_or_else(bad)?;
     if !safe(id) || id.contains('/') {
@@ -305,8 +338,10 @@ pub fn prepare(old: Option<&Path>, run: &Path, out: &Path) -> io::Result<String>
     // Preserve publication order across retries and wall-clock changes.
     order.retain(|r| r != id);
     order.push(id.to_owned());
+    let mut operations = Vec::new();
     for run in order {
         let files = runs.remove(&run).ok_or_else(bad)?;
+        operations.push(operation_summary(&run, &files));
         for (name, body) in files {
             // JSON remains a valid latest snapshot; older versions are indexed in one text log.
             let storage = if name.ends_with(".json") {
@@ -336,7 +371,7 @@ pub fn prepare(old: Option<&Path>, run: &Path, out: &Path) -> io::Result<String>
     }
     merged.insert(
         INDEX.into(),
-        serde_json::to_vec(&json!({"schema":2,"encoding":"shared-blocks-v1","spans":spans})).map_err(|_| bad())?,
+        serde_json::to_vec(&json!({"schema":2,"encoding":"shared-blocks-v1","spans":spans,"operations":operations})).map_err(|_| bad())?,
     );
     if merged.values().map(|b| b.len()).sum::<usize>() > LIMIT {
         return Err(bad());

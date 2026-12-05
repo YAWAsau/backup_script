@@ -224,15 +224,38 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
                 if(transfer.status==DownloadManager.STATUS_PAUSED){
                     BasicText(label("下載已暫停，等待系統繼續"),style=nativeTextStyle(color=muted,fontSize=13.sp,scale=uiScale))
                 }
-                UpdateActionButton(
-                    label=label("背景下載"),
-                    style=style,
-                    foreground=foreground,
-                    accent=accent,
-                    uiScale=uiScale,
-                    modifier=Modifier.fillMaxWidth(),
-                    onClick=onDismiss
-                )
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    UpdateActionButton(
+                        label=label("取消下載"),
+                        style=style,
+                        foreground=errorColor,
+                        accent=errorColor,
+                        uiScale=uiScale,
+                        enabled=!submitting,
+                        modifier=Modifier.weight(1f)
+                    ){
+                        if(!submitting && id>=0L){
+                            submitting=true
+                            val currentId=id
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO){ download.discard(currentId) }
+                                    id=-1L
+                                    transfer=Transfer(0)
+                                } finally { submitting=false }
+                            }
+                        }
+                    }
+                    UpdateActionButton(
+                        label=label("背景下載"),
+                        style=style,
+                        foreground=foreground,
+                        accent=accent,
+                        uiScale=uiScale,
+                        modifier=Modifier.weight(1f),
+                        onClick=onDismiss
+                    )
+                }
             }
         }
         DownloadManager.STATUS_SUCCESSFUL->{
@@ -282,8 +305,17 @@ internal class UpdateDownload(private val context:Context, val release:ApkReleas
         }
         0,DownloadManager.STATUS_FAILED->{
             val failed=transfer.status==DownloadManager.STATUS_FAILED
+            val reasonText=when(transfer.reason){
+                DownloadManager.ERROR_INSUFFICIENT_SPACE -> label("儲存空間不足")
+                DownloadManager.ERROR_HTTP_DATA_ERROR, DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> label("網路傳輸異常")
+                DownloadManager.ERROR_TOO_MANY_REDIRECTS -> label("重新導向次數過多")
+                DownloadManager.ERROR_CANNOT_RESUME -> label("無法續傳，請重新下載")
+                DownloadManager.ERROR_FILE_ERROR -> label("檔案寫入失敗")
+                in 400..599 -> "HTTP ${transfer.reason}"
+                else -> "${transfer.reason}"
+            }
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                if(failed)BasicText(label("下載失敗")+" ("+transfer.reason+")",style=nativeTextStyle(color=errorColor,fontSize=13.sp,scale=uiScale))
+                if(failed)BasicText("${label("下載失敗")}（$reasonText）",style=nativeTextStyle(color=errorColor,fontSize=13.sp,scale=uiScale))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     UpdateActionButton(
                         label=label("稍後再說"),

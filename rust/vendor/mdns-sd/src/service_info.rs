@@ -544,6 +544,8 @@ impl ServiceInfo {
 
     /// Sets the TTL of the SRV and address records, in seconds.
     ///
+    /// The default is 120 seconds (2 minutes), per RFC 6762 section 10.
+    ///
     /// `ttl` must be in the range [`MIN_TTL`](Self::MIN_TTL)`..=`[`MAX_TTL`](Self::MAX_TTL),
     /// or an error is returned and the TTL is unchanged.
     pub fn set_host_ttl(&mut self, ttl: u32) -> Result<()> {
@@ -553,6 +555,8 @@ impl ServiceInfo {
     }
 
     /// Sets the TTL of the PTR and TXT records, in seconds.
+    ///
+    /// The default is 4500 seconds (75 minutes), per RFC 6762 section 10.
     ///
     /// `ttl` must be in the range [`MIN_TTL`](Self::MIN_TTL)`..=`[`MAX_TTL`](Self::MAX_TTL),
     /// or an error is returned and the TTL is unchanged.

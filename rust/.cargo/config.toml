@@ -41,9 +41,9 @@ git = "https://github.com/dtolnay/zmij"
 rev = "35355256734db2c69a19aba4cae98c7fd8e14adf"
 replace-with = "vendored-sources"
 
-[source."git+https://github.com/keepsimple1/mdns-sd?rev=534eeb8629a41abfd17b50610505e73e0f0618af"]
+[source."git+https://github.com/keepsimple1/mdns-sd?rev=0328e7387b9111441bd9f7cafdba068e425f791f"]
 git = "https://github.com/keepsimple1/mdns-sd"
-rev = "534eeb8629a41abfd17b50610505e73e0f0618af"
+rev = "0328e7387b9111441bd9f7cafdba068e425f791f"
 replace-with = "vendored-sources"
 
 [source."git+https://github.com/messense/if-addrs?rev=69a4c62714d93dec5c694d4762b5f266a5a65b8d"]

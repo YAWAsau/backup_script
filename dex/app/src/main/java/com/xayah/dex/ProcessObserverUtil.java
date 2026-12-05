@@ -1560,6 +1560,7 @@ final class ProcessObserverUtil {
                     .append(" wakeBlockToken=").append(s.wakeBlockToken)
                     .append(" events=").append(s.events.get())
                     .append(" matches=").append(s.matches.get())
+                    .append(s.observerDiagnostics())
                     .append(" actions=").append(s.actions.get())
                     .append(" taskEvents=").append(s.taskEvents.get())
                     .append(" running=").append(s.running.get())
@@ -1807,6 +1808,17 @@ final class ProcessObserverUtil {
         final AtomicBoolean running = new AtomicBoolean(false);
         final AtomicInteger events = new AtomicInteger(0);
         final AtomicInteger matches = new AtomicInteger(0);
+        // Per-session elapsed-realtime timestamps. -1 means not yet observed.
+        private volatile long processListenMs = -1, firstProcessMatchMs = -1;
+        private volatile long logdListenMs = -1, firstLogdMatchMs = -1;
+        private volatile String logdStartup = "not-requested";
+
+        private String observerDiagnostics() {
+            return " processListenElapsedMs=" + processListenMs + " firstProcessMatchElapsedMs=" + firstProcessMatchMs
+                    + " logdListenElapsedMs=" + logdListenMs + " firstLogdMatchElapsedMs=" + firstLogdMatchMs
+                    + " logdStartup=" + logdStartup;
+        }
+
         final AtomicInteger actions = new AtomicInteger(0);
         final AtomicInteger taskEvents = new AtomicInteger(0);
         final AtomicInteger nativeLogdEvents = new AtomicInteger(0);
@@ -1849,6 +1861,7 @@ final class ProcessObserverUtil {
             log = openLog(logPath);
             running.set(true);
             ensureGlobalListeners(this);
+            processListenMs = android.os.SystemClock.elapsedRealtime();
             logLine("PROCESS_OBSERVER_LISTEN_OK schema=speedbackup.process_observer.v1"
                     + " event_source=RootDaemon.global.IActivityManager.registerProcessObserver true_event_driven=1 sleep_loop=0 poll_proc=0"
                     + " user=" + userId + " package=" + packageName + " targetUid=" + targetUid
@@ -1888,6 +1901,7 @@ final class ProcessObserverUtil {
                     + " actions=" + actions.get()
                     + " taskEvents=" + taskEvents.get()
                     + " nativeLogdEvents=" + nativeLogdEvents.get()
+                    + observerDiagnostics()
                     + " nativeLogdMatches=" + nativeLogdMatches.get()
                     + " nativeLogdStarts=" + nativeLogdStarts.get()
                     + " nativeLogdDeaths=" + nativeLogdDeaths.get()
@@ -1907,6 +1921,8 @@ final class ProcessObserverUtil {
             nativeLogdEvents.incrementAndGet();
             String line = rawLine.trim();
             if (line.startsWith("CGFREEZER_LOGD_WATCH_START")) {
+                logdListenMs = android.os.SystemClock.elapsedRealtime();
+                logdStartup = "listening";
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_START helper=1 detail=" + sanitize(line));
                 return;
             }
@@ -1921,6 +1937,7 @@ final class ProcessObserverUtil {
                 return;
             }
             if (line.startsWith("CGFREEZER_LOGD_WATCH_DONE")) {
+                if (logdListenMs < 0) logdStartup = "ended-before-listen-" + sanitize(valueOfLineKey(line, "reason"));
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_DONE helper=1 detail=" + sanitize(line));
                 return;
             }
@@ -1940,6 +1957,7 @@ final class ProcessObserverUtil {
             boolean nameMatches = processName.equals(packageName) || processName.startsWith(packageName + ":");
             if (!userMatches || !nameMatches) return;
             int matchNo = nativeLogdMatches.incrementAndGet();
+            if (matchNo == 1) firstLogdMatchMs = android.os.SystemClock.elapsedRealtime();
             if ("am_proc_start".equals(type)) nativeLogdStarts.incrementAndGet();
             if ("am_proc_died".equals(type)) nativeLogdDeaths.incrementAndGet();
             logLine("PROCESS_OBSERVER_NATIVE_LOGD_DETECTED match=" + matchNo
@@ -1977,6 +1995,7 @@ final class ProcessObserverUtil {
                 return;
             }
             int matchNo = matches.incrementAndGet();
+            if (matchNo == 1) firstProcessMatchMs = android.os.SystemClock.elapsedRealtime();
             String matchMode = nameMatches ? "uid+process" : "uid-only";
             logLine("PROCESS_OBSERVER_DETECTED match=" + matchNo
                     + " callback=" + callback
@@ -2308,6 +2327,7 @@ final class ProcessObserverUtil {
                 return;
             }
             if (!nativeLogdEnabled) {
+                logdStartup = "action-nologd";
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_SKIP reason=action-nologd optional=1 action=" + sanitize(action));
                 return;
             }
@@ -2315,11 +2335,13 @@ final class ProcessObserverUtil {
             String helper = daemonSocket == null || daemonSocket.isEmpty() ? CgroupFreezeUtil.nativeHelperPath() : daemonSocket;
             boolean daemonMode = daemonSocket != null && !daemonSocket.isEmpty();
             if (helper == null || helper.isEmpty()) {
+                logdStartup = "no-helper";
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_UNAVAILABLE reason=no-helper optional=1");
                 return;
             }
             try {
                 NativeLogdObserver observer = new NativeLogdObserver(this, helper, daemonMode);
+                logdStartup = "starting";
                 nativeLogdObserver = observer;
                 observer.start();
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_LISTEN_STARTING helper=" + sanitize(helper)
@@ -2327,6 +2349,7 @@ final class ProcessObserverUtil {
                         + " event_source=LOG_ID_EVENTS tags=am_proc_start,am_proc_died optional=1");
             } catch (Throwable t) {
                 nativeLogdObserver = null;
+                logdStartup = "start-failed";
                 logLine("PROCESS_OBSERVER_NATIVE_LOGD_LISTEN_FAILED helper=" + sanitize(helper)
                         + " daemon=" + daemonMode
                         + " exception=" + sanitize(t.getClass().getName())

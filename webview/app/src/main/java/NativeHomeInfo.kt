@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,7 +100,7 @@ internal val nativeHomeIconLabels=mapOf(
         val ink=colors?.onSurface?:text
         val muted=colors?.onSurfaceVariant?:text.copy(alpha=.65f)
         val dividerColor=ink.copy(alpha=.08f)
-        val isDark=ink.red>.5f
+        val isDark=ink.luminance()>.5f
         val okFg=if(isDark)Color(0xFF34D399) else Color(0xFF059669)
         val okBg=okFg.copy(alpha=if(isDark).16f else .13f)
         val brandFg=if(material)colors!!.primary else if(isDark)Color(0xFF38BDF8) else Color(0xFF0284C7)

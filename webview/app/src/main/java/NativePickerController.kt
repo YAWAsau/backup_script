@@ -99,6 +99,23 @@ internal class NativePickerController(private val session:NativeSession,private 
             if(scanGeneration==generation && !session.finished)load(path,next!!,true)
         }
     }
+    private fun canonicalForNesting(p:String):String {
+        val n=p.trimEnd('/').ifEmpty{"/"}
+        return when{
+            n=="/sdcard" || n=="/storage/self/primary" -> "/storage/emulated/0"
+            n.startsWith("/sdcard/") -> "/storage/emulated/0/"+n.removePrefix("/sdcard/")
+            n.startsWith("/storage/self/primary/") -> "/storage/emulated/0/"+n.removePrefix("/storage/self/primary/")
+            else -> n
+        }
+    }
+    private fun isDescendantPath(child:String,parent:String):Boolean {
+        val c=canonicalForNesting(child);val p=canonicalForNesting(parent)
+        return c!=p && (p=="/" || c.startsWith("$p/"))
+    }
+    private fun isSameOrDescendantOfSelected(target:String):Boolean {
+        val c=canonicalForNesting(target)
+        return selected.any{val s=canonicalForNesting(it); c==s || s=="/" || c.startsWith("$s/")}
+    }
     private fun isAncestorOrShortcut(target:String):Boolean {
         if(target in listOf(parent,"/sdcard","/"))return true
         if(shortcuts.any{it.optString("path")==target})return true
@@ -129,7 +146,11 @@ internal class NativePickerController(private val session:NativeSession,private 
             "cancel"->{cancelInFlight();done()}
             "open"->{
                 val target=event.optString("path")
-                if(target.isNotEmpty()&&isAncestorOrShortcut(target)){restoreSelection=null;load(target)}
+                val goingUp=target==parent || (path.startsWith("/") && target.startsWith("/") && isDescendantPath(path,target))
+                if(multi&&!files&&!filtered&&!goingUp&&target.isNotEmpty()&&isSameOrDescendantOfSelected(target)){
+                    notice=session.catalog.text("已選取整個資料夾，取消勾選後即可進入",session.appearance.values["language"]?:"zh-Hant")
+                    session.emit()
+                }else if(target.isNotEmpty()&&isAncestorOrShortcut(target)){restoreSelection=null;load(target)}
             }
             "open-path"->{
                 val target=event.getString("path")
@@ -167,7 +188,31 @@ internal class NativePickerController(private val session:NativeSession,private 
             "select"->{
                 val target=event.optString("path")
                 val valid=if(files)entries.any{!it.getBoolean("directory")&&it.getString("path")==target}else (!filtered&&target==path)||entries.any{it.getBoolean("directory")&&it.getString("path")==target}
-                if(!loading&&valid){restoreSelection=null;if(!selected.remove(target)){if(!multi)selected.clear();if(selected.size<256)selected.add(target)else error=session.catalog.text("一次最多選擇 256 個路徑。",session.appearance.values["language"]?:"zh-Hant")};revision++;session.emit()}
+                if(!loading&&valid){
+                    restoreSelection=null
+                    val lang=session.appearance.values["language"]?:"zh-Hant"
+                    val targetCanon=canonicalForNesting(target)
+                    val existingSame=selected.firstOrNull{canonicalForNesting(it)==targetCanon}
+                    if(existingSame!=null){
+                        selected.remove(existingSame)
+                    }else if(multi&&!files&&!filtered){
+                        if(selected.any{isDescendantPath(target,it)}){
+                            notice=session.catalog.text("已被上層已選資料夾涵蓋，無需重複選擇",lang)
+                            session.emit()
+                            return
+                        }
+                        val children=selected.filter{isDescendantPath(it,target)}
+                        if(children.isNotEmpty()){
+                            selected.removeAll(children.toSet())
+                            notice=session.catalog.text("已自動合併下層已選子資料夾，避免重複備份",lang)
+                        }
+                        if(selected.size<256)selected.add(target)else error=session.catalog.text("一次最多選擇 256 個路徑。",lang)
+                    }else{
+                        if(!multi)selected.clear()
+                        if(selected.size<256)selected.add(target)else error=session.catalog.text("一次最多選擇 256 個路徑。",lang)
+                    }
+                    revision++;session.emit()
+                }
             }
             "confirm"->{
                 if(loading||(filtered&&selected.isEmpty()))return

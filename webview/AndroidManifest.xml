@@ -27,5 +27,6 @@
 <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
 </receiver>
 <receiver android:name=".UpdateRestartReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+<provider android:name=".WorkNotificationProvider" android:authorities="io.github.yawasau.speedbackup.webview.notifications" android:exported="false" android:process=":guardian"/>
 <provider android:name="androidx.core.content.FileProvider" android:authorities="io.github.yawasau.speedbackup.webview.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/diagnostic_paths"/></provider>
 </application></manifest>

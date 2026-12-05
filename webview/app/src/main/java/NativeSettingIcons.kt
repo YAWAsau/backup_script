@@ -34,7 +34,6 @@ import top.yukonga.miuix.kmp.icon.extended.File
 import top.yukonga.miuix.kmp.icon.extended.Stopwatch
 import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.icon.extended.Store
-import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryAlert
@@ -89,7 +88,6 @@ import top.yukonga.miuix.kmp.icon.extended.Contacts
 import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.Folder
 import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Layers
 import top.yukonga.miuix.kmp.icon.extended.Link
@@ -124,9 +122,9 @@ internal val nativeSettingIconLabels=mapOf(
     "自動更新" to "update",
     "更新節點" to "cdn",
     "使用者" to "user",
-    "終端主題色" to "rgb_a",
-    "終端輔色" to "rgb_b",
-    "終端輔色2" to "rgb_c",
+    "執行日誌主色" to "rgb_a",
+    "執行日誌輔色" to "rgb_b",
+    "執行日誌輔色2" to "rgb_c",
     "本地備份目錄位置" to "Output_path",
     "應用列表位置" to "list_location",
     "屏蔽掛載干擾" to "mount_point",
@@ -185,7 +183,6 @@ internal val nativeSettingIconLabels=mapOf(
     "關於" to "about",
     "Daemon 狀態" to "daemon",
     "日誌" to "logs",
-    "建立桌面捷徑" to "shortcut",
     "自動發現電腦／NAS" to "discovery",
     "WebDAV／NAS 範本" to "preset",
     "自訂網段／埠／路徑掃描" to "discovery",
@@ -211,7 +208,6 @@ private fun materialSettingIcon(key:String):ImageVector?=when(key){
     "log-level" -> Icons.Filled.Tune
     "log-export" -> Icons.Filled.CloudUpload
     "daemon" -> Icons.Filled.Memory
-    "shortcut" -> Icons.AutoMirrored.Filled.AddToHomeScreen
     "system" -> Icons.Filled.Android
     "Backup_Mode","backup_location","backup-settings" -> Icons.Filled.Backup
     "low_battery_mode" -> Icons.Filled.BatteryAlert
@@ -233,7 +229,7 @@ private fun materialSettingIcon(key:String):ImageVector?=when(key){
     "scale" -> Icons.Filled.FormatSize
     "about" -> Icons.Filled.Info
     "restore_allow_low_target_sdk" -> Icons.Filled.InstallMobile
-    "Background_apps_ignore","glass-content" -> Icons.Filled.Layers
+    "local_parallel_apps","Background_apps_ignore","glass-content" -> Icons.Filled.Layers
     "glass-light" -> Icons.Filled.LightMode
     "smb_url","webdav_url" -> Icons.Filled.Link
     "list_location" -> Icons.AutoMirrored.Filled.List
@@ -323,7 +319,7 @@ private fun miuixSettingIcon(key:String):ImageVector?=when(key){
     "Zstd_threads" -> supplementalMiuixIcon("FolderZip")
     "Zstd_level" -> supplementalMiuixIcon("FolderZip")
     "Zstd_small_max_bytes" -> supplementalMiuixIcon("FolderZip")
-    "Backup_Mode","backup_location" -> MiuixIcons.Backup
+    "local_parallel_apps","Backup_Mode","backup_location" -> MiuixIcons.Backup
     "backup_media" -> MiuixIcons.Folder
     "backup_calllogs" -> MiuixIcons.Phone
     "backup_messages" -> MiuixIcons.Messages
@@ -368,7 +364,6 @@ private fun miuixSettingIcon(key:String):ImageVector?=when(key){
     "reset" -> MiuixIcons.Reset
     "about" -> MiuixIcons.Info
     "logs" -> MiuixIcons.Notes
-    "shortcut" -> MiuixIcons.Home
     "discovery" -> MiuixIcons.SearchDevice
     "preset" -> MiuixIcons.GridView
     "brand" -> MiuixIcons.Store
@@ -448,7 +443,7 @@ private fun supplementalMiuixIcon(name:String):ImageVector = supplementalIcons.g
     val category=when(key){
         "backup","Backup_Mode","backup_location","backup-settings","action-app",
         "remote_type","smb_url","webdav_url","cdn","Shell_LANG","language","style","brand","model","manager",
-        "shortcut","list_location","storage","log-export","user","smb_remote_user","webdav_remote_user","credits","author","support","about","unknown" -> 0
+        "list_location","storage","log-export","user","smb_remote_user","webdav_remote_user","credits","author","support","about","unknown" -> 0
         "restore","recovery_mode","restore-settings","restore_allow_low_target_sdk","download-restore","update",
         "android","system","daemon","action-comms","action-check",
         "backup_messages","restore_messages","backup_calllogs","restore_calllogs","community",
@@ -497,6 +492,28 @@ private fun supplementalMiuixIcon(name:String):ImageVector = supplementalIcons.g
 @Composable internal fun NativeSettingIcon(tint:Color?=null,enabled:Boolean=true,badgeSize:Dp=36.dp,iconSize:Dp=20.dp){
     val material=LocalNativeMaterial.current
     val key=LocalNativeSettingIcon.current
+    if (key.startsWith("package:")) {
+        val pkg = key.removePrefix("package:")
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val size = with(androidx.compose.ui.platform.LocalDensity.current) { badgeSize.roundToPx().coerceAtLeast(1) }
+        val bitmap by produceState<ImageBitmap?>(null, context, pkg, size) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val pm = context.packageManager
+                val icon = try { pm.getApplicationIcon(pkg) }
+                    catch (_: android.content.pm.PackageManager.NameNotFoundException) { pm.defaultActivityIcon }
+                    catch (_: android.content.res.Resources.NotFoundException) { pm.defaultActivityIcon }
+                    catch (_: SecurityException) { pm.defaultActivityIcon }
+                val image = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                icon.setBounds(0, 0, size, size)
+                icon.draw(android.graphics.Canvas(image))
+                image.asImageBitmap()
+            }
+        }
+        Box(Modifier.size(badgeSize)) {
+            bitmap?.let { androidx.compose.foundation.Image(it, null, Modifier.size(badgeSize)) }
+        }
+        return
+    }
     val vector=if(material)materialSettingIcon(key) else miuixSettingIcon(key)
     if(vector==null)return
     val (bg,fg)=settingIconPalette(key,material)

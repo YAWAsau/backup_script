@@ -88,7 +88,7 @@ internal class NativeAppearance(private val context:Context) {
         model.put("materialPalette",values["material-palette"]).put("materialSpec",values["material-spec"])
         if(material){
             val m=NativeMaterialColors.make(context,dark,values["monet"]=="on",values["material-palette"]?:"TonalSpot",values["material-spec"]?:"SPEC_2025")
-            for((key,color) in mapOf("background" to m.surfaceContainer,"cardColor" to m.surfaceContainerLow,
+            for((key,color) in mapOf("background" to m.surfaceContainer,"cardColor" to m.surfaceBright,
                 "fieldColor" to m.surfaceContainerHighest,"foreground" to m.onSurface,
                 "mutedColor" to m.onSurfaceVariant,"lineColor" to m.outline,"accent" to m.primary))
                 model.put(key,color.toArgb().toLong() and 0xffffffffL)

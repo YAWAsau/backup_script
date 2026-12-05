@@ -22,6 +22,31 @@ struct ActiveArchive {
     budget: u64,
 }
 
+struct WorkerProgress {
+    op: String,
+    index: u32,
+    pkg: String,
+    app: String,
+    entry: String,
+    stage: String,
+    // bytes, optional total (zero means unknown), and measured bytes/second
+    sample: Option<(u64, u64, u64)>,
+    items: Option<(u64, u64)>,
+}
+
+impl WorkerProgress {
+    fn json(&self) -> String {
+        let number = |n: Option<u64>| n.map_or_else(|| "null".into(), |n| n.to_string());
+        format!(
+            "{{\"op\":{},\"index\":{},\"pkg\":{},\"app\":{},\"entry\":{},\"stage\":{},\"bytes\":{},\"totalBytes\":{},\"bytesPerSec\":{},\"itemsDone\":{},\"itemsTotal\":{}}}",
+            json_str(&self.op), self.index, json_str(&self.pkg), json_str(&self.app),
+            json_str(&self.entry), json_str(&self.stage), number(self.sample.map(|v| v.0)),
+            number(self.sample.map(|v| v.1).filter(|n| *n > 0)), number(self.sample.map(|v| v.2)),
+            number(self.items.map(|v| v.0)), number(self.items.map(|v| v.1)),
+        )
+    }
+}
+
 #[derive(Clone)]
 struct ItemPoint {
     time: f64,
@@ -58,6 +83,8 @@ pub(super) struct ConsoleProgress {
     b_finished: u64,
     b_skipped: u64,
     b_settled: HashSet<String>,
+    parallel_backup: bool,
+    workers: Vec<WorkerProgress>,
     b_active: Option<ActiveArchive>,
     b_prev_frame: Option<f64>,
     b_live: f64,
@@ -80,6 +107,7 @@ pub(super) struct ConsoleProgress {
     r_last_cur: u32,
     r_last_advance: f64,
     r_planned_apps: u32,
+    parallel_restore_done: Option<u32>,
     r_planned_tail: u32,
     r_tail_done: u32,
     r_tail_started: bool,
@@ -118,6 +146,8 @@ impl Default for ConsoleProgress {
             b_finished: 0,
             b_skipped: 0,
             b_settled: HashSet::new(),
+            parallel_backup: false,
+            workers: Vec::new(),
             b_active: None,
             b_prev_frame: None,
             b_live: 0.0,
@@ -136,6 +166,7 @@ impl Default for ConsoleProgress {
             r_last_cur: 0,
             r_last_advance: 0.0,
             r_planned_apps: 0,
+            parallel_restore_done: None,
             r_planned_tail: 0,
             r_tail_done: 0,
             r_tail_started: false,
@@ -362,7 +393,38 @@ impl ConsoleProgress {
 
     pub(super) fn ingest_line(&mut self, line: &str, now: f64) {
         if let Some(rest) = line.strip_prefix("WEBUI_EVENT ") {
-            if let Some(body) = rest.strip_prefix("ARCHIVE_PLAN\t") {
+            if let Some(fields) = rest.strip_prefix("LOCAL_WORKER\t") {
+                self.worker_event(fields);
+            } else if let Some(op) = rest.strip_prefix("LOCAL_WORKERS_END\t") {
+                self.workers.retain(|w| w.op != op);
+            } else if let Some(body) = rest.strip_prefix("LOCAL_RESTORE_COUNT\t") {
+                let Some((done, total)) = body.split_once('\t') else { return };
+                let (Ok(done), Ok(total)) = (done.parse::<u32>(), total.parse::<u32>()) else { return };
+                if total == 0 || total != self.r_planned_apps || done > total || self.r_tail_started
+                    || self.parallel_restore_done.is_some_and(|old| done < old) { return; }
+                self.parallel_restore_done = Some(done);
+                self.mode = JobMode::Restore;
+                self.kind = "restore_app".into();
+                self.app = "恢復".into();
+                self.pkg.clear();
+                self.icon_b64.clear();
+                self.speed.clear();
+                self.size.clear();
+                self.count = format!("{done}/{total}");
+                self.on_item("restore_app", done, total, now);
+            } else if let Some(flag) = rest.strip_prefix("PARALLEL_BACKUP\t") {
+                match flag {
+                    "1" => self.parallel_backup = true,
+                    "0" => {
+                        self.parallel_backup = false;
+                        self.workers.retain(|w| w.op != "backup");
+                    }
+                    _ => return,
+                }
+                self.clear_backup_active();
+                self.speed.clear();
+                self.size.clear();
+            } else if let Some(body) = rest.strip_prefix("ARCHIVE_PLAN\t") {
                 let f: Vec<&str> = body.split('\t').collect();
                 if f.len() == 3 {
                     let t = f[0].parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
@@ -395,9 +457,13 @@ impl ConsoleProgress {
                 if f[0].parse::<f64>().ok() != Some(self.b_start) {
                     return;
                 }
-                let Some(t) = f[1].parse::<f64>().ok().filter(|v| v.is_finite() && *v >= self.b_last_event) else {
+                // Parallel tar workers timestamp before writing their events to
+                // the shared pipe. A later arrival can belong to an earlier tick.
+                let earliest = if self.parallel_backup { self.b_start } else { self.b_last_event };
+                let Some(event_time) = f[1].parse::<f64>().ok().filter(|v| v.is_finite() && *v >= earliest) else {
                     return;
                 };
+                let t = event_time.max(self.b_last_event);
                 let key = f[2];
                 let state = f[3];
                 let Some(budget) = f[4].parse::<u64>().ok().filter(|v| *v <= self.b_total) else {
@@ -410,6 +476,7 @@ impl ConsoleProgress {
                     return;
                 }
                 match state {
+                    "begin" | "failed" if self.parallel_backup => return,
                     "begin" => {
                         if self.b_active.as_ref().is_some_and(|a| a.key == key && a.attempt >= attempt) {
                             return;
@@ -461,6 +528,7 @@ impl ConsoleProgress {
                     if apps + tail > 0 {
                         self.mode = JobMode::Restore;
                         self.r_planned_apps = apps;
+                        self.parallel_restore_done = None;
                         self.r_planned_tail = tail;
                         self.r_tail_done = 0;
                         self.r_tail_started = false;
@@ -474,6 +542,7 @@ impl ConsoleProgress {
             } else if let Some(body) = rest.strip_prefix("OVERLAY_ITEM\t") {
                 let f: Vec<&str> = body.split('\t').collect();
                 if f.len() >= 4 {
+                    if self.parallel_restore_done.is_some() && f[0] == "restore_app" { return; }
                     self.kind = if f[0].is_empty() { "app".into() } else { f[0].into() };
                     let cnt = f[1];
                     self.pkg = if f[2] == "-" { String::new() } else { f[2].into() };
@@ -504,7 +573,7 @@ impl ConsoleProgress {
                                         }
                                         self.r_tail_step_start = now;
                                         if self.r_planned_apps > 0 {
-                                            self.r_completed = self.r_planned_apps;
+                                            self.r_completed = self.parallel_restore_done.unwrap_or(self.r_planned_apps);
                                         }
                                         let done = cur.saturating_sub(1).min(self.r_planned_tail.max(1));
                                         if done > self.r_tail_done {
@@ -514,7 +583,7 @@ impl ConsoleProgress {
                                             self.r_start = now;
                                         }
                                         self.clear_restore_phase();
-                                    } else if cur >= 1 {
+                                    } else if cur >= 1 || (self.parallel_backup && self.kind == "app") {
                                         // Track item-rate for restore_app, media, verify, and backup fallback when ARCHIVE_PLAN is absent.
                                         self.on_item(&self.kind.clone(), cur, tot, now);
                                     }
@@ -537,7 +606,7 @@ impl ConsoleProgress {
                             }
                             self.r_tail_step_start = now;
                             if self.r_planned_apps > 0 {
-                                self.r_completed = self.r_planned_apps;
+                                self.r_completed = self.parallel_restore_done.unwrap_or(self.r_planned_apps);
                             }
                             if self.r_tail_done < self.r_planned_tail {
                                 self.r_tail_done += 1;
@@ -551,7 +620,8 @@ impl ConsoleProgress {
                 }
             } else if let Some(body) = rest.strip_prefix("OVERLAY_ICON\t") {
                 if let Some((pkg, b64)) = body.split_once('\t') {
-                    if b64.len() <= 65536 && (self.pkg.is_empty() || self.pkg == pkg) {
+                    if !(self.parallel_restore_done.is_some() && self.kind == "restore_app")
+                        && b64.len() <= 65536 && (self.pkg.is_empty() || self.pkg == pkg) {
                         self.icon_b64 = b64.into();
                     }
                 }
@@ -596,7 +666,9 @@ impl ConsoleProgress {
         if self.r_start <= 0.0 {
             self.r_start = now;
         }
-        let done = cur.saturating_sub(1);
+        let counted = (self.parallel_backup && new_kind == "app")
+            || (self.parallel_restore_done.is_some() && new_kind == "restore_app");
+        let done = if counted { cur } else { cur.saturating_sub(1) };
         if cur != self.r_last_cur {
             self.r_last_cur = cur;
             self.clear_restore_phase();
@@ -618,7 +690,64 @@ impl ConsoleProgress {
         }
     }
 
+    fn worker_event(&mut self, body: &str) {
+        let mut f = body.split('\t');
+        let (Some(op), Some(id), Some(pkg), Some(app), Some(entry), Some(stage),
+             Some(unit), Some(done), Some(total)) =
+            (f.next(), f.next(), f.next(), f.next(), f.next(), f.next(), f.next(), f.next(), f.next())
+            else { return };
+        let Ok(index) = id.parse::<u32>() else { return };
+        if f.next().is_some() || !matches!(op, "backup" | "restore") || !(1..=1_000_000).contains(&index)
+            || pkg.is_empty() || pkg.len() > 255 || !pkg.bytes().all(|c| c.is_ascii_alphanumeric() || b"._".contains(&c))
+            || entry.is_empty() || entry.len() > 128 || !entry.bytes().all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
+        { return; }
+        let at = self.workers.iter().position(|w| w.index == index && w.op == op && w.pkg == pkg);
+        match stage {
+            "start" if at.is_none() && self.workers.len() < 3 => {
+                self.workers.push(WorkerProgress {
+                    op: op.into(), index, pkg: pkg.into(), app: app.chars().take(256).collect(),
+                    entry: entry.into(), stage: stage.into(), sample: None, items: None,
+                });
+                self.workers.sort_by_key(|w| w.index);
+            }
+            "work" => {
+                let Some(w) = at.map(|i| &mut self.workers[i]) else { return };
+                if w.entry != entry {
+                    w.entry = entry.into();
+                    w.sample = None;
+                }
+                w.stage = stage.into();
+                w.items = done.parse::<u64>().ok().zip(total.parse::<u64>().ok())
+                    .filter(|(n, t)| unit == "items" && *t > 0 && n <= t);
+            }
+            "done" | "failed" => {
+                if let Some(i) = at { self.workers.remove(i); }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn ingest_worker_frame(&mut self, raw: &str) -> bool {
+        // The FIFO reader may show a partial final line. Only a complete frame
+        // for the active package AND payload can update a live row.
+        let Some(body) = raw.strip_prefix("SBWF1\t").and_then(|v| v.strip_suffix(';')) else { return false };
+        let mut f = body.split('\t');
+        let (Some(key), Some(bytes), Some(total), Some(rate)) = (f.next(), f.next(), f.next(), f.next()) else { return false };
+        let mut k = key.split('/');
+        let (Some(op), Some(id), Some(pkg), Some(entry)) = (k.next(), k.next(), k.next(), k.next()) else { return false };
+        if k.next().is_some() || f.next().is_some() { return false; }
+        let (Ok(index), Ok(bytes), Ok(total), Ok(rate)) = (id.parse::<u32>(), bytes.parse::<u64>(), total.parse::<u64>(), rate.parse::<u64>()) else { return false };
+        let Some(w) = self.workers.iter_mut().find(|w| w.index == index && w.op == op && w.pkg == pkg && w.entry == entry && w.stage == "work") else { return false };
+        let sample = Some((bytes, total, rate));
+        if w.sample == sample { return false; }
+        w.sample = sample;
+        true
+    }
+
     pub(super) fn ingest_progress(&mut self, line: &str, now: f64) {
+        // Tar's text frames carry neither a package nor an attempt ID. During
+        // overlap only the keyed, validated archive receipts credit total bytes.
+        if self.parallel_backup || (self.parallel_restore_done.is_some() && self.kind == "restore_app") { return; }
         let Some(frame) = parse_frame(line) else {
             return;
         };
@@ -787,6 +916,7 @@ impl ConsoleProgress {
     }
 
     fn restore_pct(&self, now: f64) -> Option<u32> {
+        let apps_at_tail = self.parallel_restore_done.unwrap_or(self.r_planned_apps);
         if matches!(self.kind.as_str(), "media" | "verify")
             && self.r_kind == self.kind
             && self.r_total > 0
@@ -796,7 +926,7 @@ impl ConsoleProgress {
                 return Some((frac * 100.0).floor().clamp(0.0, 99.0) as u32);
             }
             let denom = (self.r_planned_apps + self.r_planned_tail.max(1)) as f64;
-            let done = self.r_planned_apps as f64 + self.r_tail_done as f64 + frac;
+            let done = apps_at_tail as f64 + self.r_tail_done as f64 + frac;
             return Some(((done / denom) * 100.0).floor().clamp(0.0, 99.0) as u32);
         }
         let denom = (self.r_planned_apps + self.r_planned_tail) as f64;
@@ -812,7 +942,7 @@ impl ConsoleProgress {
             0.0
         };
         let done = if self.r_tail_started {
-            (self.r_planned_apps + self.r_tail_done) as f64
+            (apps_at_tail + self.r_tail_done) as f64
         } else {
             (self.r_completed as f64 + sub_frac).min(self.r_planned_apps as f64)
         };
@@ -1007,7 +1137,7 @@ impl ConsoleProgress {
         } else {
             self.size.clone()
         };
-        let active = self.has_activity();
+        let active = self.has_activity() || !self.workers.is_empty();
         let pct_str = pct.map(|v| v.to_string()).unwrap_or_else(|| "null".into());
         let eta_str = eta.map(|v| v.to_string()).unwrap_or_else(|| "null".into());
         let icon_field = if include_icon && !self.icon_b64.is_empty() {
@@ -1015,8 +1145,9 @@ impl ConsoleProgress {
         } else {
             String::new()
         };
+        let workers = self.workers.iter().map(WorkerProgress::json).collect::<Vec<_>>().join(",");
         format!(
-            "{{\"active\":{active},\"kind\":{},\"pkg\":{},\"app\":{},\"count\":{},\"pct\":{pct_str},\"etaSec\":{eta_str},\"speed\":{},\"size\":{}{icon_field}}}",
+            "{{\"active\":{active},\"kind\":{},\"pkg\":{},\"app\":{},\"count\":{},\"pct\":{pct_str},\"etaSec\":{eta_str},\"speed\":{},\"size\":{},\"workers\":[{workers}]{icon_field}}}",
             json_str(&self.kind),
             json_str(&self.pkg),
             json_str(&self.app),
@@ -1125,5 +1256,71 @@ mod tests {
         p.reset();
         assert_eq!(p.fallback_overall, None);
         assert!(!p.has_activity());
+    }
+
+    #[test]
+    fn parallel_backup_accepts_reordered_completions_without_misattributing_tar_frames() {
+        let mut p = ConsoleProgress::default();
+        p.ingest_line("WEBUI_EVENT ARCHIVE_PLAN\t10.0\t1000\t3", 10.0);
+        p.ingest_line("WEBUI_EVENT PARALLEL_BACKUP\t1", 11.0);
+        p.ingest_line("WEBUI_EVENT OVERLAY_ITEM\tapp\t0/3\t-\t備份", 11.0);
+        p.ingest_line("WEBUI_EVENT ARCHIVE_ENTRY\t10.0\t12.0\ta/user\tbegin\t500\t1", 12.0);
+        p.ingest_progress("封裝約 50.0% 已處理約 250 B 25 KB/s", 13.0);
+        assert!(p.speed.is_empty());
+        p.ingest_line("WEBUI_EVENT ARCHIVE_ENTRY\t10.0\t17.0\tb/user\tsuccess\t300\t1", 17.0);
+        p.ingest_line("WEBUI_EVENT ARCHIVE_ENTRY\t10.0\t16.0\ta/user\tsuccess\t500\t1", 17.0);
+        p.ingest_line("WEBUI_EVENT ARCHIVE_ENTRY\t10.0\t16.0\ta/user\tsuccess\t500\t1", 17.0);
+        p.ingest_line("WEBUI_EVENT ARCHIVE_ENTRY\t10.0\t16.0\tc/user\tfailed\t200\t1", 17.0);
+        p.ingest_line("WEBUI_EVENT OVERLAY_ITEM\tapp\t2/3\t-\t備份", 17.0);
+        assert_eq!((p.b_finished, p.r_completed, p.b_last_event), (800, 2, 17.0));
+        p.ingest_line("WEBUI_EVENT PARALLEL_BACKUP\t0", 18.0);
+        p.ingest_progress("封裝約 20.0% 已處理約 20 MB 2 MB/s", 19.0);
+        assert_eq!(p.speed, "2 MB/s");
+    }
+
+    #[test]
+    fn parallel_restore_credits_only_finalized_apps_across_waves_and_tail() {
+        let mut p = ConsoleProgress::default();
+        p.ingest_line("WEBUI_EVENT RESTORE_PLAN\t3\t2", 1.0);
+        p.ingest_line("WEBUI_EVENT LOCAL_RESTORE_COUNT\t0\t3", 2.0);
+        for i in 1..=3 {
+            p.ingest_line(&format!("WEBUI_EVENT OVERLAY_ITEM\trestore_app\t{i}/3\tcom.test{i}\tApp{i}"), 3.0);
+        }
+        p.ingest_progress("解包約 90.0% 已處理約 900.0 MB 50 MB/s", 4.0);
+        assert_eq!((p.restore_pct(4.0), p.count.as_str()), (Some(0), "0/3"));
+        p.ingest_line("WEBUI_EVENT LOCAL_RESTORE_COUNT\t1\t3", 5.0);
+        p.ingest_line("WEBUI_EVENT LOCAL_WORKERS_END\trestore", 5.1);
+        p.ingest_line("WEBUI_EVENT LOCAL_RESTORE_COUNT\t0\t3", 5.2);
+        p.ingest_line("WEBUI_EVENT LOCAL_RESTORE_COUNT\t4\t4", 5.3);
+        assert_eq!((p.restore_pct(5.3), p.count.as_str()), (Some(20), "1/3"));
+        p.ingest_line("WEBUI_EVENT OVERLAY_ITEM\ttail\t1/2\t-\tAppState", 6.0);
+        p.ingest_line("WEBUI_EVENT LOCAL_RESTORE_COUNT\t3\t3", 6.1);
+        assert_eq!(p.restore_pct(6.1), Some(20));
+        p.ingest_line("WEBUI_EVENT OVERLAY_ITEM\ttail\t2/2\t-\tWiFi", 7.0);
+        assert_eq!(p.restore_pct(7.0), Some(40));
+    }
+
+    #[test]
+    fn parallel_rows_keep_identity_across_reordered_frames_failures_and_slot_reuse() {
+        let mut p = ConsoleProgress::default();
+        for (id, pkg) in [(3, "com.c"), (1, "com.a"), (2, "com.b"), (4, "com.d")] {
+            p.ingest_line(&format!("WEBUI_EVENT LOCAL_WORKER\trestore\t{id}\t{pkg}\tTest\t-\tstart\t-\t-\t-"), 1.0);
+            p.ingest_line(&format!("WEBUI_EVENT LOCAL_WORKER\trestore\t{id}\t{pkg}\tTest\tuser\twork\titems\t1\t3"), 1.0);
+        }
+        assert_eq!(p.workers.iter().map(|w| w.index).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert!(p.ingest_worker_frame("SBWF1\trestore/2/com.b/user\t30\t100\t10;"));
+        assert!(p.ingest_worker_frame("SBWF1\trestore/1/com.a/user\t50\t0\t20;"));
+        assert!(!p.ingest_worker_frame("SBWF1\trestore/1/com.a/user\t50\t0\t20"));
+        assert!(!p.ingest_worker_frame("SBWF1\trestore/1/com.b/user\t50\t0\t20;"));
+        assert!(p.snapshot_json(2.0, false).contains("\"bytes\":50,\"totalBytes\":null,\"bytesPerSec\":20,\"itemsDone\":1,\"itemsTotal\":3"));
+        p.ingest_line("WEBUI_EVENT LOCAL_WORKER\trestore\t1\tcom.a\tTest\tobb\twork\titems\t2\t3", 3.0);
+        assert!(p.workers[0].sample.is_none());
+        assert!(!p.ingest_worker_frame("SBWF1\trestore/1/com.a/user\t60\t0\t20;"));
+        p.ingest_line("WEBUI_EVENT LOCAL_WORKER\trestore\t2\tcom.b\tTest\t-\tfailed\t-\t-\t-", 4.0);
+        p.ingest_line("WEBUI_EVENT LOCAL_WORKER\trestore\t4\tcom.d\tTest\t-\tstart\t-\t-\t-", 4.1);
+        assert_eq!(p.workers.iter().map(|w| w.index).collect::<Vec<_>>(), vec![1, 3, 4]);
+        assert!(!p.ingest_worker_frame("SBWF1\trestore/2/com.b/user\t60\t100\t10;"));
+        p.ingest_line("WEBUI_EVENT LOCAL_WORKERS_END\trestore", 4.2);
+        assert!(p.workers.is_empty());
     }
 }

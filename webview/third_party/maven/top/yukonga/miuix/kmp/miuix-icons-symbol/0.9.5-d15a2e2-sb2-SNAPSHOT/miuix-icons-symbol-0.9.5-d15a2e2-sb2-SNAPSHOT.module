@@ -1,0 +1,1053 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "top.yukonga.miuix.kmp",
+    "module": "miuix-icons-symbol",
+    "version": "0.9.5-d15a2e2-sb2-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "iosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "iosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "ios_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "iosSimulatorArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iossimulatorarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "iosSimulatorArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iossimulatorarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "iosSimulatorArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "ios_simulator_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-iossimulatorarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "jsApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-dom-api-compat",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "jsRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-dom-api-compat",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "jsSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "jsResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresourcesjs",
+        "org.gradle.usage": "kotlin-multiplatformresourcesjs",
+        "org.jetbrains.kotlin.js.compiler": "ir",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "js"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-dom-api-compat",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "macosArm64ApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-macosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "macosArm64SourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-macosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "macosArm64ResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresources",
+        "org.gradle.usage": "kotlin-multiplatformresources",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.native.target": "macos_arm64",
+        "org.jetbrains.kotlin.platform.type": "native"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-macosarm64",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "wasmJsApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-api",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-wasm-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "wasmJsRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-wasm-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "wasmJsSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-wasm-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "wasmJsResourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.libraryelements": "kotlin-multiplatformresourcesjs",
+        "org.gradle.usage": "kotlin-multiplatformresourcesjs",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "wasm",
+        "org.jetbrains.kotlin.wasm.target": "js"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.compose.foundation",
+          "module": "foundation",
+          "version": {
+            "requires": "1.13.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ],
+      "capabilities": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        },
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "name": "miuix-icons-symbol-wasm-js",
+          "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+        }
+      ]
+    },
+    {
+      "name": "metadataApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-metadata",
+        "org.jetbrains.kotlin.kar.compression.method": "xz",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "dependencies": [
+        {
+          "group": "top.yukonga.miuix.kmp",
+          "module": "miuix-core",
+          "version": {
+            "requires": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "miuix-icons-symbol.kar.xz",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT.kar.xz",
+          "size": 2954788,
+          "sha512": "c56576116409bec40a56fed07b6e9b03138c53b12dc9ff4a8a6613503d5d685e63c0f3a033dc5011e9e8daa3cd3ea97b36f6b33ab1840323e995a828db64c468",
+          "sha256": "1bcbc38eb6a41222c309b3c366ed7461ef5d0e43ab2d8fc1c2a4f7c0a03eeb28",
+          "sha1": "46e6a9ec7963d7279128fa42860cc23089c6ce1f",
+          "md5": "98d0cec725d5da4ed20b41138c17c7c2"
+        }
+      ]
+    },
+    {
+      "name": "metadataSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "non-jvm",
+        "org.gradle.usage": "kotlin-runtime",
+        "org.jetbrains.kotlin.platform.type": "common"
+      },
+      "files": [
+        {
+          "name": "miuix-icons-symbol-kotlin-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "url": "miuix-icons-symbol-0.9.5-d15a2e2-sb2-SNAPSHOT-sources.jar",
+          "size": 663233,
+          "sha512": "21c7621ff98c192a1c9f99ca6f1059efd05967fd86ed6a6894c7011f7ea9ada43d9917953b801475277a3fdd7c53cd38b1bd5fed9e4a47f0267ca27d46ad78af",
+          "sha256": "817d27ac4b0904a241dfe4e7a1188ae3233b22726742ad375b3f73af25c929a9",
+          "sha1": "f1bd6deab93cc8ab50d6f78745eaed792d419d48",
+          "md5": "d7197834017cbb7db22ae6d1d359adf3"
+        }
+      ]
+    },
+    {
+      "name": "androidApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-android/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-android-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-android",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    },
+    {
+      "name": "androidRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-android/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-android-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-android",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    },
+    {
+      "name": "androidSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "android",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "androidJvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-android/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-android-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-android",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    },
+    {
+      "name": "desktopApiElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-desktop/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-desktop-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-desktop",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    },
+    {
+      "name": "desktopRuntimeElements-published",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-desktop/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-desktop-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-desktop",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    },
+    {
+      "name": "desktopSourcesElements-published",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "available-at": {
+        "url": "../../miuix-icons-symbol-desktop/0.9.5-d15a2e2-sb2-SNAPSHOT/miuix-icons-symbol-desktop-0.9.5-d15a2e2-sb2-SNAPSHOT.module",
+        "group": "top.yukonga.miuix.kmp",
+        "module": "miuix-icons-symbol-desktop",
+        "version": "0.9.5-d15a2e2-sb2-SNAPSHOT"
+      }
+    }
+  ]
+}

@@ -100,6 +100,7 @@ final class NativeApi implements AutoCloseable {
             connection.setReadTimeout(monitor ? 2000 : 18000);
             connection.setRequestProperty("X-SpeedBackup-Token", token);
             connection.setRequestProperty("Content-Type", "text/plain;charset=UTF-8");
+            if ("sizes".equals(route)) connection.setRequestProperty("X-Size-Wait","1");
             if (knownRevision >= 0) connection.setRequestProperty("X-Size-Revision", Long.toString(knownRevision));
             connection.setRequestProperty("Cache-Control", "no-store");
             connection.setRequestMethod(input == null ? "GET" : "POST");

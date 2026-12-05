@@ -5,7 +5,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Display state for Rust's event stream; all discovery and validation live in Rust. */
-internal class NativeDiscovery(private val session:NativeSession,private val onUpdate:()->Unit={}):AutoCloseable {
+internal class NativeDiscovery(private val session:NativeSession,private val protocol:String="",private val onUpdate:()->Unit={}):AutoCloseable {
     data class Endpoint(val name:String,val type:String,val address:String,val url:String,val identity:String,val candidate:Boolean=false) {
         val title:String get(){
             val path=runCatching{android.net.Uri.parse(url).lastPathSegment}.getOrNull().orEmpty()
@@ -30,7 +30,11 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
     var endpoints=emptyList<Endpoint>(); private set
     fun start(fresh:Boolean=false){
         if(stopped.get()||running)return
-        running=true;failed=false;message="正在尋找區域網路中的 WebDAV／SMB 服務…"
+        running=true;failed=false;message=when(protocol){
+            "SMB" -> "正在尋找 SMB 服務…"
+            "WebDAV" -> "正在尋找 WebDAV 服務…"
+            else -> "正在尋找區域網路中的 WebDAV／SMB 服務…"
+        }
         Thread({
             try {
                 if(stopped.get())return@Thread
@@ -39,7 +43,7 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
                     session.execute {
                         if(!stopped.get()) {
                             data.optJSONArray("endpoints")?.let{rows->
-                                endpoints=(0 until rows.length()).map{rows.getJSONObject(it)}.map{
+                                endpoints=(0 until rows.length()).map{rows.getJSONObject(it)}.filter{protocol.isEmpty()||it.optString("type").equals(protocol,true)}.map{
                                     Endpoint(it.getString("name"),it.getString("type"),it.getString("address"),it.getString("url"),it.optString("identity"),it.optBoolean("candidate"))
                                 }
                             }
@@ -67,7 +71,7 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
             finally{transport.close()}
         },"native-discovery-stop").apply{isDaemon=true;start()}
     }
-    fun resolve(endpoint:Endpoint,user:String,password:String,onAuthenticationRequired:(Endpoint,String)->Unit,onVerified:(Endpoint)->Unit){
+    fun resolve(endpoint:Endpoint,user:String,password:String,onAuthenticationRequired:(Endpoint,String)->Unit,onUnavailable:()->Unit={},onVerified:(Endpoint)->Unit){
         if(closed||resolving)return
         credentials.clear()
         stop();resolving=true;message=if(endpoint.type=="SMB")"正在讀取共用資料夾並確認地址…" else "正在確認 WebDAV 完整地址…"
@@ -84,7 +88,7 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
                         val error=result.optString("error")
                         if(error.isNotEmpty()){
                             message=error
-                            if(result.optString("reason")=="auth_failed")onAuthenticationRequired(endpoint,error)
+                            if(result.optString("reason")=="auth_failed")onAuthenticationRequired(endpoint,error) else onUnavailable()
                         }
                         else if(result.optBoolean("verified"))onVerified(endpoint)
                         else {
@@ -93,12 +97,13 @@ internal class NativeDiscovery(private val session:NativeSession,private val onU
                             credentials.remember(resolvedUrls,user,password)
                             endpoints=resolvedUrls.map{endpoint.copy(url=it)}
                             message="已找到完整地址，請選擇共用資料夾；確認可存取後即可儲存。"
-                            if(endpoints.size==1)resolve(endpoints.single(),user,password,onAuthenticationRequired,onVerified)
+                            if(endpoints.isEmpty())onUnavailable()
+                            if(endpoints.size==1)resolve(endpoints.single(),user,password,onAuthenticationRequired,onUnavailable,onVerified)
                         }
                         session.emit()
                     }
                 }
-            }catch(_:Exception){session.execute{if(!closed&&targetTransport===api){resolving=false;targetTransport=null;message="完整地址讀取失敗，請重試或手動設定。";session.emit()}}}
+            }catch(_:Exception){session.execute{if(!closed&&targetTransport===api){resolving=false;targetTransport=null;message="完整地址讀取失敗，請重試或手動設定。";onUnavailable();session.emit()}}}
             finally{api.close()}
         },"native-discovery-target").apply{isDaemon=true;start()}
     }

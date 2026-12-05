@@ -30,12 +30,12 @@ fn root_manager(version:&str)->(&'static str,&'static str) {
 fn mount_help_for_version(version:&str)->String {
     let (kind,manager)=root_manager(version);
     let settings=match kind {
-        "kernelsu"=>"KernelSU／Next／SukiSU／ReSukiSU／BakaSU：先在超級使用者頁允許 Root，再選擇 實際啟動腳本的 App（桌面捷徑為 SpeedBackup；手動執行則為 MT／終端）→ Root 設定檔 → 掛載命名空間 → 全域；若正在使用預設設定，先切換為自訂並儲存。",
-        "magisk"=>"Magisk／Kitsune：設定 → 超級使用者 → 掛載命名空間模式 → 全域命名空間。此設定影響其他 Root 工作階段；也可只用下方指令啟動本次工作。",
-        "apatch"=>"APatch／KernelPatch：先在超級使用者頁授權實際啟動腳本的 App。若 su 不支援 --mount-master，可在終端執行 su -c 'nsenter --mount=/proc/1/ns/mnt sh' 進入全域環境。",
-        _=>"無法可靠辨識目前的 su；請先在 Root 管理器授權實際啟動腳本的 App。若 su 不支援 --mount-master，可使用 su -c 'nsenter --mount=/proc/1/ns/mnt sh'。",
+        "kernelsu"=>"KernelSU／Next／SukiSU／ReSukiSU／BakaSU：先在超級使用者頁允許 Root，再選擇 SpeedBackup→ Root 設定檔 → 掛載命名空間 → 全域；若正在使用預設設定，先切換為自訂並儲存。",
+        "magisk"=>"Magisk／Kitsune：設定 → 超級使用者 → 掛載命名空間模式 → 全域命名空間。此設定影響其他 Root 工作階段。",
+        "apatch"=>"APatch／KernelPatch：先在超級使用者頁授權 SpeedBackup，並確認其 Root 工作階段可存取全域掛載。",
+        _=>"無法可靠辨識目前的 su；請先在 Root 管理器授權 SpeedBackup，並確認管理器支援全域掛載。",
     };
-    format!("目前 su：{manager}。{settings} 操作：關閉舊終端／工作階段，重新開啟終端並執行 su --mount-master，再執行 /system/bin/sh '/實際路徑/start.sh'（替換為本次備份或恢復入口）。桌面捷徑可關閉啟動畫面後重新點選；已自動要求全域掛載。重試仍未通過檢查時不要繼續操作。")
+    format!("目前 su：{manager}。{settings} 儲存設定後重新開啟 SpeedBackup，再試一次。重試仍未通過檢查時不要繼續操作。")
 }
 fn su_version()->String {
     std::process::Command::new("/system/bin/timeout").args(["2","su","-v"])
@@ -307,6 +307,28 @@ pub fn lock_legacy_snapshot(args:&[String])->i32{
 
 /// Stop only the lease snapshot selected by the user, never a replacement owner.
 pub fn lock_stop(args: &[String]) -> i32 { lock_stop_impl(args,None) }
+fn wait_all(processes: &[StopProcess], timeout: std::time::Duration) -> io::Result<bool> {
+    let start = Instant::now();
+    loop {
+        let mut fds = Vec::with_capacity(processes.len());
+        for process in processes {
+            if !process.exited()? {
+                fds.push(speedbackup_native_rs::PollFd {
+                    fd: process.fd.as_raw_fd(), events: 1, revents: 0,
+                });
+            }
+        }
+        if fds.is_empty() { return Ok(true); }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() { return Ok(false); }
+        let ms = remaining.as_millis().clamp(1, i32::MAX as u128) as i32;
+        if unsafe { speedbackup_native_rs::poll(fds.as_mut_ptr(), fds.len() as _, ms) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted { return Err(e); }
+        }
+    }
+}
+
 fn lock_stop_impl(args: &[String], pinned_owner:Option<&StopProcess>) -> i32 {
     if args.len() != 2 {
         return 2;
@@ -423,21 +445,8 @@ fn lock_stop_impl(args: &[String], pinned_owner:Option<&StopProcess>) -> i32 {
             }
         }
         stage = "wait_pidfd_exit";
-        let deadline = Instant::now();
-        loop {
-            let mut pending = false;
-            for p in &processes {
-                if !p.exited()? {
-                    pending = true;
-                }
-            }
-            if !pending {
-                break;
-            }
-            if deadline.elapsed().as_secs() >= 5 {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
+        if !wait_all(&processes,std::time::Duration::from_secs(5))? {
+            return Err(io::ErrorKind::TimedOut.into());
         }
         let legacy_matches=legacy_stamp.is_some_and(|(dev,ino)|legacy_lease(path).ok()==Some((pid,dev,ino)));
         if legacy_matches || (legacy_stamp.is_none()&&fs::read_to_string(path.join("owner")).ok().as_deref().map(str::trim)==Some(expected.as_str())) {
@@ -513,18 +522,6 @@ pub fn lock_cancel(args:&[String],grace:std::time::Duration)->i32 {
             if !p.exited()?{if let Err(e)=p.signal(2){if !p.exited()?{return Err(e);}}}
         }
         for p in processes.iter_mut().rev(){if p.resume{let _=p.signal(18);p.resume=false;}}
-        fn wait_all(processes:&[StopProcess],timeout:std::time::Duration)->io::Result<bool>{
-            let start=Instant::now();
-            loop{
-                let mut fds=Vec::new();
-                for p in processes{if !p.exited()?{fds.push(speedbackup_native_rs::PollFd{fd:p.fd.as_raw_fd(),events:1,revents:0});}}
-                if fds.is_empty(){return Ok(true);}
-                let remaining=timeout.saturating_sub(start.elapsed());if remaining.is_zero(){return Ok(false);}
-                let ms=remaining.as_millis().min(i32::MAX as u128).max(1) as i32;
-                let rc=unsafe{speedbackup_native_rs::poll(fds.as_mut_ptr(),fds.len() as _,ms)};
-                if rc<0{let e=io::Error::last_os_error();if e.kind()!=io::ErrorKind::Interrupted{return Err(e);}}
-            }
-        }
         // Wait for the session leader to finish its graceful EXIT cleanup.
         // Once the leader has exited, do not burn the remaining 20s grace
         // waiting on lingering background helpers that ignore SIGINT.
@@ -775,11 +772,11 @@ mod cancellation_tests {
  #[test]fn production_shell_interrupt_and_exit_hooks_preserve_cancel_status(){
   let source=include_str!("../../tools/tools.sh");
   let interrupt=source.split("_speedbackup_on_interrupt() {").nth(1).unwrap().split("_speedbackup_install_interrupt_traps()").next().unwrap();
-  let exit=source.split("    _speedbackup_exit_trap() {").nth(1).unwrap().split("    trap '_speedbackup_exit_trap' EXIT").next().unwrap();
+  let exit=source.split("    _speedbackup_exit_trap() {").nth(1).unwrap().split_once("\n    }").expect("exit trap closing brace").0;
   let mut script=String::new();
-  for name in ["_speedbackup_background_finish_consume","_speedbackup_lock_cleanup","_speed_debug_disarm_if_run_gone","_speed_debug_log","echoRgb","_power_workers_snapshot","_speed_debug_pack","_speedbackup_run_tmpdir_final_cleanup","_speedbackup_background_finish_publish"]{script.push_str(&format!("{name}() {{ :; }}\n"));}
-  script.push_str("_speedbackup_display_restore_after_debug_pack() { return 0; }\nremote_cleanup() { echo \"$REMOTE_TRIGGER\" > upload; }\n_power_complete_offer() { echo \"$_POWER_ELIGIBLE:$1\" > power; }\n_speedbackup_operation_finish() { echo \"$1\" > result; }\n_cleanup_tmp_files() { sleep 0.1; echo cleaned > cleanup; }\n");
-  script.push_str(&format!("_speedbackup_on_interrupt() {{{interrupt}\n_speedbackup_exit_trap() {{{exit}\n"));
+  for name in ["_local_pool_cancel_run","_speedbackup_call_if_exists","_ui_report_before_cleanup","_speedbackup_run_resources","_speedbackup_background_finish_consume","_speedbackup_lock_cleanup","_speed_debug_disarm_if_run_gone","_speed_debug_log","echoRgb","_power_workers_snapshot","_speed_debug_pack","_speedbackup_run_tmpdir_final_cleanup","_speedbackup_background_finish_publish"]{script.push_str(&format!("{name}() {{ :; }}\n"));}
+  script.push_str("_speedbackup_display_restore_after_debug_pack() { return 0; }\nremote_cleanup() { echo \"$REMOTE_TRIGGER\" > upload; }\n_power_complete_offer() { echo \"$_POWER_ELIGIBLE:$1\" > power; }\n_cleanup_tmp_files() { echo \"$1\" > result; sleep 0.1; echo cleaned > cleanup; }\n");
+  script.push_str(&format!("_speedbackup_on_interrupt() {{{interrupt}\n_speedbackup_exit_trap() {{{exit}\n}}\n"));
   script.push_str("REMOTE_TRIGGER=1; _POWER_ELIGIBLE=1; trap '_speedbackup_exit_trap' EXIT; trap '_speedbackup_on_interrupt' INT; echo ready > ready; while :; do sleep 30; done");
   let mut f=fixture(&script);let lease=f.path.join("lease");let token=acquire(&lease,f.child.id()).unwrap();assert_eq!(lock_cancel(&[lease.to_string_lossy().into(),token],Duration::from_secs(3)),0);
   assert_eq!(f.child.wait().unwrap().code(),Some(130));assert_eq!(fs::read_to_string(f.path.join("result")).unwrap().trim(),"130");assert_eq!(fs::read_to_string(f.path.join("upload")).unwrap().trim(),"0");assert_eq!(fs::read_to_string(f.path.join("power")).unwrap().trim(),"0:130");assert!(f.path.join("cleanup").exists());
@@ -846,8 +843,8 @@ mod mount_guidance_tests {
             assert_eq!(root_manager(v).0,kind);
             assert!(root_manager(v).1.contains(name));
             let text=mount_help_for_version(v);
-            assert!(text.contains("/system/bin/sh"));
-            assert!(text.contains("su --mount-master"));
+            assert!(text.contains("SpeedBackup"));
+            assert!(!text.contains("start.sh"));
         }
     }
 }

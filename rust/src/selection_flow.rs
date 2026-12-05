@@ -650,7 +650,8 @@ impl Drop for AsyncSizeScanner {
     fn drop(&mut self){self.cancel.store(true,std::sync::atomic::Ordering::Release);}
 }
 impl AsyncSizeScanner {
-    pub(super) fn start(session:Option<&Session>,kind:Option<&str>,shared_config:Option<&Path>)->Option<Self>{
+    pub(super) fn start(session:Option<&Session>,kind:Option<&str>,shared_config:Option<&Path>,
+        wake:std::sync::Arc<std::os::unix::net::UnixDatagram>)->Option<Self>{
         if kind.is_some(){return None;}
         let sess=session?;
         let pickers=offered_pickers_from_layout(&std::env::var("SPEEDBACKUP_PICKER_EXTRAS").unwrap_or_default());
@@ -673,6 +674,7 @@ impl AsyncSizeScanner {
                         if let Some(b)=restore_picker_bytes(&pkg,&parent) {
                             if let Ok(mut g)=ent_c.lock(){g.insert(pkg,(None,Some(b)));}
                             rev_c.fetch_add(1,std::sync::atomic::Ordering::Release);
+                            let _ = wake.send(&[1]);
                         }
                         continue;
                     }
@@ -693,9 +695,11 @@ impl AsyncSizeScanner {
                     if has_apk||has_data {
                         if let Ok(mut g)=ent_c.lock(){g.insert(pkg,(has_apk.then_some(apk),has_data.then_some(data)));}
                         rev_c.fetch_add(1,std::sync::atomic::Ordering::Release);
+                        let _ = wake.send(&[1]);
                     }
                 }
                 done_c.store(true,std::sync::atomic::Ordering::Release);
+                let _=wake.send(&[1]);
             }).is_err(){return None;}
         } else {
             let host_user=std::env::var("SPEEDBACKUP_HOST_USER").ok().filter(|v|v.bytes().all(|b|b.is_ascii_digit())&&!v.is_empty()).unwrap_or_else(||"0".into());
@@ -713,7 +717,7 @@ impl AsyncSizeScanner {
                 let workers=std::thread::available_parallelism().map(|n|n.get().clamp(4,8)).unwrap_or(6);
                 let mut handles=Vec::with_capacity(workers+1);
                 if !pickers.is_empty() {
-                    let cancel_p=cancel_c.clone();let ent_p=ent_c.clone();let rev_p=rev_c.clone();
+                    let wake=wake.clone();let cancel_p=cancel_c.clone();let ent_p=ent_c.clone();let rev_p=rev_c.clone();
                     let user_p=host_user.clone();let cfg_p=cfg_owned.clone();
                     if let Ok(h)=std::thread::Builder::new().name("sb-size-picker".into()).spawn(move||{
                         // Scan instant DB/XML pickers first, then potentially large custom media folders.
@@ -724,6 +728,7 @@ impl AsyncSizeScanner {
                                 if !cancel_p.load(std::sync::atomic::Ordering::Relaxed) {
                                     if let Ok(mut g)=ent_p.lock(){g.insert(id,(None,Some(b)));}
                                     rev_p.fetch_add(1,std::sync::atomic::Ordering::Release);
+                                    let _ = wake.send(&[1]);
                                 }
                             }
                         }
@@ -731,7 +736,7 @@ impl AsyncSizeScanner {
                 }
                 for _ in 0..workers {
                     let apk_ref=apk_dirs.clone();let pkgs_ref=pkgs.clone();let idx_ref=next_idx.clone();
-                    let cancel_w=cancel_c.clone();let ent_w=ent_c.clone();let rev_w=rev_c.clone();
+                    let wake=wake.clone();let cancel_w=cancel_c.clone();let ent_w=ent_c.clone();let rev_w=rev_c.clone();
                     let user_w=host_user.clone();
                     if let Ok(h)=std::thread::Builder::new().name("sb-size-w".into()).spawn(move||{
                         loop {
@@ -752,23 +757,31 @@ impl AsyncSizeScanner {
                             if apk_b.is_some()||has_data {
                                 if let Ok(mut g)=ent_w.lock(){g.insert(pkg.clone(),(apk_b,has_data.then_some(data_total)));}
                                 rev_w.fetch_add(1,std::sync::atomic::Ordering::Release);
+                                let _ = wake.send(&[1]);
                             }
                         }
                     }){handles.push(h);}
                 }
                 for h in handles{let _=h.join();}
                 done_c.store(true,std::sync::atomic::Ordering::Release);
+                let _=wake.send(&[1]);
             }).is_err(){return None;}
         }
         Some(Self{done,cancel,revision,entries})
     }
-    pub(super) fn snapshot_json(&self, known_revision: Option<u64>)->String {
+    pub(super) fn publish_due(&self, known: u64, elapsed: Duration) -> bool {
+        self.done.load(std::sync::atomic::Ordering::Acquire)
+            || (self.revision.load(std::sync::atomic::Ordering::Acquire) != known
+                && elapsed >= Duration::from_millis(220))
+            || elapsed >= Duration::from_secs(8)
+    }
+    pub(super) fn snapshot_json(&self, known_revision: Option<u64>, event_wait: bool)->String {
         let done=self.done.load(std::sync::atomic::Ordering::Acquire);
         let rev=self.revision.load(std::sync::atomic::Ordering::Acquire);
         if known_revision == Some(rev) {
-            return format!("{{\"done\":{done},\"revision\":{rev}}}");
+            return format!("{{\"eventWait\":{event_wait},\"done\":{done},\"revision\":{rev}}}");
         }
-        let mut out=format!("{{\"done\":{done},\"revision\":{rev},\"sizes\":{{");
+        let mut out=format!("{{\"eventWait\":{event_wait},\"done\":{done},\"revision\":{rev},\"sizes\":{{");
         if let Ok(g)=self.entries.lock(){
             for (i,(pkg,(apk,data))) in g.iter().enumerate(){
                 if i>0{out.push(',');}
@@ -845,15 +858,20 @@ pub(super) fn list_data(session:Option<&Session>,kind:Option<&str>)->io::Result<
             scanner.entries.lock().unwrap().insert(format!("com.example.app{i}"),(Some(i),Some(i*2)));
         }
         scanner.revision.store(180,std::sync::atomic::Ordering::Release);
-        let full=scanner.snapshot_json(None);
-        let brief=scanner.snapshot_json(Some(180));
-        assert_eq!(scanner.snapshot_json(Some(179)),full);
+        assert!(!scanner.publish_due(180,std::time::Duration::from_secs(2)));
+        assert!(!scanner.publish_due(179,std::time::Duration::from_millis(10)));
+        assert!(scanner.publish_due(179,std::time::Duration::from_millis(220)));
+        let full=scanner.snapshot_json(None,true);
+        let brief=scanner.snapshot_json(Some(180),true);
+        assert!(scanner.snapshot_json(Some(180),false).contains(r#""eventWait":false"#));
+        assert_eq!(scanner.snapshot_json(Some(179),true),full);
         let parsed:serde_json::Value=serde_json::from_str(&full).unwrap();
         assert_eq!(parsed["sizes"].as_object().unwrap().len(),180);
         assert_eq!(parsed["sizes"]["com.example.app179"]["dataBytes"],358);
-        assert_eq!(brief,r#"{"done":false,"revision":180}"#);
+        assert_eq!(brief,r#"{"eventWait":true,"done":false,"revision":180}"#);
         scanner.done.store(true,std::sync::atomic::Ordering::Release);
-        assert_eq!(scanner.snapshot_json(Some(180)),r#"{"done":true,"revision":180}"#);
+        assert!(scanner.publish_due(180,std::time::Duration::ZERO));
+        assert_eq!(scanner.snapshot_json(Some(180),true),r#"{"eventWait":true,"done":true,"revision":180}"#);
         println!("sizes response: full={} conditional={} bytes",full.len(),brief.len());
     }
 

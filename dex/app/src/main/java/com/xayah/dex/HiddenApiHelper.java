@@ -108,6 +108,13 @@ public class HiddenApiHelper {
             if (providerHolder == null) {
                 return null;
             }
+            if ("io.github.yawasau.speedbackup.webview.notifications".equals(name)) {
+                android.content.pm.ProviderInfo info = (android.content.pm.ProviderInfo)
+                        providerHolder.getClass().getField("info").get(providerHolder);
+                if (info == null || !"io.github.yawasau.speedbackup.webview".equals(info.packageName)
+                        || info.exported || info.applicationInfo == null || info.applicationInfo.uid / 100000 != userId)
+                    throw new SecurityException("invalid notification host");
+            }
             if (strictUser) {
                 android.content.pm.ProviderInfo info=(android.content.pm.ProviderInfo)providerHolder.getClass().getField("info").get(providerHolder);
                 if(info!=null && info.applicationInfo!=null && info.applicationInfo.uid / 100000 != userId

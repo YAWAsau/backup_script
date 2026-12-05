@@ -3397,14 +3397,24 @@ public class HiddenApiUtil {
                                 + " viaRootDaemon=" + viaRootDaemon + "\n");
             }
             // klimt can acknowledge a compositor ON request while the panel stays dark.
-            if ("klimt".equals(Build.DEVICE) && Build.VERSION.SDK_INT >= 35) {
+            if (mode == 2 && "klimt".equals(Build.DEVICE) && Build.VERSION.SDK_INT >= 35) {
                 try {
                     Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
                     Object manager = global.getMethod("getInstance").invoke(null);
-                    boolean ok = Boolean.TRUE.equals(global.getMethod("requestDisplayPower", int.class, boolean.class)
-                        .invoke(manager, 0, mode == 2));
-                    return new DaemonRunResult(ok ? 0 : 1, "DISPLAY_POWER_MODE ok=" + ok
-                        + " mode=" + mode + " via=DisplayManagerGlobal\n");
+                    java.lang.reflect.Method power = global.getMethod("requestDisplayPower", int.class, boolean.class);
+                    boolean on = Boolean.TRUE.equals(power.invoke(manager, 0, true));
+                    boolean resync = !on;
+                    if (resync) {
+                        // After compositor blanking the framework may still consider the panel ON.
+                        // Reapply both transitions through the same service to restore visible output.
+                        try {
+                            power.invoke(manager, 0, false);
+                        } finally {
+                            on = Boolean.TRUE.equals(power.invoke(manager, 0, true));
+                        }
+                    }
+                    return new DaemonRunResult(on ? 0 : 1, "DISPLAY_POWER_MODE ok=" + on
+                        + " mode=2 via=DisplayManagerGlobal resync=" + resync + "\n");
                 } catch (NoSuchMethodException | ClassNotFoundException unavailable) {
                     // A different system build may only implement the compositor API.
                 }

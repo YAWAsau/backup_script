@@ -190,33 +190,23 @@ internal object ApkReleaseFeed {
     return release
 }
 
-@Composable internal fun ApkReleaseNotice(release:ApkRelease?, language:String, style:String, background:Color) {
+@Composable internal fun ApkReleaseBadge(release:ApkRelease?, onClick:()->Unit) {
     val context=LocalContext.current
     val update=release ?: return
     val isMaterial=LocalNativeMaterial.current
     val uiScale=LocalNativeUiScale.current
-    var show by remember(update.build){ mutableStateOf(false) }
-    fun label(s:String)=NativeLanguage.text(context,s)
-    val description=label("有可用更新")+" v"+update.build
-
-    // Resolve colors directly from the active style's color scheme so dialog ink never clashes with its surface.
-    val dialogInk=if(isMaterial)MaterialTheme.colorScheme.onSurface else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
-    val dialogMuted=if(isMaterial)MaterialTheme.colorScheme.onSurfaceVariant else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val description=NativeLanguage.text(context,"有可用更新")+" v"+update.build
     val dialogAccent=if(isMaterial)MaterialTheme.colorScheme.primary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
-    val dialogOnAccent=if(isMaterial)MaterialTheme.colorScheme.onPrimary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
     val dialogDark=if(isMaterial)MaterialTheme.colorScheme.surface.luminance()<0.5f else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface.luminance()<0.5f
     val pillBg=if(isMaterial)MaterialTheme.colorScheme.primaryContainer else dialogAccent.copy(alpha=if(dialogDark)0.20f else 0.12f)
     val pillInk=if(isMaterial)MaterialTheme.colorScheme.onPrimaryContainer else dialogAccent
     val pillBorder=if(isMaterial)Color.Transparent else dialogAccent.copy(alpha=0.35f)
-    val noteBg=if(isMaterial)MaterialTheme.colorScheme.surfaceContainer else if(dialogDark)Color.White.copy(alpha=0.05f) else Color.Black.copy(alpha=0.04f)
-    val noteBorder=if(isMaterial)MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.5f) else dialogInk.copy(alpha=0.08f)
-    val sizeText=remember(update.sizeBytes){ if(update.sizeBytes>0L) Formatter.formatShortFileSize(context,update.sizeBytes) else "" }
 
     Box(
         modifier=Modifier
             .heightIn(min=40.dp)
             .clip(RoundedCornerShape(999.dp))
-            .clickable(role=Role.Button){show=true}
+            .clickable(role=Role.Button,onClick=onClick)
             .semantics{contentDescription=description},
         contentAlignment=Alignment.Center
     ) {
@@ -236,8 +226,26 @@ internal object ApkReleaseFeed {
             )
         }
     }
+}
 
-    NativeComponentDialog(show,style,background,dialogInk,{show=false},{}) {
+@Composable internal fun ApkReleaseDialog(release:ApkRelease?, show:Boolean, onDismiss:()->Unit, language:String, style:String, background:Color) {
+    val context=LocalContext.current
+    val update=release ?: return
+    val isMaterial=LocalNativeMaterial.current
+    val uiScale=LocalNativeUiScale.current
+    fun label(s:String)=NativeLanguage.text(context,s)
+
+    // Resolve colors directly from the active style's color scheme so dialog ink never clashes with its surface.
+    val dialogInk=if(isMaterial)MaterialTheme.colorScheme.onSurface else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
+    val dialogMuted=if(isMaterial)MaterialTheme.colorScheme.onSurfaceVariant else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val dialogAccent=if(isMaterial)MaterialTheme.colorScheme.primary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary
+    val dialogOnAccent=if(isMaterial)MaterialTheme.colorScheme.onPrimary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
+    val dialogDark=if(isMaterial)MaterialTheme.colorScheme.surface.luminance()<0.5f else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface.luminance()<0.5f
+    val noteBg=if(isMaterial)MaterialTheme.colorScheme.surfaceContainer else if(dialogDark)Color.White.copy(alpha=0.05f) else Color.Black.copy(alpha=0.04f)
+    val noteBorder=if(isMaterial)MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.5f) else dialogInk.copy(alpha=0.08f)
+    val sizeText=remember(update.sizeBytes){ if(update.sizeBytes>0L) Formatter.formatShortFileSize(context,update.sizeBytes) else "" }
+
+    NativeComponentDialog(show,style,background,dialogInk,onDismiss,{}) {
         Column(
             modifier=Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=20.dp),
             verticalArrangement=Arrangement.spacedBy(14.dp)
@@ -331,7 +339,7 @@ internal object ApkReleaseFeed {
                 foreground=dialogInk,
                 muted=dialogMuted,
                 accent=dialogAccent,
-                onDismiss={show=false}
+                onDismiss=onDismiss
             )
         }
     }

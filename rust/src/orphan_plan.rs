@@ -281,12 +281,39 @@ mod tests {
     }
 }
 
+fn valid_delete_candidate(label: &str, id: &str) -> bool {
+    match id {
+        "@manage:calls" | "@manage:messages" | "@manage:wifi" => component(label),
+        _ => match id.strip_prefix("@manage:media:") {
+            Some(file) => component(file) && !file.starts_with('.') && !file.contains("..")
+                && !file.contains(['*', '?', '[', ']'])
+                && super::restore_item::archive_stem(file) == Some(label),
+            None => app(label) && package(id),
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn mixed_delete_candidates_validate_before_selecting() {
+    let rows = "Demo\tcom.example.demo\nMedia\t@manage:media:Media.tar.zst\nWi-Fi 設定\t@manage:wifi\n通話紀錄\t@manage:calls\n訊息（簡訊／多媒體訊息）\t@manage:messages\n";
+    assert_eq!(select_rows(rows, "1").unwrap(), "Demo\tcom.example.demo\n");
+    assert_eq!(select_rows(rows, "2").unwrap(), "Media\t@manage:media:Media.tar.zst\n");
+    assert_eq!(select_rows(rows, "2,1,2").unwrap(), rows.lines().take(2).map(|l| format!("{l}\n")).collect::<String>());
+    for bad in ["x\t@manage:unknown", "../x\t@manage:wifi", "x\t@manage:media:../x.tar",
+                "x\t@manage:media:x*.tar", "x\t@manage:media:y.tar", "x\t@manage:media:x.zip",
+                "../App\tcom.example", "Demo\tcom..example", "x\t@manage:media:x.tar\textra"] {
+        assert!(select_rows(&format!("{rows}{bad}\n"), "1").is_err());
+    }
+    for idx in ["0","6","1,-1","../2",""] { assert!(select_rows(rows, idx).is_err()); }
+}
+
 /// Input rows are the freshly validated candidate snapshot, never user paths.
 pub fn select_rows(rows: &str, selection: &str) -> io::Result<String> {
     let lines: Vec<_> = rows.lines().collect();
     for line in &lines {
         let fields: Vec<_> = line.split('\t').collect();
-        if fields.len() != 2 || !app(fields[0]) || !package(fields[1]) {
+        if fields.len() != 2 || !valid_delete_candidate(fields[0], fields[1]) {
             return Err(invalid("invalid candidate row"));
         }
     }

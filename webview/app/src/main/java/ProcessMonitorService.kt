@@ -473,12 +473,14 @@ class ProcessMonitorService:Service() {
                     if(percent==null) "CPU unavailable" else "CPU $cpu; 100% is one core"
             )
         }
+        val totalPrefix=text("總 CPU")
+        val partialSuffix=text("部分取樣")
         val total=when{
             // A missing baseline (including an empty initial snapshot) is not 0%.
-            valid==0->if(now.partial) "TOTAL CPU — · partial" else "TOTAL CPU —"
+            valid==0->if(now.partial) "$totalPrefix — · $partialSuffix" else "$totalPrefix —"
             now.partial||valid<now.processes.size->
-                "TOTAL CPU ${String.format(Locale.ROOT,"%.1f%%",sum)} · partial"
-            else->"TOTAL CPU ${String.format(Locale.ROOT,"%.1f%%",sum)}"
+                "$totalPrefix ${String.format(Locale.ROOT,"%.1f%%",sum)} · $partialSuffix"
+            else->"$totalPrefix ${String.format(Locale.ROOT,"%.1f%%",sum)}"
         }
         val ranked=formatted.sortedWith(
             compareByDescending<RowData>{percentages[it.key]?:Double.NEGATIVE_INFINITY}
@@ -554,7 +556,10 @@ class ProcessMonitorService:Service() {
         views.values.forEach{
             styleInk(it.name)
             styleInk(it.metrics)
+            it.metrics.setTextColor((ink and 0x00ffffff) or 0xB8000000.toInt())
+            it.metrics.fontFeatureSettings="tnum"
             styleInk(it.cpu)
+            it.cpu.fontFeatureSettings="tnum"
         }
         appliedAppearance=snapshot
         // Typeface changes affect intrinsic widths too, not just colors.
@@ -585,19 +590,18 @@ class ProcessMonitorService:Service() {
         }
         titleView=title
         closeView=close
-        totalView=label("TOTAL CPU —",10.5f).apply{
+        totalView=label("${text("總 CPU")} —",10.5f).apply{
             setPadding(dp(8),0,dp(8),dp(3))
+            fontFeatureSettings="tnum"
             // Allow wrapping instead of truncating the partial/unavailable marker.
             setHorizontallyScrolling(false)
-            contentDescription=
-                "Total CPU of backend-verified project processes; " +
-                "100% is one core. Only running verified project processes are shown."
+            contentDescription=text("總 CPU 使用率，100% 為單核滿載，僅顯示已驗證的專案程序")
         }
         // Explicit compact compromise: 36dp target, not a claimed 48dp target.
         header.addView(title,LinearLayout.LayoutParams(0,dp(36),1f))
         header.addView(close,LinearLayout.LayoutParams(dp(36),dp(36)))
         var downX=0f;var downY=0f;var originX=0;var originY=0
-        title.setOnTouchListener{_,e->
+        val dragListener=View.OnTouchListener{_,e->
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{downX=e.rawX;downY=e.rawY;originX=params.x;originY=params.y;true}
                 MotionEvent.ACTION_MOVE->{
@@ -609,6 +613,8 @@ class ProcessMonitorService:Service() {
                 else->false
             }
         }
+        title.setOnTouchListener(dragListener)
+        totalView.setOnTouchListener(dragListener)
         rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
         scroll=object:ScrollView(this){
             override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int){

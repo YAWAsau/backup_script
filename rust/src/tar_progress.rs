@@ -274,6 +274,16 @@ fn draw(tty: &mut File, bytes: &[u8]) -> bool {
     tty.write(bytes).is_ok()
 }
 
+// Parallel samples use the existing nonblocking progress FIFO. Keep the entire
+// record well below PIPE_BUF so different tar processes cannot splice frames.
+fn worker_key() -> Option<String> {
+    std::env::var_os("SPEEDBACKUP_WEB_PROGRESS_FIFO")?;
+    let key = std::env::var("SPEEDBACKUP_TAR_WORKER").ok()?;
+    let safe = key.len() <= 384 && key.split('/').count() == 4
+        && key.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-/".contains(&c));
+    safe.then_some(key)
+}
+
 // Optional shell UI only. Open a separate description, never set O_NONBLOCK on
 // inherited stdout: its flags may be shared by archive pipes or the terminal.
 // Continue short writes/EAGAIN for 250ms; report 75 (none) or 76 (partial) on
@@ -339,6 +349,7 @@ pub(super) fn run(args: &[OsString]) -> i32 {
         Err(_) => return direct(args),
     };
     let total = total_hint(mode);
+    let worker = worker_key();
     let color =
         progress_color(&std::env::var("SPEEDBACKUP_TAR_PROGRESS_COLOR").unwrap_or_default());
     let mut old = [0usize; 3];
@@ -422,7 +433,13 @@ pub(super) fn run(args: &[OsString]) -> i32 {
             if let Some(bytes) = counters.as_mut().and_then(|f| sample(f, mode)) {
                 let (delta, seconds) = speed.observe(now, bytes);
                 if bytes > 0 {
-                    let msg = frame(mode, bytes, delta, seconds, total, color);
+                    let msg = match worker.as_deref() {
+                        Some(key) => {
+                            let rate = (delta as f64 / seconds.max(0.001)) as u64;
+                            format!("\r\x1eSBWF1\t{key}\t{bytes}\t{}\t{rate};\r", total.unwrap_or(0))
+                        }
+                        None => frame(mode, bytes, delta, seconds, total, color),
+                    };
                     drawn |= draw(&mut tty, msg.as_bytes());
                 }
             }
@@ -453,7 +470,7 @@ pub(super) fn run(args: &[OsString]) -> i32 {
             close(fd);
         }
     }
-    if drawn {
+    if drawn && worker.is_none() {
         let _ = draw(&mut tty, b"\r\x1b[2K");
     }
     rc

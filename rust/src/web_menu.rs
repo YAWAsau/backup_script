@@ -393,7 +393,14 @@ impl SmbStatsAcc {
         }
         if line.starts_with('\\') {
             self.saw_dir = true;
-            self.current_dir = line.trim().trim_matches('\\').replace('\\', "/");
+            let path = line.trim().trim_matches('\\').replace('\\', "/");
+            // Some smbclient builds include the confirmed cd target in recursive headers.
+            let n = self.expected_dir.len();
+            self.current_dir = match (path.get(..n), path.get(n..)) {
+                (Some(prefix), Some(rest)) if prefix.eq_ignore_ascii_case(&self.expected_dir)
+                    && (rest.is_empty() || rest.starts_with('/')) => rest.trim_start_matches('/').to_owned(),
+                _ => path,
+            };
             return;
         }
         let trimmed = line.trim_start();
@@ -1248,7 +1255,8 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                 if req.method=="GET" {
                     let fields=super::super::web_settings::parse(&state.original)?;
                     let destination=fields.iter().find(|f|f.key=="Output_path").map(|f|f.value.as_str()).unwrap_or("");
-                    let keep=fields.iter().any(|f| f.key=="remote_keep_local" && (f.value=="1" || f.value.eq_ignore_ascii_case("true")));
+                    let stream=fields.iter().any(|f| f.key=="remote_stream" && (f.value=="1" || f.value.eq_ignore_ascii_case("true")));
+                    let keep=!stream && fields.iter().any(|f| f.key=="remote_keep_local" && (f.value=="1" || f.value.eq_ignore_ascii_case("true")));
                     let protocol=fields.iter().find(|f|f.key=="remote_type").map(|f|f.value.as_str()).unwrap_or("");
                     let configured=matches!(protocol,"smb"|"webdav") && fields.iter().any(|f|f.key==format!("{protocol}_url") && !f.value.trim().is_empty());
                     return Ok(serde_json::json!({"remoteConfigured":configured,"keepLocal":keep,"value":super::super::web_settings::backup_location(&state.original)?,"revision":revision,"destination":destination}).to_string());
@@ -1273,7 +1281,10 @@ fn serve_menu(args:&[String])->io::Result<i32> {
                     let role = menu.remote.get(id).map(String::as_str);
                     let backup = role == Some("backup") && menu.group_ids.get(id).is_some_and(|group| group == "backup");
                     let local=request["value"]=="local" && (backup || role==Some("local"));
-                    let keep_backup=backup && super::super::web_settings::parse(&state.original)?.iter()
+                    let parsed_fields=super::super::web_settings::parse(&state.original)?;
+                    let stream_backup=parsed_fields.iter()
+                        .any(|f|f.key=="remote_stream" && (f.value=="1" || f.value.eq_ignore_ascii_case("true")));
+                    let keep_backup=backup && !stream_backup && parsed_fields.iter()
                         .any(|f|f.key=="remote_keep_local" && (f.value=="1" || f.value.eq_ignore_ascii_case("true")));
                     let download=request["value"]=="remote" && (keep_backup || (role==Some("only") && menu.icons.get(id).is_some_and(|v|v=="download-restore")));
                     if !menu.idle_main || !(local || download) || request.get("destination").is_none()
@@ -1619,6 +1630,26 @@ pub(super) fn run(args:&[String])->i32 {
             LocalStatTarget::Empty("本地 · Backup_tar_0".into())
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn smb_recursive_stats_use_backup_relative_directories() {
+        for prefix in ["", "NAS\\BACKUP\\"] {
+            let mut acc = SmbStatsAcc::for_dir("nas/Backup");
+            acc.feed(r"Current directory is \\host\share\nas\Backup");
+            for (dir, file, bytes) in [
+                ("Media", "DCIM2.tar", 200), ("Media", "Pictures.tar", 300),
+                ("one", "apk.tar", 31), ("two", "data.tar", 45),
+                ("tools", "utils.tar", 11),
+            ] {
+                acc.feed(&format!("\\{prefix}{dir}"));
+                acc.feed(&format!("  {file}  A  {bytes} Fri Nov 27 10:00:00 2026"));
+            }
+            let stats = acc.finish();
+            assert_eq!((stats.app_count, stats.app_bytes), (2, 76));
+            assert_eq!((stats.custom_count, stats.custom_bytes), (2, 500));
+            assert_eq!(stats.total_bytes, 587);
+        }
     }
 
     #[test]

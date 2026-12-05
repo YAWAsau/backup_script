@@ -82,7 +82,7 @@ private fun buildFriendlyCrumbs(pagePath: String, internalLabel: String): List<P
 
 /** MaterialFiles-inspired full-screen browser; all filesystem access remains in Rust syscalls. */
 @Composable
-fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, accent: Color, uiStyle:String, reducedMotion:Boolean=false, resumed:Boolean=true, onBack:(()->Unit)?=null, delegateRootBack:Boolean=false, send: (String)->Unit) {
+fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, accent: Color, uiStyle:String, reducedMotion:Boolean=false, resumed:Boolean=true, onBack:(()->Unit)?=null, delegateRootBack:Boolean=false, cardColor:Color=Color.Unspecified, controlForeground:Color=foreground, pageBackdrop:Modifier?=null, send: (String)->Unit) {
     val session=state.getString("session")
     var manageSelected by remember(session) { mutableStateOf(false) }
     var editingPath by remember(session){mutableStateOf(false)}
@@ -108,38 +108,58 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
     val sortBy=state.optString("sortBy","name")
     val sortDesc=state.optBoolean("sortDesc")
     val loading=state.optBoolean("loading")
+    val multi=state.optBoolean("multi")
     val files=state.optBoolean("files")
     val filtered=state.optBoolean("filtered")
+    val preventNesting=multi&&!files&&!filtered
+    fun canonicalPath(p:String):String{
+        val n=p.trimEnd('/').ifEmpty{"/"}
+        return when{
+            n=="/sdcard" || n=="/storage/self/primary" -> "/storage/emulated/0"
+            n.startsWith("/sdcard/") -> "/storage/emulated/0/"+n.removePrefix("/sdcard/")
+            n.startsWith("/storage/self/primary/") -> "/storage/emulated/0/"+n.removePrefix("/storage/self/primary/")
+            else -> n
+        }
+    }
+    val selectedCanon=remember(selected){selected.map(::canonicalPath).toSet()}
+    fun isPathSelected(p:String)=canonicalPath(p) in selectedCanon
+    fun isCoveredByAncestor(p:String):Boolean{
+        if(!preventNesting)return false
+        val c=canonicalPath(p)
+        return selectedCanon.any{s->c!=s && (s=="/" || c.startsWith("$s/"))}
+    }
     val directory=PickerDirectory(state.optString("path"),state.optString("parent"),entries,!state.isNull("next"))
     val hasParent=directory.parent.isNotEmpty()&&directory.parent!=directory.path
     val ownsDirectoryBack=hasParent||(onBack!=null&&!delegateRootBack)
     var footerHeightPx by remember{mutableIntStateOf(0)}
     val footerPadding=maxOf(100.dp,with(androidx.compose.ui.platform.LocalDensity.current){footerHeightPx.toDp()}+8.dp)
     val loadingHeight=maxOf(32f,22f*androidx.compose.ui.platform.LocalDensity.current.fontScale).dp
-    val isDarkTheme=foreground.luminance()>.5f
-    val card=if(LocalNativeMaterial.current)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else if(isDarkTheme)Color(0xFF1F222A) else Color.White
     val isMaterial=LocalNativeMaterial.current
-    val isDark=foreground.red>.5f
-    val dockBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh else card
+    val surfaceInk=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else controlForeground
+    val isDarkTheme=if(cardColor!=Color.Unspecified)cardColor.luminance()<.5f else surfaceInk.luminance()>.5f
+    val card=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.surfaceBright else if(cardColor!=Color.Unspecified)cardColor else if(isDarkTheme)Color(0xFF1F222A) else Color.White
+    val isDark=card.luminance()<.5f
+    val dockBg=card
     val dockBorder=if(isDark)Color.White.copy(alpha=.12f) else Color.Black.copy(alpha=.07f)
     val confirmEnabled=!loading&&(!filtered||selected.isNotEmpty())
     val confirmBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.primary else accent
     val confirmFg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onPrimary
     val hintText=state.optString("selectionHint").ifEmpty{label("已選")+" ${selected.size} "+label("個")}
     val hasWallpaper=NativeUserWallpaper.enabled&&NativeUserWallpaper.rendered!=null
+    val shellBgModifier=if(hasWallpaper&&pageBackdrop!=null)pageBackdrop else Modifier.background(background)
     val headerInset=nativeHeaderInset(isMaterial)
     val uiStyleSpec=nativeUiStyle()
     val uiScale=LocalNativeUiScale.current
-    val dialogInk=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else foreground
-    val dialogMuted=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else foreground.copy(alpha=.62f)
-    val dialogFieldBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest else card
+    val dialogInk=surfaceInk
+    val dialogMuted=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else surfaceInk.copy(alpha=.62f)
+    val dialogFieldBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest else if(isDark)Color(0xFF2B2F3A) else Color(0xFFF2F3F5)
     val bannerNotice=localNotice.ifEmpty{state.optString("notice")}
 
     LaunchedEffect(directory.path) { filterQuery = ""; localNotice = "" }
 
     @Composable
     fun PickerPageShell(pagePath:String,showManaged:Boolean,body:@Composable ColumnScope.()->Unit) {
-        Box(Modifier.fillMaxSize().background(background).clickable(interactionSource=null,indication=null){}) {
+        Box(Modifier.fillMaxSize().then(shellBgModifier).clickable(interactionSource=null,indication=null){}) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
                 // Header
                 Column(Modifier.fillMaxWidth().padding(start=nativeListSideMargin+headerInset,end=nativeListSideMargin+headerInset,top=8.dp,bottom=6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -147,7 +167,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                         NativeBackButton(label("取消路徑選擇"),foreground){action("cancel")}
                         BasicText(label(state.optString("title")),Modifier.weight(1f),style=nativeTextStyle(color=foreground,fontSize=uiStyleSpec.titleSize.sp,fontWeight=uiStyleSpec.titleWeight))
                         if(!filtered&&!showManaged&&pagePath.startsWith("/")){
-                            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(accent.copy(alpha=.14f))
+                            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if(hasWallpaper)card else accent.copy(alpha=.14f))
                                 .clickable(enabled=!loading,role=Role.Button){newDirName="";creatingDir=true}
                                 .padding(horizontal=10.dp,vertical=6.dp)){
                                 BasicText(label("＋ 新建"),style=nativeTextStyle(color=accent,fontSize=12.sp,fontWeight=FontWeight.SemiBold),maxLines=1)
@@ -161,8 +181,8 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                 val activeBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer else accent.copy(alpha=.15f)
                 val activeFg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer else accent
                 val activeBorder=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.primary.copy(alpha=.4f) else accent.copy(alpha=.35f)
-                val idleBg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh else card
-                val idleFg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else foreground.copy(alpha=.82f)
+                val idleBg=card
+                val idleFg=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else surfaceInk.copy(alpha=.82f)
                 @Composable fun quickChip(text:String,active:Boolean,onClick:()->Unit){
                     Box(Modifier.clip(chipShape).background(if(active)activeBg else idleBg)
                         .then(if(active)Modifier.border(1.dp,activeBorder,chipShape) else Modifier)
@@ -220,36 +240,45 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                                     value=filterQuery,
                                     onValueChange={if(it.length<=128 && it.none(Char::isISOControl))filterQuery=it},
                                     singleLine=true,
-                                    textStyle=nativeTextStyle(color=foreground,fontSize=12.sp),
+                                    textStyle=nativeTextStyle(color=surfaceInk,fontSize=12.sp),
                                     cursorBrush=SolidColor(accent),
                                     modifier=Modifier.weight(1f),
                                     decorationBox={inner->
                                         Box{
-                                            if(filterQuery.isEmpty())BasicText(label("篩選目前目錄…"),style=nativeTextStyle(color=foreground.copy(alpha=.48f),fontSize=12.sp),maxLines=1,overflow=TextOverflow.Ellipsis)
+                                            if(filterQuery.isEmpty())BasicText(label("篩選目前目錄…"),style=nativeTextStyle(color=surfaceInk.copy(alpha=.48f),fontSize=12.sp),maxLines=1,overflow=TextOverflow.Ellipsis)
                                             inner()
                                         }
                                     }
                                 )
                                 if(filterQuery.isNotEmpty()){
-                                    BasicText("✕",Modifier.clickable{filterQuery=""}.padding(start=6.dp),style=nativeTextStyle(color=foreground.copy(alpha=.6f),fontSize=12.sp))
+                                    BasicText("✕",Modifier.clickable(role=Role.Button){filterQuery=""}.semantics{contentDescription=label("清除篩選")}.padding(start=8.dp,end=2.dp,top=4.dp,bottom=4.dp),style=nativeTextStyle(color=surfaceInk.copy(alpha=.6f),fontSize=12.sp))
                                 }
                             }
                         }
+                        var sortMenuOpen by remember{mutableStateOf(false)}
+                        val sortCurrentKey="$sortBy:${if(sortDesc)"desc" else "asc"}"
+                        val sortOptions=remember(NativeLanguage.get()){listOf(
+                            JSONObject().put("value","name:asc").put("label",label("名稱 A → Z")),
+                            JSONObject().put("value","name:desc").put("label",label("名稱 Z → A")),
+                            JSONObject().put("value","mtime:desc").put("label",label("修改時間（新 → 舊）")),
+                            JSONObject().put("value","mtime:asc").put("label",label("修改時間（舊 → 新）")),
+                            JSONObject().put("value","size:desc").put("label",label("大小（大 → 小）")),
+                            JSONObject().put("value","size:asc").put("label",label("大小（小 → 大）"))
+                        )}
                         val sortLabel=when(sortBy){
                             "mtime"->label("時間")+(if(sortDesc)" ↓" else " ↑")
                             "size"->label("大小")+(if(sortDesc)" ↓" else " ↑")
                             else->label("名稱")+(if(sortDesc)" ↓" else " ↑")
                         }
-                        quickChip(sortLabel,sortBy!="name"||sortDesc){
-                            val (nextBy,nextDesc)=when{
-                                sortBy=="name"&&!sortDesc -> "name" to true
-                                sortBy=="name"&&sortDesc -> "mtime" to true
-                                sortBy=="mtime"&&sortDesc -> "mtime" to false
-                                sortBy=="mtime"&&!sortDesc -> "size" to true
-                                sortBy=="size"&&sortDesc -> "size" to false
-                                else -> "name" to false
+                        Box{
+                            quickChip("$sortLabel ▾",sortBy!="name"||sortDesc){sortMenuOpen=true}
+                            NativeSelectionPopup(sortMenuOpen,uiStyle,sortOptions,sortCurrentKey,surfaceInk,card,accent,{sortMenuOpen=false}){ chosen ->
+                                val parts=chosen.split(":")
+                                val nextBy=parts.getOrElse(0){"name"}
+                                val nextDesc=parts.getOrElse(1){"asc"}=="desc"
+                                sortMenuOpen=false
+                                sendEvent(JSONObject().put("kind","sort").put("sortBy",nextBy).put("sortDesc",nextDesc))
                             }
-                            sendEvent(JSONObject().put("kind","sort").put("sortBy",nextBy).put("sortDesc",nextDesc))
                         }
                         quickChip(label("隱藏檔"),showHidden){action("toggle-hidden")}
                     }
@@ -259,10 +288,10 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                     Row(Modifier.fillMaxWidth().padding(horizontal=nativeListSideMargin,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         val hint=label("絕對路徑")
                         BasicTextField(value=typedPath,onValueChange={if(it.length<=4096 && it.none(Char::isISOControl))typedPath=it},
-                            singleLine=true,textStyle=nativeTextStyle(color=foreground),cursorBrush=SolidColor(accent),
+                            singleLine=true,textStyle=nativeTextStyle(color=surfaceInk),cursorBrush=SolidColor(accent),
                             modifier=Modifier.weight(1f).background(card,RoundedCornerShape(12.dp)).padding(12.dp).semantics{contentDescription=hint},
-                            decorationBox={inner->Box{if(typedPath.isEmpty())BasicText(hint,style=nativeTextStyle(color=foreground.copy(alpha=.6f)));inner()}})
-                        NativeDialogButton(label("開啟"),uiStyle,foreground,card,nativeTextStyle(fontSize=14.sp),!loading&&typedPath.startsWith("/")){
+                            decorationBox={inner->Box{if(typedPath.isEmpty())BasicText(hint,style=nativeTextStyle(color=surfaceInk.copy(alpha=.6f)));inner()}})
+                        NativeDialogButton(label("開啟"),uiStyle,surfaceInk,card,nativeTextStyle(fontSize=14.sp),!loading&&typedPath.startsWith("/")){
                             manageSelected=false;removals.clear();editingPath=false;action("open-path",typedPath)
                         }
                     }
@@ -280,14 +309,14 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                     }
                 }
                 if(state.optString("error").isNotEmpty()) Box(Modifier.padding(horizontal=nativeListSideMargin,vertical=4.dp)){
-                    NativeComponentCard(uiStyle,card,foreground){
-                        BasicText(label("無法讀取：")+state.optString("error"),Modifier.fillMaxWidth().padding(14.dp),style=nativeTextStyle(color=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else foreground,fontSize=13.sp))
+                    NativeComponentCard(uiStyle,card,surfaceInk){
+                        BasicText(label("無法讀取：")+state.optString("error"),Modifier.fillMaxWidth().padding(14.dp),style=nativeTextStyle(color=surfaceInk,fontSize=13.sp))
                     }
                 }
                 if(!filtered)Box(Modifier.padding(horizontal=nativeListSideMargin,vertical=4.dp)){
-                    NativeComponentCard(uiStyle,card,foreground){
+                    NativeComponentCard(uiStyle,card,surfaceInk){
                         Box(Modifier.padding(horizontal=if(isMaterial)0.dp else 16.dp)){
-                            NativeDialogButton(label(if(showManaged) "返回資料夾" else "管理已選路徑")+" (${selected.size})",uiStyle,foreground,card,nativeTextStyle(fontSize=15.sp),modifier=Modifier.fillMaxWidth(),centered=false,navigation=true){manageSelected=!manageSelected;removals.clear()}
+                            NativeDialogButton(label(if(showManaged) "返回資料夾" else "管理已選路徑")+" (${selected.size})",uiStyle,surfaceInk,card,nativeTextStyle(fontSize=15.sp),modifier=Modifier.fillMaxWidth(),centered=false,navigation=true){manageSelected=!manageSelected;removals.clear()}
                         }
                     }
                 }
@@ -304,7 +333,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                     .padding(start=18.dp,end=10.dp,top=10.dp,bottom=10.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     BasicText(hintText,Modifier.weight(1f),
-                        style=nativeTextStyle(color=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurface else foreground,fontSize=13.sp,fontWeight=FontWeight.Medium),
+                        style=nativeTextStyle(color=surfaceInk,fontSize=13.sp,fontWeight=FontWeight.Medium),
                         maxLines=2,overflow=TextOverflow.Ellipsis)
                     Box(Modifier.clip(RoundedCornerShape(999.dp))
                         .background(confirmBg.copy(alpha=if(confirmEnabled)1f else .4f))
@@ -318,7 +347,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
     }
 
     // Create Folder Dialog
-    NativeComponentDialog(creatingDir,uiStyle,background,foreground,{creatingDir=false},{}){
+    NativeComponentDialog(creatingDir,uiStyle,background,surfaceInk,{creatingDir=false},{}){
         Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             BasicText(label("新建資料夾"),style=nativeTextStyle(color=dialogInk,fontSize=18.sp,fontWeight=FontWeight.Bold,scale=uiScale))
             BasicTextField(
@@ -332,7 +361,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
             )
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 NativeDialogButton(label("取消"),uiStyle,dialogInk,dialogFieldBg,nativeTextStyle(fontSize=14.sp,scale=uiScale),true,Modifier.weight(1f)){creatingDir=false}
-                NativeDialogButton(label("建立"),uiStyle,accent,dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),newDirName.trim().isNotEmpty(),Modifier.weight(1f)){
+                NativeDialogButton(label("建立"),uiStyle,accent,dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),newDirName.trim().isNotEmpty(),Modifier.weight(1f),primary=true){
                     val n=newDirName.trim();creatingDir=false;sendEvent(JSONObject().put("kind","mkdir").put("name",n))
                 }
             }
@@ -341,7 +370,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
 
     // Folder Action Sheet Dialog (Copy path / Rename / Delete empty folder)
     val currentMenu=menuEntry
-    NativeComponentDialog(currentMenu!=null,uiStyle,background,foreground,{menuEntry=null},{}){
+    NativeComponentDialog(currentMenu!=null,uiStyle,background,surfaceInk,{menuEntry=null},{}){
         if(currentMenu!=null){
             val ep=currentMenu.getString("path")
             val en=currentMenu.getString("name")
@@ -358,7 +387,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                 NativeDialogButton(label("重新命名"),uiStyle,dialogInk,dialogFieldBg,nativeTextStyle(fontSize=15.sp,scale=uiScale),true,Modifier.fillMaxWidth()){
                     renameText=en;renameEntry=currentMenu;menuEntry=null
                 }
-                NativeDialogButton(label("刪除空資料夾"),uiStyle,Color(0xFFEF4444),dialogFieldBg,nativeTextStyle(fontSize=15.sp,scale=uiScale),true,Modifier.fillMaxWidth()){
+                NativeDialogButton(label("刪除空資料夾"),uiStyle,Color(0xFFEF4444),dialogFieldBg,nativeTextStyle(fontSize=15.sp,scale=uiScale),true,Modifier.fillMaxWidth(),destructive=true){
                     deleteEntry=currentMenu;menuEntry=null
                 }
                 NativeDialogButton(label("取消"),uiStyle,dialogMuted,dialogFieldBg,nativeTextStyle(fontSize=14.sp,scale=uiScale),true,Modifier.fillMaxWidth()){menuEntry=null}
@@ -368,7 +397,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
 
     // Rename Dialog
     val currentRename=renameEntry
-    NativeComponentDialog(currentRename!=null,uiStyle,background,foreground,{renameEntry=null},{}){
+    NativeComponentDialog(currentRename!=null,uiStyle,background,surfaceInk,{renameEntry=null},{}){
         if(currentRename!=null){
             val ep=currentRename.getString("path")
             Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -383,7 +412,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                 )
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     NativeDialogButton(label("取消"),uiStyle,dialogInk,dialogFieldBg,nativeTextStyle(fontSize=14.sp,scale=uiScale),true,Modifier.weight(1f)){renameEntry=null}
-                    NativeDialogButton(label("確認"),uiStyle,accent,dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),renameText.trim().isNotEmpty(),Modifier.weight(1f)){
+                    NativeDialogButton(label("確認"),uiStyle,accent,dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),renameText.trim().isNotEmpty(),Modifier.weight(1f),primary=true){
                         val n=renameText.trim();renameEntry=null;sendEvent(JSONObject().put("kind","rename").put("path",ep).put("name",n))
                     }
                 }
@@ -393,7 +422,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
 
     // Confirm Delete Empty Folder Dialog
     val currentDelete=deleteEntry
-    NativeComponentDialog(currentDelete!=null,uiStyle,background,foreground,{deleteEntry=null},{}){
+    NativeComponentDialog(currentDelete!=null,uiStyle,background,surfaceInk,{deleteEntry=null},{}){
         if(currentDelete!=null){
             val ep=currentDelete.getString("path")
             val en=currentDelete.getString("name")
@@ -402,7 +431,7 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                 BasicText("${label("確定刪除空資料夾")}「$en」？\n${label("若資料夾非空，系統將安全拒絕刪除。")}",style=nativeTextStyle(color=dialogMuted,fontSize=13.sp,scale=uiScale))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     NativeDialogButton(label("取消"),uiStyle,dialogInk,dialogFieldBg,nativeTextStyle(fontSize=14.sp,scale=uiScale),true,Modifier.weight(1f)){deleteEntry=null}
-                    NativeDialogButton(label("刪除"),uiStyle,Color(0xFFEF4444),dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),true,Modifier.weight(1f)){
+                    NativeDialogButton(label("刪除"),uiStyle,Color(0xFFEF4444),dialogFieldBg,nativeTextStyle(fontSize=14.sp,fontWeight=FontWeight.SemiBold,scale=uiScale),true,Modifier.weight(1f),destructive=true){
                         deleteEntry=null;sendEvent(JSONObject().put("kind","rmdir").put("path",ep))
                     }
                 }
@@ -417,10 +446,10 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
         onBack={if(manageSelected){manageSelected=false;removals.clear()}else if(onBack!=null)onBack()else send("back")}) { showManaged ->
         if(showManaged) {
             PickerPageShell(directory.path,showManaged=true) {
-                LazyColumn(state=rememberResumeList(state.optString("resumeSession"),"picker:selected:"+state.optString("title")),modifier=Modifier.weight(1f).fillMaxWidth().background(background),contentPadding=PaddingValues(start=nativeListSideMargin,end=nativeListSideMargin,top=8.dp,bottom=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                LazyColumn(state=rememberResumeList(state.optString("resumeSession"),"picker:selected:"+state.optString("title")),modifier=Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(start=nativeListSideMargin,end=nativeListSideMargin,top=8.dp,bottom=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     items(selected.toList(),key={it}) { path ->
                         fun toggle(){if(path in removals)removals.remove(path)else removals.add(path)}
-                        PickerRow(path.substringAfterLast('/').ifEmpty{path},path,!files,false,path in removals,manageSelected,foreground,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{toggle()},{toggle()},showArrow=false)
+                        PickerRow(path.substringAfterLast('/').ifEmpty{path},path,!files,false,path in removals,manageSelected,surfaceInk,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{toggle()},{toggle()},showArrow=false)
                     }
                     item {
                         val removeSelected={
@@ -441,12 +470,15 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                 if(q.isEmpty()) listing.entries else listing.entries.filter{it.getString("name").contains(q,ignoreCase=true)}
             }
             PickerPageShell(listing.path,showManaged=false) {
-                LazyColumn(state=rememberResumeList(state.optString("resumeSession"),"picker:path:"+listing.path,!loading),modifier=Modifier.weight(1f).fillMaxWidth().background(background),contentPadding=PaddingValues(start=nativeListSideMargin,end=nativeListSideMargin,top=6.dp,bottom=footerPadding),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                LazyColumn(state=rememberResumeList(state.optString("resumeSession"),"picker:path:"+listing.path,!loading),modifier=Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(start=nativeListSideMargin,end=nativeListSideMargin,top=6.dp,bottom=footerPadding),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(!files&&!filtered&&listing.path.isNotEmpty()) item {
-                        PickerRow(label("選擇目前資料夾"),listing.path,true,false,selected.contains(listing.path),active,foreground,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{action("select",listing.path)},{action("select",listing.path)},showArrow=false)
+                        val curCovered=isCoveredByAncestor(listing.path)
+                        val curSelected=isPathSelected(listing.path)
+                        val curSub=if(curCovered)"${listing.path} · ${label("已由上層涵蓋")}" else listing.path
+                        PickerRow(label("選擇目前資料夾"),curSub,true,false,curSelected||curCovered,active&&!curCovered,surfaceInk,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{action("select",listing.path)},{action("select",listing.path)},showArrow=false)
                     }
                     if(listing.parent.isNotEmpty()&&listing.parent!=listing.path) item {
-                        PickerRow(label("上一層"),listing.parent,true,false,null,active,foreground,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{action("open",listing.parent)},{},returnArrow=true)
+                        PickerRow(label("上一層"),listing.parent,true,false,null,active,surfaceInk,card,accent,uiStyle,label("選取"),label("開啟資料夾"),label("備份集"),{action("open",listing.parent)},{},returnArrow=true)
                     }
                     items(visibleEntries,key={it.getString("path")}) { entry ->
                         val path=entry.getString("path")
@@ -454,31 +486,42 @@ fun NativePathPicker(state: JSONObject, foreground: Color, background: Color, ac
                         val isBackupSet=entry.optBoolean("backupSet")
                         val sz=formatPickerSize(entry.optLong("size",0L))
                         val mt=formatPickerTime(entry.optLong("mtime",0L))
-                        val metaLine=listOf(sz,mt).filter{it.isNotEmpty()}.joinToString(" · ")
+                        val entrySelected=isPathSelected(path)
+                        val coveredByParent=isDirectory&&isCoveredByAncestor(path)
+                        val lockedOpen=preventNesting&&isDirectory&&(entrySelected||coveredByParent)
+                        val metaLine=listOf(
+                            if(coveredByParent)label("已由上層涵蓋") else if(preventNesting&&entrySelected)label("已整夾選取") else "",
+                            sz,mt
+                        ).filter{it.isNotEmpty()}.joinToString(" · ")
                         PickerRow(
                             name=entry.getString("name"),
                             subtitle=metaLine,
                             directory=isDirectory,
                             backupSet=isBackupSet,
-                            checked=if(isDirectory!=files)selected.contains(path) else null,
-                            enabled=active&&(isDirectory||files),
-                            foreground=foreground,
+                            checked=if(isDirectory!=files)(entrySelected||coveredByParent) else null,
+                            enabled=active&&(isDirectory||files)&&!coveredByParent,
+                            foreground=surfaceInk,
                             card=card,
                             accent=accent,
                             uiStyle=uiStyle,
                             selectLabel=label("選取"),
                             openLabel=label("開啟資料夾"),
                             backupBadgeLabel=label("備份集"),
-                            open={if(filtered)action("select",path)else if(isDirectory)action("open",path)else if(files)action("select",path)},
+                            open={
+                                if(filtered)action("select",path)
+                                else if(lockedOpen)localNotice=label("已選取整個資料夾，取消勾選後即可進入")
+                                else if(isDirectory)action("open",path)
+                                else if(files)action("select",path)
+                            },
                             toggle={action("select",path)},
-                            onMore=if(isDirectory&&!filtered)({menuEntry=entry}) else null,
-                            showArrow=isDirectory&&!filtered
+                            onMore=if(isDirectory&&!filtered&&!coveredByParent)({menuEntry=entry}) else null,
+                            showArrow=isDirectory&&!filtered&&!lockedOpen
                         )
                     }
                     if(listing.hasMore&&!filtered) item {NativeDialogButton(label("載入更多"),uiStyle,accent,card,nativeTextStyle(fontSize=16.sp),active,Modifier.fillMaxWidth()){action("more")} }
                     if(visibleEntries.isEmpty()&&!listing.hasMore&&!loading&&state.optString("error").isEmpty()) item {
-                        NativeComponentCard(uiStyle,card,foreground){
-                            BasicText(label(if(filterQuery.isNotBlank())"沒有符合「$filterQuery」的項目" else if(filtered)"此路徑不含備份資料夾" else "這個資料夾沒有符合的項目"),Modifier.fillMaxWidth().padding(16.dp),style=nativeTextStyle(color=if(isMaterial)androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant else foreground.copy(alpha=.65f),fontSize=14.sp))
+                        NativeComponentCard(uiStyle,card,surfaceInk){
+                            BasicText(label(if(filterQuery.isNotBlank())"沒有符合「$filterQuery」的項目" else if(filtered)"此路徑不含備份資料夾" else "這個資料夾沒有符合的項目"),Modifier.fillMaxWidth().padding(16.dp),style=nativeTextStyle(color=dialogMuted,fontSize=14.sp))
                         }
                     }
                 }
@@ -508,7 +551,7 @@ private fun PickerRow(
     showArrow:Boolean=directory,
     returnArrow:Boolean=false
 ) {
-    val isDark=foreground.red>.5f
+    val isDark=foreground.luminance()>.5f
     val uiScale=LocalNativeUiScale.current
     val badgeBg=if(LocalNativeMaterial.current)androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer else Color(0xFF10B981).copy(alpha=.16f)
     val badgeFg=if(LocalNativeMaterial.current)androidx.compose.material3.MaterialTheme.colorScheme.onTertiaryContainer else if(isDark)Color(0xFF34D399) else Color(0xFF059669)
@@ -517,6 +560,7 @@ private fun PickerRow(
         directory -> "Output_path"
         else -> "logs"
     }
+    val rowClick=if(directory)open else if(checked!=null)toggle else open
     NativeComponentCard(uiStyle,card,foreground) { Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically) {
         CompositionLocalProvider(LocalNativeSettingIcon provides iconKey) {
         if(LocalNativeMaterial.current)androidx.compose.material3.ListItem(
@@ -534,8 +578,8 @@ private fun PickerRow(
             colors=androidx.compose.material3.ListItemDefaults.colors(containerColor=Color.Transparent,
                 contentColor=androidx.compose.material3.MaterialTheme.colorScheme.onSurface.copy(alpha=if(enabled)1f else .38f),
                 supportingContentColor=androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=if(enabled)1f else .38f)),
-            modifier=Modifier.weight(1f).clickable(enabled=enabled,onClick=if(checked!=null)toggle else open))
-        else Row(Modifier.weight(1f).clickable(enabled=enabled,role=Role.Button,onClick=if(checked!=null)toggle else open).padding(start=14.dp,top=10.dp,bottom=10.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            modifier=Modifier.weight(1f).clickable(enabled=enabled,onClick=rowClick))
+        else Row(Modifier.weight(1f).clickable(enabled=enabled,role=Role.Button,onClick=rowClick).padding(start=14.dp,top=10.dp,bottom=10.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             nativeSettingIconSlot(enabled)?.invoke()
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -551,18 +595,19 @@ private fun PickerRow(
         }
         }
         if(onMore!=null){
-            Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,role=Role.Button,onClick=onMore).sizeIn(minWidth=36.dp,minHeight=44.dp),contentAlignment=Alignment.Center){
+            val moreCtx=androidx.compose.ui.platform.LocalContext.current
+            Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled=enabled,role=Role.Button,onClick=onMore).semantics{contentDescription="${NativeLanguage.text(moreCtx,"更多操作")} $name"}.sizeIn(minWidth=48.dp,minHeight=48.dp),contentAlignment=Alignment.Center){
                 BasicText("⋮",style=nativeTextStyle(color=foreground.copy(alpha=if(enabled).65f else .3f),fontSize=18.sp,fontWeight=FontWeight.Bold))
             }
         }
-        if(checked!=null)Box(Modifier.toggleable(value=checked,enabled=enabled,role=Role.Checkbox,onValueChange={toggle()}).semantics{contentDescription="$selectLabel $name"}.sizeIn(minWidth=44.dp,minHeight=44.dp).padding(10.dp),contentAlignment=Alignment.Center) {
+        if(checked!=null)Box(Modifier.toggleable(value=checked,enabled=enabled,role=Role.Checkbox,onValueChange={toggle()}).semantics{contentDescription="$selectLabel $name"}.sizeIn(minWidth=48.dp,minHeight=48.dp).padding(10.dp),contentAlignment=Alignment.Center) {
             if(LocalNativeMaterial.current)androidx.compose.material3.Checkbox(checked=checked,onCheckedChange=null,enabled=enabled,modifier=Modifier.clearAndSetSemantics{})
             else top.yukonga.miuix.kmp.basic.Checkbox(
             state=if(checked)androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off,
             onClick=null,enabled=enabled,modifier=Modifier.drawBehind { if(!checked)drawCircle(foreground.copy(alpha=if(enabled) .6f else .3f),radius=(size.minDimension/2-1.dp.toPx()).coerceAtLeast(0f),style=Stroke(2.dp.toPx())) }.clearAndSetSemantics{},
             colors=top.yukonga.miuix.kmp.basic.CheckboxColors(Color.White,foreground.copy(alpha=.5f),Color.White.copy(alpha=.4f),foreground.copy(alpha=.2f),accent,Color.Transparent,accent.copy(alpha=.4f),Color.Transparent))
         }
-        if(showArrow)NativeDialogButton("",uiStyle,foreground,Color.Transparent,nativeTextStyle(fontSize=24.sp),enabled,Modifier.width(42.dp).semantics{contentDescription="$openLabel $name"},navigation=true,returnArrow=returnArrow,onClick=open)
+        if(showArrow)NativeDialogButton("",uiStyle,foreground,Color.Transparent,nativeTextStyle(fontSize=24.sp),enabled,Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp).semantics{contentDescription="$openLabel $name"},navigation=true,returnArrow=returnArrow,onClick=open)
     }
 }
 

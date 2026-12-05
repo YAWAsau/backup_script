@@ -76,13 +76,80 @@ run_case wrong 1 2 0
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run([bash, '-s'], cwd=directory, input=(logic + harness).encode(), check=True)
 
+    def test_local_archive_rename_rejects_destination_directory(self):
+        bash = shutil.which('bash') or str(Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/bash.exe')
+        harness = r'''
+set -eu
+busybox=host_applet
+host_applet() {
+    if [[ $inject_race = 1 ]]; then mkdir -- "$dst"; fi
+    command "$@"
+}
+mkdir stage
+for name in apk user; do
+    for ext in .tar .tar.zst; do
+        base=$name; dst=$base$ext; staged=stage/$name$ext
+        if [[ $ext = .tar ]]; then old=$base.tar.zst; else old=$base.tar; fi
+        printf staged > "$staged"; printf previous > "$old"
+        mkdir "$dst"
+        inject_race=0
+        if _backup_publish_local_archive "$staged" "$base" "$ext"; then exit 1; fi
+        [[ -f $staged && -f $base.tar.incomplete && $(cat "$old") = previous ]]
+        rmdir "$dst"  # fails if mv put any archive inside the directory
+        inject_race=1
+        if _backup_publish_local_archive "$staged" "$base" "$ext"; then exit 2; fi
+        [[ -f $staged && -f $base.tar.incomplete && $(cat "$old") = previous ]]
+        rmdir "$dst"
+        inject_race=0; printf replaced > "$dst"
+        _backup_publish_local_archive "$staged" "$base" "$ext"
+        [[ $(cat "$dst") = staged && ! -e $staged && ! -e $old && -f $base.tar.incomplete ]]
+        rm -- "$dst" "$base.tar.incomplete"
+    done
+done
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run([bash, '-s'], cwd=directory,
+                           input=(function('_backup_publish_local_archive') + harness).encode(), check=True)
+
+    def test_local_publication_resumes_at_first_unfinished_step(self):
+        bash = shutil.which('bash') or str(Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/bash.exe')
+        logic = function('_manifest_add').replace('_manifest_add()', '_append_manifest()')
+        logic += function('_backup_finish_publications')
+        harness = r'''
+set -eu
+TMPDIR=$PWD; Backup=$PWD/backup; mkdir -p "$Backup/A" "$Backup/B"
+_BACKUP_COMMIT_COUNT=2; _BACKUP_COMMIT_KEYS=(A/apk B/user); _BACKUP_COMMIT_ATTEMPTS=(1 1)
+_BACKUP_COMMIT_INPUT=(100 200); _BACKUP_COMMIT_OUTPUT=(90 170)
+: > "$Backup/A/apk.tar.incomplete"; : > "$Backup/B/user.tar.incomplete"
+_manifest_add() { [[ $1 != B/user || $fault != manifest ]] && _append_manifest "$1"; }
+_backup_payload_stats_record_success() {
+    [[ $1 != B/user || $fault != event ]] && printf '%s %s %s\n' "$@" >> events
+}
+fault=manifest
+if _backup_finish_publications; then exit 1; fi
+[[ $(cat "$TMPDIR/.backup_manifest") = A/apk && $(cat events) = 'A/apk 100 90' ]]
+[[ ! -e $Backup/A/apk.tar.incomplete && -f $Backup/B/user.tar.incomplete ]]
+fault=event
+if _backup_finish_publications; then exit 2; fi
+[[ $(cat "$TMPDIR/.backup_manifest") = $'A/apk\nB/user' && $(cat events) = 'A/apk 100 90' ]]
+fault=none; _backup_finish_publications; _backup_finish_publications
+[[ $(cat "$TMPDIR/.backup_manifest") = $'A/apk\nB/user' && $(cat events) = $'A/apk 100 90\nB/user 200 170' ]]
+[[ $_BACKUP_COMMIT_COUNT = 0 && ! -e $Backup/B/user.tar.incomplete ]]
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run([bash, '-s'], cwd=directory, input=(logic + harness).encode(), check=True)
+
     def test_user_keystore_is_committed_with_its_archive(self):
         bash = shutil.which('bash') or str(Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/bash.exe')
-        logic = function('_backup_data_impl') + function('_backup_data_stage_record_success')
+        logic = ''.join(function(n) for n in (
+            '_backup_data_impl', '_backup_data_stage_record_success', '_backup_publish_local_archive',
+            '_backup_confirm_local_publication', '_backup_finish_publications',
+        ))
         harness = r'''
 set -e
 name1=Fixture; name2=com.fixture; Backup=$PWD/backup; Backup_folder=$Backup/$name1; app_details=$Backup_folder/app_details.json
 path=$PWD; path2=$PWD/user; mkdir -p "$path2/$name2" "$Backup_folder"; Compression_method=tar
+busybox=host_applet; host_applet() { command "$@"; }
 remote_type=''; remote_stream=0; SIZE_user=1
 _backup_fingerprint_get() { _BACKUP_FINGERPRINT_RET=new; }; _dir_size() { _DIR_SIZE_RET=10; }
 Backup_metadata_once() { :; }; _archive_exists() { [[ -f $1.tar ]]; }
@@ -91,7 +158,9 @@ _keystore_cli_list_for_uid() { _KEYSTORE_LIST_RET=$'a\nb'; }; echoRgb() { :; }
 _backup_pkg_unsafe_live_skip_hit() { [[ $CASE = unsafe ]]; }
 _backup_app_quiesce_scope_cache_hit() { return 0; }; partition_info() { Skip=0; }
 _backup_data_archive_stage() { printf new > "$3.tar"; if [[ $CASE = dirty ]]; then result=65; else result=0; fi; }
-_backup_stage_validate_and_ratio() { result=0; }; _archive_output_path() { printf '%s.tar' "$1"; }
+_backup_stage_validate_and_ratio() { _SBB_LOCAL_RECEIPT=1; _SBB_KEY=Fixture/user; _SBB_ATTEMPT=1; result=0; }
+_archive_output_path() { printf '%s.tar' "$1"; }
+_backup_payload_stats_record_success() { printf '%s\n' "$1" >> published; }
 _backup_guard_invalid() { return 1; }; _manifest_add() { :; }; _mark_changed() { :; }; _speed_debug_log() { :; }
 _appdetails_set_keystore() { printf '%s' "$3" > "$1"; }
 _app_details_update_data_stage() { :; }
@@ -100,8 +169,10 @@ for CASE in dirty unsafe clean; do
     _backup_data_impl user "$path2" || :
     if [[ $CASE = clean ]]; then
         [[ $(cat "$Backup_folder/user.tar") = new && $(cat "$app_details") = true ]] || exit 1
+        [[ ! -e $Backup_folder/user.tar.incomplete && $(cat published) = Fixture/user ]] || exit 3
     else
         [[ $(cat "$Backup_folder/user.tar") = previous && $(cat "$app_details") = false ]] || exit 2
+        [[ ! -e $Backup_folder/user.tar.incomplete && ! -e published ]] || exit 4
     fi
 done
 '''
@@ -112,7 +183,7 @@ done
         bash = shutil.which('bash') or str(Path(os.environ.get('ProgramFiles', '')) / 'Git/bin/bash.exe')
         logic = ''.join(function(n) for n in (
             '_backup_attempt_command', '_backup_attempt_hard_failure', '_backup_attempt_rejected', '_backup_attempt_read_complete',
-            '_backup_guarded_read', '_speedbackup_protected_command', 'tar',
+            '_backup_guarded_read', '_tar_raw_last_op_changed_as_read_only', '_speedbackup_protected_command', 'tar',
             '_backup_local_dir_attempt', '_backup_stream_dir_attempt',
             '_cgroup_freezer_pkg_enabled', '_cgroup_freezer_start_app_impl',
         ))
@@ -122,7 +193,9 @@ done
 set -eu
 TMPDIR=$PWD; BACKUP_TAR_CONTEXT_PKG=com.test; BACKUP_TAR_CONTEXT_ENTRY=user
 CGROUP_FREEZER_APP_TOKEN=ok; CGROUP_FREEZER_APP_STAGE=backup_app_scope; CGROUP_FREEZER_APP_PKG=com.test
-echoRgb() { :; }; _speed_debug_log() { :; }; _tar_raw_last_op_changed_as_read_only() { return 1; }
+echoRgb() { printf '%s\n' "$1" >> messages; }; _speed_debug_log() { :; }
+sleep() { :; }  # deterministic guard retry bounds
+_raw_log=$PWD/attempt.log; : > "$_raw_log"
 _cgroup_freezer_daemon_sock_call() {
     local op=${1%% *} n=0
     printf '%s\n' "$1" >> calls
@@ -147,20 +220,22 @@ _remote_stream_publish() {
     return 1
 }
 producer() {
+    local rc=$producer_rc
+    if [[ ${recover_after:-0} -gt 0 && ${_read_attempt:-0} -gt $recover_after ]]; then rc=0; fi
     printf 'read\n' >> reads
     printf 'stage' > receipt
     if [[ -n ${_freeze_seal:-} && ${lose_receipt:-no} != yes ]]; then
-        ( _backup_attempt_read_complete "$producer_rc" )
+        ( _backup_attempt_read_complete "$rc" )
         # A thaw reported only while waiting for upload acknowledgement must
         # not invalidate a previously sealed source-read window.
         [[ ${late_event:-no} != yes ]] || finishes=(DIRTY)
     fi
-    return "$producer_rc"
+    return "$rc"
 }
 run_case() {
     local want_rc=$1 want_reads=$2 want_discard=$3 actual=0
-    local _freeze_was_armed=0 _freeze_retried=0
-    : > calls; : > reads; : > discards
+    local _freeze_was_armed=0 _guard_rereads=0 _guard_waits=0
+    : > calls; : > reads; : > discards; : > messages
     _REMOTE_STREAM_RECEIPT=$PWD/receipt
     rm -f "$_REMOTE_STREAM_RECEIPT.guard-rejected"
     _backup_guarded_read producer || actual=$?
@@ -170,19 +245,30 @@ run_case() {
 }
 producer_rc=0; finishes=(CLEAN); run_case 0 1 0
 late_event=yes; run_case 0 1 0; unset late_event
+finishes=(DIRTY); run_case 0 1 0
+grep -q '一致性未驗證' messages
+producer_rc=1; recover_after=1
+printf 'tar: input: file changed as we read it\n' > "$_raw_log"
 finishes=(DIRTY CLEAN); run_case 0 2 1
 [[ $(cat calls) = $'ATTEMPT_BEGIN 0 com.test fixture-0\nATTEMPT_FINISH 0 com.test fixture-0\nATTEMPT_BEGIN 0 com.test fixture-1 retry\nATTEMPT_FINISH 0 com.test fixture-1' ]]
-finishes=(DIRTY DIRTY CLEAN); run_case 0 3 2
+recover_after=2; finishes=(DIRTY DIRTY CLEAN); run_case 0 3 2
+unset recover_after
+finishes=(DIRTY DIRTY DIRTY DIRTY); run_case 65 4 4
+[[ -f "$_REMOTE_STREAM_RECEIPT.guard-rejected" ]]
+producer_rc=0
 finishes=(HARD); run_case 74 1 0; [[ -s .cgroup_attempt_failed ]]
 begin=UNGUARDED; run_case 74 0 0; unset begin
 begin=UNSUPPORTED; run_case 65 0 0; unset begin
-for retry_begin in HARD NO_PIDS UNSUPPORTED; do
+producer_rc=1
+for retry_begin in HARD NO_PIDS UNSUPPORTED UNSTABLE; do
     finishes=(DIRTY); run_case 65 1 1
     [[ -f "$_REMOTE_STREAM_RECEIPT.guard-rejected" ]]
 done
 unset retry_begin
+producer_rc=0
 lose_receipt=yes; run_case 74 1 0; grep -q ATTEMPT_ABORT calls; unset lose_receipt
 extra=yes; finishes=(CLEAN); run_case 74 1 0; unset extra
+printf 'tar: input: Read error at byte 0, reading 512 bytes\n' >> "$_raw_log"
 producer_rc=2; finishes=(DIRTY); run_case 2 1 0
 producer_rc=1; run_case 65 1 0
 producer_rc=130; run_case 130 1 0; grep -q ATTEMPT_ABORT calls
@@ -202,75 +288,46 @@ _stream_upload_with_receipt() {
     [[ -s $_freeze_seal ]] || return 25
     printf staged > "$_REMOTE_STREAM_RECEIPT"
 }
-finishes=(DIRTY CLEAN); _freeze_was_armed=0; _freeze_retried=0; : > calls; : > reads
+finishes=(DIRTY); _freeze_was_armed=0; _guard_rereads=0; _guard_waits=0; : > calls; : > reads
 _backup_guarded_read real_local || exit 20
-[[ $(command tar -xOf pending.tar payload.txt) = payload && $(wc -l < reads) -eq 2 ]] || exit 21
+[[ $(command tar -xOf pending.tar payload.txt) = payload && $(wc -l < reads) -eq 1 ]] || exit 21
 _REMOTE_STREAM_RECEIPT=$PWD/stream.receipt
-_freeze_was_armed=0; _freeze_retried=0; : > calls; : > reads; : > discards
+_freeze_was_armed=0; : > calls; : > reads; : > discards
 _backup_guarded_read real_stream || exit 22
-[[ $(command tar -xOf wire.tar payload.txt) = payload && $(wc -l < reads) -eq 2 && $(wc -l < discards) -eq 1 ]] || exit 23
+[[ $(command tar -xOf wire.tar payload.txt) = payload && $(wc -l < reads) -eq 1 && ! -s discards ]] || exit 23
 begin=UNSUPPORTED; rc=0; _backup_guarded_read real_stream || rc=$?
-[[ $rc = 65 && $(wc -l < reads) -eq 2 ]] || exit 24; unset begin
+[[ $rc = 65 && $(wc -l < reads) -eq 1 ]] || exit 24; unset begin
 
-# Produce a deterministic cutting-stage receipt without device privileges.
-SPEEDBACKUP_RUN_TMPDIR=$PWD; mkdir -p "$PWD/.cgroup_leases"
-SPEEDBACKUP_STREAM_PERF_FILE=$PWD/child-perf
-_UPLOAD_RETRY_MARK=$PWD/network-retry
-_comp=zstd
-_backup_stream_dir_attempt() {
-    printf 'read\n' >> reads
-    echo staged > "$_REMOTE_STREAM_RECEIPT"
-    if [[ $_read_attempt -gt 1 ]]; then
-        _backup_attempt_read_complete 0; return 0
-    fi
-    : > "$_cut_file"
-    printf 'child\ttar\t-\t0\t0\t0\t76\nchild\tzstd\t-\t0\t0\t0\t76\nchild\tupload\t-\t0\t0\t0\t%s\n' "$wire_rc" > "$SPEEDBACKUP_STREAM_PERF_FILE"
-    _backup_attempt_read_complete 76
-    if [[ $net = yes ]]; then : > "$_UPLOAD_RETRY_MARK"; fi
-    return 76
-}
-cut_case() {
-    local actual=0 _freeze_was_armed=0
-    : > reads; : > discards; rm -f -- "$_UPLOAD_RETRY_MARK"
-    _backup_guarded_read _backup_stream_dir_attempt || actual=$?
-    [[ $actual = "$1" && $(wc -l < reads) -eq $2 && $(wc -l < discards) -eq $3 ]] || exit 40
-    [[ -z $(ls -A "$PWD/.cgroup_leases") ]] || exit 41
-}
-net=no; wire_rc=0; finishes=(DIRTY CLEAN); cut_case 0 2 1
-wire_rc=76; cut_case 65 1 0
-net=yes; wire_rc=5; cut_case 76 1 0; [[ -f $_UPLOAD_RETRY_MARK ]]
-net=no; wire_rc=0; finishes=(CLEAN); cut_case 74 1 0
-for entry in user_de obb media; do
-    BACKUP_TAR_CONTEXT_ENTRY=$entry; finishes=(DIRTY CLEAN); cut_case 0 2 1
-done
-_backup_local_dir_attempt() {
-    printf 'read\n' >> reads
-    if [[ $_read_attempt -gt 1 ]]; then _backup_attempt_read_complete 0; return 0; fi
-    : > "$_cut_file"
-    printf 'child\ttar\t-\t0\t0\t0\t76\nchild\tzstd\t-\t0\t0\t0\t%s\n' "$compress_rc" > "$SPEEDBACKUP_STREAM_PERF_FILE"
-    _backup_attempt_read_complete 76
-    return 76
-}
-_BACKUP_LOCAL_PUBLISH_BASE=official; out_base=private/pending; _REMOTE_STREAM_RECEIPT=
+# Classify the real tar diagnostic. Stage rejection remains distinct from
+# a network failure: only changed-source warnings may retry here.
+_stream_raw_log=$PWD/actual-last-op.log
 for entry in user user_de data obb media; do
-    BACKUP_TAR_CONTEXT_ENTRY=$entry; finishes=(DIRTY CLEAN); compress_rc=76
-    : > reads; _backup_guarded_read _backup_local_dir_attempt || exit 42
-    [[ $(wc -l < reads) -eq 2 ]] || exit 43
+    BACKUP_TAR_CONTEXT_ENTRY=$entry
+    printf 'BEGIN kind=compress\ntar: old: Read error\nBEGIN kind=compress\ntar: source: file changed as we read it\n' > "$_stream_raw_log"
+    producer_rc=1; recover_after=1; finishes=(DIRTY CLEAN); run_case 0 2 1
 done
-compress_rc=1; finishes=(DIRTY); : > reads; rc=0
-_backup_guarded_read _backup_local_dir_attempt || rc=$?
-[[ $rc = 65 && $(wc -l < reads) -eq 1 ]] || exit 44
-unset SPEEDBACKUP_RUN_TMPDIR _UPLOAD_RETRY_MARK SPEEDBACKUP_STREAM_PERF_FILE
-
+unset recover_after
+_UPLOAD_RETRY_MARK=$PWD/network-retry; : > "$_UPLOAD_RETRY_MARK"
+finishes=(DIRTY)
+producer_rc=5; run_case 5 1 0
+producer_rc=0; run_case 65 1 0
+rm -f -- "$_UPLOAD_RETRY_MARK"; unset _UPLOAD_RETRY_MARK
+# A truncated read or compressor/transport error cannot be accepted or
+# converted into a changed-source reread.
+for producer_rc in 2 76; do
+    finishes=(CLEAN); run_case "$producer_rc" 1 0
+    finishes=(DIRTY); run_case "$producer_rc" 1 0
+done
+producer_rc=0
 _cgroup_freezer_enabled() { :; }; _speedbackup_self_package() { [[ $1 = self ]]; }
 _pkg_is_quiesce_never_pause() { [[ $1 = protected ]]; }
-_speedbackup_hard_freeze_pkg() { return 1; }; _speedbackup_cgroup_fast_settle_pkg() { return 1; }
+_speedbackup_hard_freeze_pkg() { return 1; }; _speedbackup_cgroup_fast_settle_pkg() { [[ $1 = com.test ]]; }
 _speedbackup_cgroup_fast_settle_default_ime_pkg() { return 1; }; _speedbackup_cgroup_fast_settle_default_home_pkg() { return 1; }
 Backup_Mode=true; No_backupdata=0; unset SPEEDBACKUP_CGROUP_FREEZER
 _cgroup_freezer_pkg_enabled com.test backup_app_scope
 if _cgroup_freezer_pkg_enabled protected backup_app_scope || _cgroup_freezer_pkg_enabled self backup_app_scope ||
-   _cgroup_freezer_pkg_enabled com.test restore_app_scope; then exit 11; fi
-No_backupdata=1; if _cgroup_freezer_pkg_enabled com.test backup_app_scope; then exit 11; fi
+   _cgroup_freezer_pkg_enabled ordinary backup_app_scope; then exit 11; fi
+_cgroup_freezer_pkg_enabled com.test restore_app_scope
 No_backupdata=0; SPEEDBACKUP_CGROUP_FREEZER=off; if _cgroup_freezer_pkg_enabled com.test backup_app_scope; then exit 11; fi
 unset SPEEDBACKUP_CGROUP_FREEZER
 _cgroup_freezer_cleanup_stale_once() { :; }; _cgroup_freezer_batch_session_note_app() { :; }; _restore_trace_mark() { :; }

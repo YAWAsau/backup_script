@@ -182,6 +182,14 @@ fn drain(mut input:impl Read,s:Arc<Shared>){
 // Separate progress and log streams: a progress frame must never split a UTF-8
 // sequence from stdout. CR frames replace this bounded snapshot, not log rows.
 fn progress_snapshot(s:&Shared,line:&str){
+    if let Some(frame) = line.strip_prefix('\x1e') {
+        let mut output = s.output.lock().unwrap();
+        if output.tracker.ingest_worker_frame(frame) {
+            output.revision += 1;
+            s.wake.notify_all();
+        }
+        return;
+    }
     // Strip CSI controls for validation, including split terminal clear frames.
     let mut esc=0;let mut visible=String::new();
     for c in line.chars(){match esc {
@@ -836,7 +844,7 @@ fn reconnect_deadline(dir:&Path,timeout:Duration)->io::Result<bool>{
             if !legacy&&result.as_ref().is_err_and(|e|e.kind()==io::ErrorKind::Unsupported){legacy=true;continue;}
             match result {
                 Ok(status) if status=="READY"=>{super::terminal_notice("已接回現有工作；未重新執行工作。");return Ok(true);},
-                Ok(status) if status=="FAILED"=>return Err(err(&format!("現有工作仍保留，但畫面未能開啟。\n服務日誌：{}\n崩潰日誌：{}（背景收集中；若無權限，原因記於 status.log）\n除錯包：{}/（尚未進入腳本時可能未產生）\n請提供上述日誌，再從原入口重試。",dir.join("service.log").display(),dir.join("crashes").display(),speedbackup_native_rs::host_path!("/.speedbackup/debug")))),
+                Ok(status) if status=="FAILED"=>return Err(err(&format!("現有工作仍保留，但畫面未能開啟。\n服務日誌：{}\n崩潰日誌：{}（背景收集中；若無權限，原因記於 status.log）\n除錯包：{}/（備份引擎尚未啟動時可能未產生）\n請返回 SpeedBackup 按「重試啟動」。若仍無法顯示，請選「分享啟動診斷」。",dir.join("service.log").display(),dir.join("crashes").display(),speedbackup_native_rs::host_path!("/.speedbackup/debug")))),
                 Ok(status) if status=="PENDING"=>{failures=0;},
                 Ok(status) if status=="FINISHED"=>{super::terminal_notice("原工作已結束；未重新啟動工作。");return Ok(true);},
                 // Old supervisors have no readiness acknowledgement. Never call
@@ -850,14 +858,14 @@ fn reconnect_deadline(dir:&Path,timeout:Duration)->io::Result<bool>{
             if legacy||failures>0{std::thread::sleep(Duration::from_millis(100));}}
         }
         let rejection=match answer.as_str(){
-            "ORIGIN_DENIED"=>Some("原入口拒絕接回；請返回原入口重試。"),
-            "ORIGIN_ERROR"=>Some("原入口無法驗證接回要求；請返回原入口重試。"),
-            "FOREGROUND_CHANGED"=>Some("接回期間前景畫面已改變；請從原入口重新開啟。"),
-            "FOREGROUND_ABSENT"=>Some("目前沒有可驗證的前景畫面；請從原入口重試。"),
-            "SCREEN_LOCKED"=>Some("裝置仍鎖定；請解鎖後從原入口重試。"),
-            "SCREEN_OFF"=>Some("螢幕尚未喚醒；請亮屏解鎖後從原入口重試。"),
-            "INVOKER_CHANGED"=>Some("呼叫程序身分已變更；請從原入口重新開啟。"),
-            "INVOKER_UNAVAILABLE"=>Some("呼叫程序已結束或無法確認身分；請從原入口重新開啟。"),
+            "ORIGIN_DENIED"=>Some("原入口拒絕接回；請返回 SpeedBackup 重試。"),
+            "ORIGIN_ERROR"=>Some("原入口無法驗證接回要求；請返回 SpeedBackup 重試。"),
+            "FOREGROUND_CHANGED"=>Some("接回期間前景畫面已改變；請重新開啟 SpeedBackup。"),
+            "FOREGROUND_ABSENT"=>Some("目前沒有可驗證的前景畫面；請從 SpeedBackup 重試。"),
+            "SCREEN_LOCKED"=>Some("裝置仍鎖定；請解鎖後從 SpeedBackup 重試。"),
+            "SCREEN_OFF"=>Some("螢幕尚未喚醒；請亮屏解鎖後從 SpeedBackup 重試。"),
+            "INVOKER_CHANGED"=>Some("呼叫程序身分已變更；請重新開啟 SpeedBackup。"),
+            "INVOKER_UNAVAILABLE"=>Some("呼叫程序已結束或無法確認身分；請重新開啟 SpeedBackup。"),
             _=>None,
         };
         if let Some(reason)=rejection{return Err(err(&format!("接回遭拒，原工作仍保留。{reason}")));}

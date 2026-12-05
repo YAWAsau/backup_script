@@ -723,11 +723,11 @@
     },
     {
       "file": "tools/tools.sh",
-      "context": "_cgroup_freezer_daemon_debug_status",
-      "line": "cp -f \"$_out\" \"$SPEED_DEBUG_RUN_DIR/cgroup_freezer_daemon_${_cmd}_${_safe}.txt\" 2>/dev/null || true",
-      "count": 1,
+      "context": "_cgroup_freezer_diagnostic_prefix",
+      "line": "[[ -z $_copy ]] || cp -f \"$1\" \"$_copy\" 2>/dev/null || true",
+      "count": 2,
       "category": "private-copy",
-      "reason": "Runtime working/debug copy in _cgroup_freezer_daemon_debug_status; retain cp semantics. If its destination is moved to public shared storage, review and use generated-file publication where applicable."
+      "reason": "For a long or non-ASCII diagnostic section, copy every original byte from the validated split file to its named private SPEED_DEBUG_RUN_DIR sidecar. Copy failure remains advisory."
     },
     {
       "file": "tools/tools.sh",
@@ -1003,7 +1003,15 @@
     },
     {
       "file": "tools/tools.sh",
-      "context": "backup",
+      "context": "_backup_local_worker",
+      "line": "[[ ! -f $_parent_tmp/$_file ]] || cp \"$_parent_tmp/$_file\" \"$TMPDIR/\" || return 1",
+      "count": 1,
+      "category": "fresh-stage",
+      "reason": "Copy the per-run prescan inputs to the newly created private worker directory before its backup begins. Each worker reads its own snapshot while producing per-application results."
+    },
+    {
+      "file": "tools/tools.sh",
+      "context": "_backup_run_indexed_apps",
       "line": "cp \"$_remote_json_file\" \"$app_details\" 2>>${SPEED_DEBUG_ERR_LOG:-/dev/null}",
       "count": 1,
       "category": "retained-existing",

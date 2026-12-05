@@ -293,21 +293,35 @@ fn plan_at(root: &Path, work: &Path, stage: &mut &'static str, index: &mut Optio
         }
         let out = before.join(name);
         *stage = "CREATE_COPY";
-        let mut copy = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&out)?;
+        let mut copy = OpenOptions::new().create_new(true).write(true).mode(0o600).open(&out)?;
         *stage = "COPY";
         let count = io::copy(&mut (&mut input).take(MAX_INDEX + 1), &mut copy)?;
         *stage = "RESTAT";
         let after = input.metadata()?;
-        if count != m.len() || stamp(&m) != stamp(&after) {
-            *stage = "STAMP";
+        *stage = "STAMP";
+        if count != m.len() || after.len() != count {
             return Err(fail("backup index changed while reading"));
         }
         *stage = "HASH";
-        indexes.insert(name.into(), json!({"id":id(&m),"sha":digest(&out)?}));
+        let sha = digest(&out)?;
+        *stage = "STAMP";
+        if stamp(&m) != stamp(&after) {
+            // Some FUSE mounts settle timestamps on the first read after publication.
+            // Accept the original copy only if a stable second read verifies every byte.
+            use std::io::Seek;
+            input.rewind()?;
+            let second = input.metadata()?;
+            if second.len() != count
+                || super::sha256_reader_hex((&mut input).take(count + 1))? != sha
+                || stamp(&second) != stamp(&input.metadata()?)
+            {
+                return Err(fail("backup index changed while reading"));
+            }
+        }
+        if id(&regular(&path)?.metadata()?) != id(&m) {
+            return Err(fail("backup index replaced while reading"));
+        }
+        indexes.insert(name.into(), json!({"id":id(&m),"sha":sha}));
     }
     *index = None;
     let rows = apps
@@ -417,19 +431,19 @@ fn index_matches(base: &Path, snap: &Value) -> io::Result<()> {
             Some(original) => {
                 if id(&regular(&p)?.metadata()?) != original["id"] || digest(&p)? != original["sha"]
                 {
-                    return Err(fail("index changed; reopen backup management"));
+                    return Err(fail(&format!("{name} 已變更，請重新開啟備份管理")));
                 }
             }
             None => {
                 if exists(&p)? {
-                    return Err(fail("new index appeared; reopen backup management"));
+                    return Err(fail(&format!("新增了 {name}，請重新開啟備份管理")));
                 }
             }
         }
     }
     Ok(())
 }
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+fn renameat2_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     #[cfg(target_arch = "aarch64")]
@@ -459,6 +473,134 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+fn is_noreplace_unsupported(err: &io::Error) -> bool {
+    // Android MediaProvider FUSE and FAT/exFAT return EINVAL (22) for non-zero renameat2 flags;
+    // older kernels or other filesystems may return ENOSYS (38) or EOPNOTSUPP (95).
+    matches!(err.raw_os_error(), Some(22 | 38 | 95))
+}
+fn move_dir_reserved(from: &Path, to: &Path) -> io::Result<()> {
+    // POSIX guarantees rename(dir, target) can only replace an empty directory,
+    // never a regular file, symlink, or non-empty directory. mkdir(to) atomically
+    // fails with EEXIST if anything already exists at `to`.
+    mkdir(to)?;
+    let reserved_id = match directory(to).and_then(|d| d.metadata().map(|m| id(&m))) {
+        Ok(rid) => rid,
+        Err(e) => {
+            let _ = fs::remove_dir(to);
+            return Err(e);
+        }
+    };
+    if let Err(err) = fs::rename(from, to) {
+        if fs::symlink_metadata(to)
+            .ok()
+            .is_some_and(|m| id(&m) == reserved_id)
+        {
+            let _ = fs::remove_dir(to);
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+fn move_file_fallback(from: &Path, to: &Path) -> io::Result<()> {
+    // Prefer atomic hard_link + unlink when supported by the filesystem.
+    match fs::hard_link(from, to) {
+        Ok(()) => {
+            if let Err(err) = fs::remove_file(from) {
+                if let (Ok(sm), Ok(dm)) = (fs::symlink_metadata(from), fs::symlink_metadata(to)) {
+                    if id(&sm) == id(&dm) {
+                        let _ = fs::remove_file(to);
+                    }
+                }
+                return Err(err);
+            }
+            return Ok(());
+        }
+        // A normal rename can overwrite an entry created after a separate existence
+        // check. Propagate the link error and let the journal roll back instead.
+        Err(err) => Err(err),
+    }
+}
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    match renameat2_noreplace(from, to) {
+        Ok(()) => Ok(()),
+        Err(err) if is_noreplace_unsupported(&err) => {
+            let meta = fs::symlink_metadata(from)?;
+            if meta.is_dir() {
+                move_dir_reserved(from, to)
+            } else if meta.is_file() {
+                move_file_fallback(from, to)
+            } else {
+                Err(err)
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+// Run only after the original transaction was successfully rolled back. Compare
+// moves between two pinned directories on the same volume as the failed move.
+fn diagnose_directory_move(root: &File) -> io::Result<String> {
+    let mut nonce = [0; 16];
+    File::open("/dev/urandom")?.read_exact(&mut nonce)?;
+    let path = fd_path(root).join(format!(".speedbackup-probe-{:032x}", u128::from_ne_bytes(nonce)));
+    mkdir(&path)?;
+    let sandbox = directory(&path)?;
+    let base = fd_path(&sandbox);
+    // Keep open descriptors so cleanup can verify each entry's identity.
+    let mut owned = vec![(path, sandbox, true)];
+    let result = (|| -> io::Result<String> {
+        let dest = base.join(".stage");
+        mkdir(&dest)?;
+        let stage = directory(&dest)?;
+        let out = fd_path(&stage);
+        owned.push((dest, stage, true));
+        let file = base.join("file");
+        let file_fd = OpenOptions::new().write(true).create_new(true).open(&file)?;
+        owned.push((file.clone(), file_fd, false));
+        let file_move = renameat2_noreplace(&file, &out.join("file"));
+        if file_move.is_ok() { owned.last_mut().unwrap().0 = out.join("file"); }
+
+        let dir = base.join("dir");
+        mkdir(&dir)?;
+        let dir_fd = directory(&dir)?;
+        let payload = fd_path(&dir_fd).join("payload");
+        let dir_index = owned.len();
+        owned.push((dir.clone(), dir_fd, true));
+        let payload_fd = OpenOptions::new().write(true).create_new(true).open(&payload)?;
+        owned.push((payload, payload_fd, false));
+        let dir_move = renameat2_noreplace(&dir, &out.join("dir"));
+        if dir_move.is_ok() { owned[dir_index].0 = out.join("dir"); }
+
+        // Plain rename is a probe only. Use an empty reservation we created.
+        // A directory cannot replace a regular file or a non-empty directory.
+        let reserved = if dir_move.is_ok() { base.join("reserved") } else { out.join("reserved") };
+        mkdir(&reserved)?;
+        owned.push((reserved.clone(), directory(&reserved)?, true));
+        let plain_move = fs::rename(&owned[dir_index].0, &reserved);
+        if plain_move.is_ok() {
+            owned.pop(); // The empty reservation was consumed.
+            owned[dir_index].0 = reserved;
+        }
+        let code = |r: &io::Result<()>| match r {
+            Ok(()) => 0, Err(e) => e.raw_os_error().unwrap_or(-1),
+        };
+        Ok(format!("file_noreplace={} dir_noreplace={} dir_plain_reserved={}",
+                   code(&file_move), code(&dir_move), code(&plain_move)))
+    })();
+    let mut report = result.unwrap_or_else(|e| format!("setup_error={e}"));
+    while let Some((entry, fd, is_dir)) = owned.pop() {
+        let cleanup = (|| -> io::Result<()> {
+            if id(&fs::symlink_metadata(&entry)?) != id(&fd.metadata()?) {
+                return Err(fail("probe entry changed"));
+            }
+            if is_dir { fs::remove_dir(entry) } else { fs::remove_file(entry) }
+        })();
+        if let Err(e) = cleanup {
+            report.push_str(&format!(" cleanup_error={e}"));
+            break;
+        }
+    }
+    Ok(report)
 }
 fn check_file(p: &Path, expected: &Value) -> io::Result<()> {
     if fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && stamp(&m) == *expected) {
@@ -608,9 +750,14 @@ pub(super) fn guard(store: &Path, scopes: &[String]) -> io::Result<()> {
     Ok(())
 }
 pub(super) fn recover(store: &Path) -> io::Result<()> {
+    recover_active(store).map(|_| ())
+}
+#[derive(Clone, Copy)]
+enum Recovery { NoJournal, RolledBack, Finalized }
+fn recover_active(store: &Path) -> io::Result<Recovery> {
     let active = store.join("active");
     if !exists(&active)? {
-        return Ok(());
+        return Ok(Recovery::NoJournal);
     }
     let journal = read_json(&active)?;
     let name = journal["work"]
@@ -705,9 +852,12 @@ pub(super) fn recover(store: &Path) -> io::Result<()> {
     directory(store)?.sync_all()?;
     // Private journal is no longer reachable or required.
     fs::remove_dir_all(work)?;
-    Ok(())
+    Ok(if committed { Recovery::Finalized } else { Recovery::RolledBack })
 }
 pub(super) fn commit(work: &Path) -> io::Result<()> {
+    commit_with_app_move(work, move_new)
+}
+fn commit_with_app_move(work: &Path, app_move: impl Fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
     let store = work
         .parent()
         .ok_or_else(|| fail("missing private job directory"))?;
@@ -715,14 +865,16 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
     if exists(&store.join("active"))? {
         return Err(fail("previous transaction still active"));
     }
-    let snap = read_json(&work.join("snapshot.json"))?;
-    let chosen = selected(work, &snap)?;
-    let root = snapshot_root(&snap)?;
+    let snap = read_json(&work.join("snapshot.json")).map_err(|e| fail(&format!("讀取選取快照：{e}")))?;
+    let chosen = selected(work, &snap).map_err(|e| fail(&format!("核對所選項目：{e}")))?;
+    let root = snapshot_root(&snap).map_err(|e| fail(&format!("驗證備份根目錄：{e}")))?;
     let base = fd_path(&root);
-    index_matches(&base, &snap)?;
+    index_matches(&base, &snap).map_err(|e| fail(&format!("核對原索引：{e}。尚未刪除任何項目")))?;
     for n in &chosen {
-        if app_evidence(&directory(&base.join(n))?)? != snap["apps"][n] {
-            return Err(fail("selected app changed; reopen management"));
+        let live = directory(&base.join(n)).and_then(|dir| app_evidence(&dir))
+            .map_err(|e| fail(&format!("核對所選應用 {n}：{e}。尚未刪除任何項目")))?;
+        if live != snap["apps"][n] {
+            return Err(fail(&format!("所選應用 {n} 已變更，尚未刪除任何項目。請重新開啟備份管理")));
         }
     }
     let target = base.join(format!(".speedbackup-delete-{name}"));
@@ -731,8 +883,8 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
         verify_primary_directory(&fs::metadata("/storage/self/primary")?, &trusted)?;
         if id(&trusted) != *expected { return Err(fail("primary storage changed since selection")); }
     }
-    mkdir(&target)?;
-    let tx = directory(&target)?;
+    mkdir(&target).map_err(|e| fail(&format!("建立交易暫存目錄：{e}")))?;
+    let tx = directory(&target).map_err(|e| fail(&format!("開啟交易暫存目錄：{e}")))?;
     let stage = fd_path(&tx);
     let mut indexes = Map::new();
     let mut created = Vec::new();
@@ -758,11 +910,11 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
                 .open(&next)?;
             created.push((next.clone(), dest));
             let dest = &mut created.last_mut().expect("just pushed index").1;
-            io::copy(&mut regular(&e.path())?, dest)?;
+            io::copy(&mut regular(&e.path())?, dest).map_err(|e| fail(&format!("複製新索引 {index}：{e}")))?;
             if super::publish_file::auto_preserve(&original)? {
-                super::publish_file::preserve_stage(&old, dest, mode)?;
+                super::publish_file::preserve_stage(&old, dest, mode).map_err(|e| fail(&format!("保留索引屬性 {index}：{e}")))?;
             }
-            dest.sync_all()?;
+            dest.sync_all().map_err(|e| fail(&format!("同步新索引 {index}：{e}")))?;
             indexes.insert(index, json!(digest(&next)?));
         }
         for (i, app) in chosen
@@ -774,19 +926,21 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
             mkdir(&parked)?;
             mixed.insert(app.clone(), id(&directory(&parked)?.metadata()?));
         }
-        sync_directory(&tx)?;
-        sync_directory(&root)?;
+        sync_directory(&tx).map_err(|e| fail(&format!("同步交易目錄：{e}")))?;
+        sync_directory(&root).map_err(|e| fail(&format!("同步備份根目錄：{e}")))?;
         let record = json!({"work":name,"dir":id(&tx.metadata()?),"indexes":indexes,"mixed":mixed});
         let intent = work.join("intent");
-        write_new(&intent, &serde_json::to_vec(&record)?)?;
+        write_new(&intent, &serde_json::to_vec(&record)?).map_err(|e| fail(&format!("寫入交易意圖：{e}")))?;
         directory(work)?.sync_all()?;
-        move_new(&intent, &store.join("active"))?;
-        directory(store)?.sync_all()?;
+        move_new(&intent, &store.join("active")).map_err(|e| fail(&format!("發布復原紀錄：{e}")))?;
+        directory(store)?.sync_all().map_err(|e| fail(&format!("同步復原紀錄目錄：{e}")))?;
         Ok(())
     })();
     if let Err(e) = setup {
         let cleanup = (|| -> io::Result<()> {
-            if !exists(&store.join("active"))? {
+            if exists(&store.join("active"))? {
+                return Err(fail("交易紀錄已發布，需重新開啟備份管理完成復原"));
+            } else {
                 for (path, fd) in &created {
                     if id(&fs::symlink_metadata(path)?) != id(&fd.metadata()?) {
                         return Err(fail("staged index replaced"));
@@ -804,12 +958,13 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
             Ok(())
         })();
         return Err(match cleanup {
-            Ok(()) => fail(&format!("prepare transaction: {e}")),
-            Err(c) => fail(&format!("prepare transaction: {e}; cleanup: {c}")),
+            Ok(()) => fail(&format!("準備刪除交易：{e}。已清除暫存，原備份未變更")),
+            Err(c) => fail(&format!("準備刪除交易：{e}。清理未完成：{c}")),
         });
     }
+    let mut probe_einval = false;
     let apply = (|| -> io::Result<()> {
-        index_matches(&base, &snap)?;
+        index_matches(&base, &snap).map_err(|e| fail(&format!("核對原索引：{e}")))?;
         for (i, n) in chosen.iter().enumerate() {
             let parked = stage.join(format!("app-{i}"));
             let app = &snap["apps"][n];
@@ -822,36 +977,47 @@ pub(super) fn commit(work: &Path) -> io::Result<()> {
                 for (file, expected) in object(&app["files"])? {
                     let src = fd_path(&original).join(file);
                     let dst = fd_path(&park).join(file);
-                    check_file(&src, expected)?;
-                    move_new(&src, &dst)?;
-                    moved_file(&dst, expected)?;
+                    check_file(&src, expected).map_err(|e| fail(&format!("核對所選檔案 {n}/{file}：{e}")))?;
+                    move_new(&src, &dst).map_err(|e| fail(&format!("暫存所選檔案 {n}/{file}：{e}")))?;
+                    moved_file(&dst, expected).map_err(|e| fail(&format!("驗證暫存檔案 {n}/{file}：{e}")))?;
                 }
-                sync_directory(&original)?;
-                sync_directory(&park)?;
+                sync_directory(&original).map_err(|e| fail(&format!("同步來源目錄 {n}：{e}")))?;
+                sync_directory(&park).map_err(|e| fail(&format!("同步暫存項目 {n}：{e}")))?;
             } else {
-                move_new(&base.join(n), &parked)?;
-                if app_evidence(&directory(&parked)?)? != *app {
+                app_move(&base.join(n), &parked).map_err(|e| {
+                    probe_einval = e.raw_os_error() == Some(22);
+                    fail(&format!("暫存所選應用 {n}：{e}"))
+                })?;
+                if app_evidence(&directory(&parked)?).map_err(|e| fail(&format!("驗證暫存應用 {n}：{e}")))? != *app {
                     return Err(fail("selected backup was replaced"));
                 }
             }
         }
         for (index, sha) in &indexes {
             let old = stage.join(format!("old-{index}"));
-            move_new(&base.join(index), &old)?;
-            index_digest(&old, &snap["indexes"][index]["sha"])?;
-            move_new(&stage.join(format!("new-{index}")), &base.join(index))?;
-            index_digest(&base.join(index), sha)?;
+            move_new(&base.join(index), &old).map_err(|e| fail(&format!("暫存原索引 {index}：{e}")))?;
+            index_digest(&old, &snap["indexes"][index]["sha"]).map_err(|e| fail(&format!("驗證原索引 {index}：{e}")))?;
+            move_new(&stage.join(format!("new-{index}")), &base.join(index)).map_err(|e| fail(&format!("發布新索引 {index}：{e}")))?;
+            index_digest(&base.join(index), sha).map_err(|e| fail(&format!("驗證新索引 {index}：{e}")))?;
         }
-        sync_directory(&tx)?;
-        sync_directory(&root)?;
-        write_new(&work.join("committed"), b"1\n")?;
-        directory(work)?.sync_all()
+        sync_directory(&tx).map_err(|e| fail(&format!("同步交易目錄：{e}")))?;
+        sync_directory(&root).map_err(|e| fail(&format!("同步備份根目錄：{e}")))?;
+        write_new(&work.join("committed"), b"1\n").map_err(|e| fail(&format!("寫入提交標記：{e}")))?;
+        directory(work)?.sync_all().map_err(|e| fail(&format!("同步提交標記：{e}")))
     })();
-    match (apply, recover(store)) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(e), Ok(())) => Err(fail(&format!("apply transaction: {e}"))),
-        (Ok(()), Err(c)) => Err(fail(&format!("finalize transaction: {c}"))),
-        (Err(e), Err(c)) => Err(fail(&format!("apply transaction: {e}; recovery: {c}"))),
+    match (apply, recover_active(store)) {
+        (Ok(()), Ok(Recovery::Finalized)) => Ok(()),
+        (Err(e), Ok(Recovery::RolledBack)) if probe_einval => {
+            let report = diagnose_directory_move(&root).unwrap_or_else(|e| format!("probe_error={e}"));
+            Err(fail(&format!("刪除失敗：{e}。已還原原備份與索引\nSB_LOCAL_RENAME_DIAG {report}")))
+        }
+        (Err(e), Ok(Recovery::RolledBack)) => Err(fail(&format!("刪除失敗：{e}。已還原原備份與索引"))),
+        (Err(e), Ok(Recovery::Finalized)) => Err(fail(&format!("刪除已提交：{e}。已完成提交後清理"))),
+        (Err(e), Err(c)) => Err(fail(&format!("刪除失敗：{e}。復原未完成：{c}"))),
+        (Ok(()), Err(c)) => Err(fail(&format!("刪除已提交，收尾失敗：{c}"))),
+        (Err(e), Ok(Recovery::NoJournal)) => Err(fail(&format!("刪除失敗：{e}。未找到交易紀錄，無法確認復原結果"))),
+        (Ok(()), Ok(Recovery::RolledBack)) => Err(fail("復原時沒有提交標記，已還原原備份與索引")),
+        (Ok(()), Ok(Recovery::NoJournal)) => Err(fail("已寫入提交標記，但找不到復原紀錄，無法確認清理結果")),
     }
 }
 
@@ -882,6 +1048,28 @@ mod tests {
             b"Keep org.keep\nSelect org.selected\n",
         )?;
         Ok((top, root, work))
+    }
+    #[test]
+    fn directory_einval_rolls_back_before_probing() -> io::Result<()> {
+        let (top, root, work) = fixture("rename-probe")?;
+        let before = fs::read(root.join("appList.txt"))?;
+        plan(&root, &work)?;
+        write_new(&work.join("selected.tsv"), b"Keep\torg.keep\nSelect\torg.selected\n")?;
+        prepare_lists(&work)?;
+        let err = commit_with_app_move(&work, |from, to| {
+            if from.ends_with("Select") { Err(io::Error::from_raw_os_error(22)) }
+            else { move_new(from, to) }
+        }).unwrap_err();
+        assert!(err.to_string().contains("已還原原備份與索引\nSB_LOCAL_RENAME_DIAG file_noreplace=0 dir_noreplace=0 dir_plain_reserved=0"));
+        assert_eq!(fs::read(root.join("appList.txt"))?, before);
+        assert_eq!(fs::read_dir(&root)?.count(), 3);
+        for app in ["Keep", "Select"] {
+            assert_eq!(fs::read(root.join(app).join("user_de.tar"))?, b"data-only fixture");
+        }
+        assert_eq!(diagnose_directory_move(&directory(&root)?)?,
+                   "file_noreplace=0 dir_noreplace=0 dir_plain_reserved=0");
+        assert_eq!(fs::read_dir(&root)?.count(), 3);
+        fs::remove_dir_all(top)
     }
     #[test]
     fn data_only_mixed_tree_keeps_foreign_children_and_siblings() -> io::Result<()> {
@@ -967,6 +1155,88 @@ mod tests {
             b"data-only fixture"
         );
         assert!(!tx.exists());
+        fs::remove_dir_all(top)
+    }
+    #[test]
+    fn reserved_dir_and_file_fallbacks_preserve_no_replace_semantics() -> io::Result<()> {
+        let top = std::env::temp_dir().join(format!("sb-manage-fallback-{}", std::process::id()));
+        mkdir(&top)?;
+        let src_dir = top.join("src_dir");
+        mkdir(&src_dir)?;
+        write_new(&src_dir.join("payload"), b"dir-body")?;
+        let existing_file = top.join("existing_file");
+        write_new(&existing_file, b"keep-file")?;
+        let existing_dir = top.join("existing_dir");
+        mkdir(&existing_dir)?;
+
+        // Directory fallback refuses to overwrite an existing file or directory.
+        assert_eq!(
+            move_dir_reserved(&src_dir, &existing_file).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&existing_file)?, b"keep-file");
+        assert_eq!(
+            move_dir_reserved(&src_dir, &existing_dir).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        // Directory fallback succeeds to a fresh target.
+        let dst_dir = top.join("dst_dir");
+        move_dir_reserved(&src_dir, &dst_dir)?;
+        assert!(!src_dir.exists());
+        assert_eq!(fs::read(dst_dir.join("payload"))?, b"dir-body");
+
+        // File fallback refuses to overwrite an existing file or directory.
+        let src_file = top.join("src_file");
+        write_new(&src_file, b"file-body")?;
+        let before_id = id(&fs::symlink_metadata(&src_file)?);
+        assert_eq!(
+            move_file_fallback(&src_file, &existing_file).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&existing_file)?, b"keep-file");
+        assert_eq!(
+            move_file_fallback(&src_file, &existing_dir).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        // File fallback succeeds and preserves (dev, ino).
+        let dst_file = top.join("dst_file");
+        move_file_fallback(&src_file, &dst_file)?;
+        assert!(!src_file.exists());
+        assert_eq!(fs::read(&dst_file)?, b"file-body");
+        assert_eq!(id(&fs::symlink_metadata(&dst_file)?), before_id);
+
+        // A competing writer and the fallback must never both claim the same name.
+        let contested = top.join("contested");
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| -> io::Result<()> {
+            let writer = scope.spawn(|| {
+                barrier.wait();
+                write_new(&contested, b"concurrent writer")
+            });
+            barrier.wait();
+            let moved = move_file_fallback(&dst_file, &contested);
+            let written = writer.join().unwrap();
+            assert_ne!(moved.is_ok(), written.is_ok());
+            if written.is_ok() {
+                assert_eq!(fs::read(&contested)?, b"concurrent writer");
+                assert_eq!(fs::read(&dst_file)?, b"file-body");
+            } else {
+                assert_eq!(fs::read(&contested)?, b"file-body");
+            }
+            Ok(())
+        })?;
+        fs::remove_dir_all(top)
+    }
+    #[test]
+    fn commit_succeeds_with_reserved_dir_fallback() -> io::Result<()> {
+        let (top, root, work) = fixture("reserved-commit")?;
+        plan(&root, &work)?;
+        write_new(&work.join("selected.tsv"), b"Select\torg.selected\n")?;
+        prepare_lists(&work)?;
+        commit_with_app_move(&work, move_dir_reserved)?;
+        assert!(!root.join("Select").exists());
+        assert_eq!(fs::read(root.join("Keep/user_de.tar"))?, b"data-only fixture");
+        assert_eq!(fs::read(root.join("appList.txt"))?, b"Keep org.keep\n");
         fs::remove_dir_all(top)
     }
 }

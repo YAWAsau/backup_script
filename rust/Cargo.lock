@@ -50,8 +50,8 @@ source = "git+https://github.com/rust-lang/log?rev=75fcb86da1cce3b9476c58c911482
 
 [[package]]
 name = "mdns-sd"
-version = "0.22.0"
-source = "git+https://github.com/keepsimple1/mdns-sd?rev=534eeb8629a41abfd17b50610505e73e0f0618af#534eeb8629a41abfd17b50610505e73e0f0618af"
+version = "0.22.1"
+source = "git+https://github.com/keepsimple1/mdns-sd?rev=0328e7387b9111441bd9f7cafdba068e425f791f#0328e7387b9111441bd9f7cafdba068e425f791f"
 dependencies = [
  "fastrand",
  "flume",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "speedbackup-native-rs"
-version = "1425.0.0"
+version = "1439.0.0"
 dependencies = [
  "if-addrs",
  "mdns-sd",

@@ -44,6 +44,7 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
     var users:List<String>?=null
     var connectionSetup=false
     var authSetup=false
+    private var searchQuery=""
     private var davPreset="custom"
     private var davMessage=""
     private val davPresets=listOf("custom" to "一般 WebDAV", "nextcloud" to "Nextcloud", "owncloud" to "ownCloud", "synology" to "Synology NAS", "wd" to "WD My Cloud", "koofr" to "Koofr", "seafile" to "Seafile", "hidrive" to "HiDrive")
@@ -73,23 +74,33 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
         val groups=linkedMapOf<String,MutableList<JSONObject>>()
         val protocol=fields.firstOrNull{it.optString("key")=="remote_type"}?.optString("value").orEmpty()
         val compact=connectionSetup&&protocol in setOf("smb","webdav")
+        val showSearch=!connectionSetup&&fields.size>10
+        val query=if(showSearch)searchQuery.trim().lowercase() else ""
         val visible=if(compact)fields.filter{it.optString("key") in (if(authSetup)setOf("${protocol}_remote_user","${protocol}_remote_pass")else setOf("${protocol}_url","${protocol}_remote_user","${protocol}_remote_pass"))}else fields
         for(f in visible){
             val key=f.getString("key");if(key in setOf("Shell_LANG","remote_smb_identity","remote_webdav_identity"))continue;val value=f.getString("value");val label=catalog.label(key)
+            if(!compact&&query.isEmpty()){
+                if(key.startsWith("smb_")&&protocol!="smb")continue
+                if(key.startsWith("webdav_")&&protocol!="webdav")continue
+            }
             val category=when{
                 key.startsWith("smb_")->"SMB 連線"
                 key.startsWith("webdav_")->"WebDAV 連線"
                 key in setOf("remote_type","remote_address_mode")->"遠端連線"
                 key.startsWith("remote_")->"遠端傳輸"
-                key in setOf("low_battery_mode","pc_auto_shutdown")->"執行設定"
+                key in setOf("low_battery_mode","pc_auto_shutdown","local_parallel_apps")->"執行設定"
                 key in setOf("notification_enable","setDisplayPowerMode")->"通知與螢幕"
                 key=="user"->"使用者"
-                key in setOf("rgb_a","rgb_b","rgb_c")->"終端配色"
+                key in setOf("rgb_a","rgb_b","rgb_c")->"執行日誌配色（ANSI）"
                 Regex("^(Zstd_|Compression_method|Backup_suffix)").containsMatchIn(key)->"壓縮與封裝"
                 Regex("^(restore_|recovery_mode|media_recovery)").containsMatchIn(key)->"恢復設定"
                 key in paths||key in lists||key=="mount_point"->"路徑與清單"
                 Regex("^Backup_|^backup_|^Background_apps|blacklist_mode").containsMatchIn(key)->"備份資料範圍"
                 else->"一般設定"
+            }
+            if(query.isNotEmpty()){
+                val helpText=catalog.help(key)
+                if(!label.lowercase().contains(query)&&!category.lowercase().contains(query)&&!key.lowercase().contains(query)&&!helpText.lowercase().contains(query))continue
             }
             val rows=groups.getOrPut(category){mutableListOf()}
             val id="settings:$mode:$key"
@@ -114,7 +125,7 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
                 }.put("checked",bit=="1")))
                 key=="remote_address_mode"->c.group("$id:switch","toggle",listOf(c.node(id,"toggle",label){kind,_,_->if(kind=="click"&&(lanAvailable||value=="auto"))set(if(value=="auto")"manual" else "auto")}.put("checked",value=="auto").put("disabled",!lanAvailable&&value!="auto")))
                 key in paths->c.button("$id:browse",if(key=="Custom_path")"瀏覽／多選資料夾" else "瀏覽選擇"){browse(f)}.put("standard",true).put("navigation",true)
-                key in lists->c.button("$id:rows",if(value.isEmpty())"空清單" else "編輯清單"){editList(f)}.put("standard",true).put("navigation",true)
+                key in lists->c.button("$id:rows","選取應用"){editList(f)}.put("standard",true).put("navigation",true)
                 options!=null->c.select(id,label,value,options,set).put("standard",true)
                 range!=null->{
                     val number=value.toIntOrNull();val representable=number!=null&&number in range.first..range.second&&number.toString()==value
@@ -138,12 +149,39 @@ internal class NativeSettingsForm(context:Context,private val catalog:NativeCata
             }
             rows.add(c.group("$id:row","setting",listOf(child),label).put("iconKey",key).put("detail",(if(compact)if(key.endsWith("_url"))if(protocol=="smb")"填入伺服器地址與共用資料夾路徑。" else "確認伺服器地址與 WebDAV 路徑。" else "" else catalog.help(key))).put("translateDetail",true).put("literalDetailSuffix",if(key in paths&&value.isNotEmpty())"\n$value" else "").put("first",true).put("last",true))
         }
-        return groups.flatMap{(category,rows)->
+        val out=mutableListOf<JSONObject>()
+        if(showSearch){
+            out+=c.input("settings:$mode:search","搜尋設定",searchQuery,{searchQuery=it;change()}).put("inGroup",true).put("search",true).put("placeholder","搜尋設定名稱或說明…")
+            val quickTerms=listOf("遠端","壓縮","路徑","恢復")
+            val quickChildren=mutableListOf<JSONObject>()
+            for(term in quickTerms){
+                val active=searchQuery.trim()==term
+                quickChildren+=c.button("settings:$mode:quick:$term",term){
+                    searchQuery=if(active)"" else term
+                    change()
+                }.put("selected",active)
+            }
+            if(query.isNotEmpty()){
+                quickChildren+=c.button("settings:$mode:quick:clear","✕ 清除"){searchQuery="";change()}
+                val matchCount=groups.values.sumOf{it.size}
+                quickChildren+=c.node("settings:$mode:quick:count","text","找到 $matchCount 項")
+            }
+            out+=c.group("settings:$mode:quick","quick-chips",quickChildren)
+        }
+        if(groups.isEmpty()&&query.isNotEmpty()){
+            out+=c.group("settings:$mode:empty","card",listOf(
+                c.node("settings:$mode:empty:text","text","找不到符合「$searchQuery」的設定項目。"),
+                c.button("settings:$mode:empty:clear","清除搜尋"){searchQuery="";change()}.put("primary",true)
+            ))
+            return out
+        }
+        out+=groups.flatMap{(category,rows)->
             rows.forEachIndexed{i,row->row.put("first",i==0).put("last",i==rows.lastIndex)}
             val section = "settings:$mode:section:$category"
             val group = c.group(section,"settings-section",rows)
             if (connectionSetup) listOf(group)
             else listOf(c.node("$section:heading","heading",category).put("settingCategory",true), group)
         }
+        return out
     }
 }

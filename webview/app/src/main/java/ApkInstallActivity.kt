@@ -46,6 +46,11 @@ class ApkInstallActivity : androidx.activity.ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
         val targetBuild = intent.getIntExtra("build", 0)
         val releaseUrl = intent.getStringExtra("url")
         val apiAddress = intent.getStringExtra("address")
@@ -54,7 +59,7 @@ class ApkInstallActivity : androidx.activity.ComponentActivity() {
             return
         }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { returnHome() }
+            override fun handleOnBackPressed() { if (canReturn.value) returnHome() }
         })
         setContent {
             val context = LocalContext.current
@@ -71,7 +76,7 @@ class ApkInstallActivity : androidx.activity.ComponentActivity() {
                 CompositionLocalProvider(LocalNativeUiScale provides uiScale) {
                     val isMaterial = LocalNativeMaterial.current
                     val bg = if (isMaterial) MaterialTheme.colorScheme.surfaceContainer else Color(model.getLong("background").toInt())
-                    val card = if (isMaterial) MaterialTheme.colorScheme.surfaceContainerHigh else Color(model.getLong("cardColor").toInt())
+                    val card = if (isMaterial) MaterialTheme.colorScheme.surfaceBright else Color(model.getLong("cardColor").toInt())
                     val ink = if (isMaterial) MaterialTheme.colorScheme.onSurface else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onBackground
                     val muted = if (isMaterial) MaterialTheme.colorScheme.onSurfaceVariant else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary
                     val accent = if (isMaterial) MaterialTheme.colorScheme.primary else top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary

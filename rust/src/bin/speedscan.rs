@@ -542,7 +542,7 @@ fn usage() {
     eprintln!("  speedscan backup-prescan-plan MODE ROOT DETAILS_OUT STATS_OUT BACKUP_MODE");
     eprintln!("  speedscan backup-prescan-summary SELECTED DIRSIZES APKMAP RSKIP LSKIP OUT REMOTE_STREAM REMOTE_TYPE");
     eprintln!("  speedscan backup-root-index ROOT OUT [MAXDEPTH]");
-    eprintln!("  speedscan storage-summary PATH");
+    eprintln!("  speedscan storage-summary PATH [--capacity-only]");
     eprintln!("  speedscan checksum-list ROOT OUT");
     eprintln!("  speedscan manifest-verify ROOT MANIFEST");
     eprintln!("  speedscan run-tmpdir-facts BASE OUT [PREFIX]");
@@ -3654,7 +3654,7 @@ fn mountinfo_lookup_rs(target: &str) -> (String, String, String) {
     }
     (best_fs, best_mp, best_src)
 }
-fn cmd_storage_summary(path_s: &str) -> i32 {
+fn cmd_storage_summary(path_s: &str, capacity_only: bool) -> i32 {
     if path_s.is_empty() {
         return 2;
     }
@@ -3693,6 +3693,13 @@ fn cmd_storage_summary(path_s: &str) -> i32 {
         .wrapping_add(denom.wrapping_sub(1))
         .checked_div(denom)
         .unwrap_or(0);
+    if capacity_only {
+        println!(
+            "CAPACITY_V1\t{avail}\t{use_pct}\t{}",
+            speedbackup_native_rs::display_size::binary(avail as f64)
+        );
+        return 0;
+    }
     let target_raw = c_string_cap_lossy(path_s.as_bytes(), PATH_MAX_SAFE - 1);
     let target = sanitize_tsv_spaces_rs(&target_raw);
     let real_raw = fs::canonicalize(path_s)
@@ -5946,7 +5953,8 @@ fn tiny_dir_probe(path: &Path, limit: u64, max_nodes: usize) -> TinyDirProbe {
 
 fn archive_exists_local(backup_root: &str, app: &str, entry: &str) -> bool {
     let base = Path::new(backup_root).join(app);
-    if base.join(format!("{}.tar.incomplete", entry)).exists() { return false; }
+    if !matches!(std::fs::symlink_metadata(base.join(format!("{}.tar.incomplete", entry))),
+        Err(ref e) if e.kind() == std::io::ErrorKind::NotFound) { return false; }
     fs::metadata(base.join(format!("{}.tar", entry))).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
         || fs::metadata(base.join(format!("{}.tar.zst", entry))).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
 }
@@ -10490,6 +10498,7 @@ pub(crate) fn run() {
     let args: Vec<String> = argv_utf8_or_exit();
     let rc = match args.get(1).map(|s| s.as_str()) {
         Some("file-transfer-metrics") => payload_stats::file_transfer_command(&args[2..]),
+        Some("capacity-pipe-setup") if args.len()==2 => live_query::configure_capacity_pipe(),
         Some("live-query") => live_query::run(&args[2..]),
         Some("smb-publisher") => crate::smb_publisher::run(&args[2..]),
         Some("file-daemon") => crate::file_rpc::command(&args[2..]),
@@ -10653,7 +10662,9 @@ pub(crate) fn run() {
         Some("backup-root-index") if args.len() >= 4 => {
             cmd_backup_root_index(&args[2], &args[3], args.get(4).map(|s| s.as_str()))
         }
-        Some("storage-summary") if args.len() >= 3 => cmd_storage_summary(&args[2]),
+        Some("storage-summary") if args.len() >= 3 => {
+            cmd_storage_summary(&args[2], args.get(3).map(String::as_str) == Some("--capacity-only"))
+        }
         Some("checksum-list") if args.len() >= 4 => cmd_checksum_list(&args[2], &args[3]),
         Some("manifest-verify") if args.len() >= 4 => {
             cmd_manifest_verify(&args[2], &args[3], false)
